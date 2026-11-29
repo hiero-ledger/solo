@@ -305,11 +305,37 @@ function Add-UserPathEntry([string]$InstallDirectory) {
   }
 }
 
+# Tells running processes that the environment changed. Explorer caches it and re-reads it only on this
+# broadcast, so without it a terminal started from the Start menu or Explorer keeps the old PATH until the
+# user signs out, even though the installer tells them to open a new one.
+function Publish-UserPath {
+  if (-not ('SoloInstaller.Environment' -as [type])) {
+    Add-Type -Namespace SoloInstaller -Name Environment -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+public static extern System.IntPtr SendMessageTimeout(System.IntPtr windowHandle, uint message, System.UIntPtr wordParameter,
+  string longParameter, uint flags, uint timeoutMilliseconds, out System.UIntPtr result);
+'@
+  }
+
+  $broadcastToAllWindows = [IntPtr]0xffff
+  $settingChange = 0x1A
+  $abortIfHung = 0x2
+  $ignored = [UIntPtr]::Zero
+  [SoloInstaller.Environment]::SendMessageTimeout(
+    $broadcastToAllWindows, $settingChange, [UIntPtr]::Zero, 'Environment', $abortIfHung, 5000, [ref]$ignored) | Out-Null
+}
+
 function Set-SoloPath([string]$InstallDirectory) {
   # Only the default directory is added to the user PATH; a -Prefix directory is the caller's to manage.
   if ($InstallDirectory -eq $defaultInstallDirectory) {
     if (Add-UserPathEntry $InstallDirectory) {
       Write-Info "added $InstallDirectory to your user PATH"
+      try {
+        Publish-UserPath
+      } catch {
+        # Best-effort: the PATH entry is already written, so a failed broadcast only costs the user a sign-out.
+        Write-Note "could not notify running programs of the PATH change; sign out and back in if solo is not found: $($_.Exception.Message)"
+      }
     }
   } else {
     Write-Info "$InstallDirectory is not added to your PATH; add it yourself to run solo by name"
