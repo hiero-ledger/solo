@@ -142,10 +142,6 @@ flags may be specified at any level of the command hierarchy.
 | consensus   | network            | < info & deploy & freeze & upgrade & destroy >                                     |
 | consensus   | node               | < list & info & logs & add & update & destroy & start & stop & restart & refresh > |
 | consensus   | state              | < list & download & upload >                                                       |
-| consensus   | dev-node-add       | < prepare & submit-transactions & execute >                                        |
-| consensus   | dev-node-update    | < prepare & submit-transactions & execute >                                        |
-| consensus   | dev-node-upgrade   | < prepare & submit-transactions & execute >                                        |
-| consensus   | dev-node-delete    | < prepare & submit-transactions & execute >                                        |
 | consensus   | dev-freeze         | < prepare-upgrade & freeze-upgrade >                                               |
 | deployment  | config             | < list & info & create & delete & import >                                         |
 | deployment  | cluster            | < list & info & attach & detach >                                                  |
