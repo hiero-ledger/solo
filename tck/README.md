@@ -115,8 +115,10 @@ design §6.3 and §6.4). `src/release.mjs` holds each step:
    A prerelease is verified against the list but never joins it.
 2. Each planned release runs every implemented lane, with the released SDK that Solo release ships (`sdk`) as the
    candidate.
-3. `controls` runs the negative controls of the implemented lanes, each of which must fail with its expected exit code
-   and reason. `exclusion` proves the Solo npm package leaves out `tck/`.
+3. `controls` runs the negative controls of the implemented lanes, each of which must fail with its expected exit code,
+   reason and error. Most controls exit 2 `invalid`, so the error is what proves a control hit the rejection it names.
+   Today these are an unsupported Solo version and a missing branch-companion manifest or artifact. `exclusion` proves
+   the Solo npm package leaves out `tck/`.
 4. `admit` writes the new `solo-versions.json`: every verified release, newest as default. **Any failed, missing or
    ambiguous result blocks the Solo release.** The release commit carries the file (`.releaserc`).
 5. The release job refuses to publish if its branch moved past the verified commit, and checks the packed npm tarball
