@@ -31,10 +31,10 @@ param(
   [switch]$Help
 )
 
-$ErrorActionPreference = 'Stop'
-# Windows PowerShell renders a progress bar for every chunk Invoke-WebRequest reads, which costs more
-# than the download itself for a binary this size.
-$ProgressPreference = 'SilentlyContinue'
+# The preferences are set inside Install-Solo, not here: `irm ... | iex` runs this in the caller's own
+# scope, so setting them at the top level would leave the user's session with every non-terminating
+# error made terminating. Preference variables are dynamically scoped, so every helper it calls still
+# sees them. The protocol list below is process-wide either way.
 # Windows PowerShell leaves .NET's default protocol list in place, which can still exclude TLS 1.2.
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
@@ -256,16 +256,22 @@ function Install-Binary([string]$DownloadedBinary, [string]$InstallDirectory) {
     if ($solo.ExitCode -ne 0) {
       throw "the downloaded solo binary does not run on this system: $($solo.Output)"
     }
-    # Windows keeps a running executable locked, so a reinstall while solo is running lands here.
-    try {
-      Move-Item -LiteralPath $staged -Destination $target -Force
-    } catch {
-      throw "could not replace ${target}: $($_.Exception.Message). Close any running solo and try again."
+    # Windows cannot overwrite a running executable, and after a deploy there are normally detached
+    # solo.exe processes holding this one: in a SEA build each persistent port-forward worker is the
+    # binary itself re-run with --internal-persist-port-forward. It can be renamed out of the way
+    # though, which is the rename-then-swap of windows-installer-evaluation.md 6.3. Those workers keep
+    # running from the retired copy until they exit.
+    if (Test-Path -LiteralPath $target) {
+      Move-Item -LiteralPath $target -Destination (Join-Path $InstallDirectory ".solo.old.$PID.exe") -Force
     }
+    Move-Item -LiteralPath $staged -Destination $target -Force
   } finally {
     if (Test-Path -LiteralPath $staged) {
       Remove-Item -LiteralPath $staged -Force
     }
+    # Best-effort: a retired copy stays locked while its workers run, so leftovers go on a later install.
+    Get-ChildItem -LiteralPath $InstallDirectory -Filter '.solo.old.*.exe' -ErrorAction SilentlyContinue |
+      Remove-Item -Force -ErrorAction SilentlyContinue
   }
 
   # solo --version prints a banner; keep only the value of its "Version :" line.
@@ -367,6 +373,11 @@ function Initialize-ImageCache([string]$Target) {
 }
 
 function Install-Solo {
+  $ErrorActionPreference = 'Stop'
+  # Windows PowerShell renders a progress bar for every chunk Invoke-WebRequest reads, which costs more
+  # than the download itself for a binary this size.
+  $ProgressPreference = 'SilentlyContinue'
+
   if ($Help) {
     Show-Usage
     return

@@ -567,8 +567,8 @@ jobs:
           # A Windows path has to be spelled with forward slashes to be a file:// URL.
           "RELEASE_URL=file:///$(($env:RUNNER_TEMP -replace '\\', '/'))/release" >>$env:GITHUB_ENV
 
-      # Run it the way `irm ... | iex` does, from a script block rather than a file on disk, so the
-      # execution policy never applies.
+      # Run it the way the documented `& ([scriptblock]::Create((irm ...))) <options>` one-liner does: from a
+      # script block rather than a file on disk, so the execution policy never applies.
       - name: Install SEA Binary
         run: |
           $installer = [scriptblock]::Create((Get-Content installers/windows/install.ps1 -Raw))
@@ -594,6 +594,26 @@ jobs:
           $occurrences = ($userPath -split ';' | Where-Object {$_.TrimEnd('\') -eq $binDirectory}).Count
           if ($occurrences -ne 1) { throw "the user PATH holds $binDirectory $occurrences times" }
           & (Join-Path $HOME '.solo\bin\solo.exe') --version
+
+      # After a deploy there are detached solo.exe workers holding the installed binary, so a reinstall
+      # has to rename it out of the way instead of overwriting it. Opening a handle the way Windows maps
+      # a running image — shared for reading and deleting, but not writing — reproduces that lock.
+      - name: Reinstall Over a Locked Binary
+        run: |
+          $target = Join-Path $HOME '.solo\bin\solo.exe'
+          $lock = [System.IO.File]::Open($target, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read,
+            [System.IO.FileShare]::Read -bor [System.IO.FileShare]::Delete)
+          try {
+            $installer = [scriptblock]::Create((Get-Content installers/windows/install.ps1 -Raw))
+            & $installer -BaseUrl $env:RELEASE_URL
+            & $target --version
+          } finally {
+            $lock.Dispose()
+          }
+          # The retired copy is unlocked once the handle closes, so the next install removes it.
+          & $installer -BaseUrl $env:RELEASE_URL
+          $retired = @(Get-ChildItem -LiteralPath (Split-Path $target) -Filter '.solo.old.*.exe')
+          if ($retired.Count -ne 0) { throw "retired copies were left behind: $($retired.Name -join ', ')" }
 
       # A -Prefix install is the caller's to put on PATH, so it must not touch the user PATH.
       - name: Install to a Custom Prefix

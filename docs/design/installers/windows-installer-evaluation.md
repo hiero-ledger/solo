@@ -204,7 +204,7 @@ script must:
    must match Solo's certificate.
 
 As shipped in #5723, step 2 cannot be a hard requirement yet: the published binary carries no signature until
-#5867 provisions the certificate, so a `Valid` status is reported, a broken one (`HashMismatch`, `Invalid`)
+#5867 provisions the certificate, so a `Valid` status is reported, a broken one (`HashMismatch`, `NotTrusted`)
 aborts, and `NotSigned` only warns. The warning becomes a failure, and the signer subject check is added, in the
 same change that starts signing the binary. Step 1 gates every install in the meantime, with the `SHA256SUMS`
 cosign signature verified as on Linux when cosign happens to be installed (Windows has none by default).
