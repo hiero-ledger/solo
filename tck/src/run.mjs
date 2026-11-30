@@ -303,7 +303,7 @@ async function run(arguments_) {
         }
         const reason = Contract.classifyDeploy(error, notReady, clusterExists);
         const messages = {
-          candidate: `Candidate not Ready: ${notReady.pods.join(', ')}. ${error.message}`,
+          candidate: `Candidate not Ready: ${notReady?.pods.join(', ')}. ${error.message}`,
           environment: `Kind cluster ${options.cluster} was not created: ${error.message}`,
         };
         throw new Failure(reason, messages[reason] || error.message, {cause: error});
