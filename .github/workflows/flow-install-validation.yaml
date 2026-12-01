@@ -55,8 +55,7 @@ jobs:
             image: debian:12
             bootstrap: 'apt-get update && apt-get install -y git curl sudo ca-certificates'
             use_setup_node: true
-          # The dnf rows also cover DnfPackageManager's iptables -> iptables-nft mapping, which is
-          # the only package name Solo rewrites per distribution.
+          # These DNF rows exercise DnfPackageManager's iptables-nft package selection.
           - distro: fedora
             image: fedora:44
             bootstrap: 'dnf install -y --allowerasing git curl sudo ca-certificates tar gzip'
@@ -72,8 +71,7 @@ jobs:
           # Oracle Linux stands in for the CentOS 7 row hiero-ledger/solo#4909 originally asked for:
           # CentOS 7 is EOL with its mirrors moved to vault, and its glibc 2.17 cannot run Node >= 22
           # (required by package.json engines), so the Node-based harness cannot start in that
-          # container at all. Note that Oracle Linux reports ID_LIKE=fedora, so OsPackageManager
-          # resolves it to dnf; no released distribution currently routes to YumPackageManager.
+          # container. Yum selection is covered by package-manager unit tests.
           - distro: oraclelinux
             image: oraclelinux:9
             bootstrap: 'dnf install -y --allowerasing git curl sudo ca-certificates tar gzip'
