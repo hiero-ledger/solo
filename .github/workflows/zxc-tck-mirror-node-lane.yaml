@@ -86,7 +86,10 @@ jobs:
             docker tag "${source}" "${CANDIDATE_IMAGE}-${module}:${CANDIDATE_VERSION}"
             images+=("${CANDIDATE_IMAGE}-${module}:${CANDIDATE_VERSION}")
           done
-          docker save --output "${RUNNER_TEMP}/mirror-candidate.tar" "${images[@]}"
+          # A pulled image is multi-platform, but only the runner's platform was downloaded. Saving the whole index
+          # leaves Kind's `ctr import --all-platforms` looking for layers the archive does not hold.
+          docker save --platform "linux/$(docker version --format '{{.Server.Arch}}')" \
+            --output "${RUNNER_TEMP}/mirror-candidate.tar" "${images[@]}"
           ls -lh "${RUNNER_TEMP}/mirror-candidate.tar"
 
       - name: Run the mirror-node Lane
