@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: Apache-2.0
+name: 'ZXC: TCK Mirror Node Lane (Temporary)'
+# TEMPORARY: remove before merging the #6395 pull request. It proves the mirror-node lane end to end on Linux
+# before the Mirror Node caller exists. The candidate stands in for a Mirror Node branch build: the released native
+# images, retagged to a prerelease version the chart checkout does not tag, plus the v0.167.1 chart checkout.
+on:
+  pull_request:
+    paths:
+      - tck/**
+      - src/core/shared-resources/**
+      - .github/workflows/zxc-tck-mirror-node-lane.yaml
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  MIRROR_NODE_TAG: v0.167.1
+  CANDIDATE_VERSION: 0.167.1-tck.ci.${{ github.run_number }}
+  CANDIDATE_IMAGE: gcr.io/mirrornode/hedera-mirror
+
+jobs:
+  lane:
+    name: mirror-node lane
+    runs-on: hiero-solo-linux-large
+    timeout-minutes: 45
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Use Node 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Setup Kind
+        uses: $/.github/actions/setup-kind
+        with:
+          version: 'v0.29.0'
+          kubectl-version: 'v1.32.2'
+
+      - name: Install Task
+        uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
+        with:
+          version: 3.49.1
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pack Solo From This Branch
+        run: |
+          set -euo pipefail
+          npm ci
+          task build
+          mkdir -p "${RUNNER_TEMP}/solo-candidate"
+          npm pack --pack-destination "${RUNNER_TEMP}/solo-candidate"
+          echo "SOLO_TARBALL=$(ls "${RUNNER_TEMP}"/solo-candidate/*.tgz)" >> "${GITHUB_ENV}"
+
+      - name: Check Out the Mirror Node Chart
+        run: |
+          git clone --depth 1 --branch "${MIRROR_NODE_TAG}" https://github.com/hiero-ledger/hiero-mirror-node.git \
+            "${RUNNER_TEMP}/mirror-node"
+
+      - name: Build the Candidate Archive
+        # Solo's memory limits fit only the native images, so the stand-in uses the released native builds. Solo
+        # expands an image prefix as <prefix>-<module>, so each image is retagged into that shape. rest is Node.js and
+        # has no native build.
+        run: |
+          set -euo pipefail
+          images=()
+          for module in importer grpc rest rest-java web3 monitor; do
+            if [[ "${module}" == "rest" ]]; then
+              source="gcr.io/mirrornode/hedera-mirror-rest:${MIRROR_NODE_TAG#v}"
+            else
+              source="ghcr.io/hiero-ledger/hiero-mirror-node/${module}:${MIRROR_NODE_TAG#v}"
+            fi
+            docker pull --quiet "${source}"
+            docker tag "${source}" "${CANDIDATE_IMAGE}-${module}:${CANDIDATE_VERSION}"
+            images+=("${CANDIDATE_IMAGE}-${module}:${CANDIDATE_VERSION}")
+          done
+          docker save --output "${RUNNER_TEMP}/mirror-candidate.tar" "${images[@]}"
+          ls -lh "${RUNNER_TEMP}/mirror-candidate.tar"
+
+      - name: Run the mirror-node Lane
+        id: lane
+        run: |
+          node tck/src/run.mjs --component mirror-node \
+            --candidate-version "${CANDIDATE_VERSION}" \
+            --candidate-image "${CANDIDATE_IMAGE}:${CANDIDATE_VERSION}" \
+            --candidate-archive "${RUNNER_TEMP}/mirror-candidate.tar" \
+            --candidate-chart-dir "${RUNNER_TEMP}/mirror-node/charts" \
+            --solo-version "${GITHUB_SHA}" --solo-tarball "${SOLO_TARBALL}"
+
+      - name: Upload Lane Evidence
+        if: ${{ always() && steps.lane.outputs.result-dir != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tck-mirror-node-${{ github.run_attempt }}
+          path: ${{ steps.lane.outputs.result-dir }}
+          if-no-files-found: error
+          overwrite: true
