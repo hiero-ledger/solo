@@ -201,10 +201,13 @@ async function worker(mode, directory) {
   const lane = configuration.lane;
   // A consensus-side failure names the candidate only when the candidate is the client.
   const consensus = Probe.reason(lane, 'P5');
+  // getReceipt retries a receipt that reads UNKNOWN until consensus, about a second on a one-node network, within the
+  // client's attempts. Three attempts back off for under a second, so a contract create often ran out. Ten, the SDK
+  // default, back off for about 40 seconds.
   const connect = () => {
     const value = sdk.Client.forNetwork({'127.0.0.1:35211': '0.0.3'})
       .setOperator(account, key)
-      .setMaxAttempts(3)
+      .setMaxAttempts(10)
       .setRequestTimeout(15_000);
     if (configuration.mirrorGrpcPort) {
       value.setMirrorNetwork([`127.0.0.1:${configuration.mirrorGrpcPort}`]);
