@@ -1,8 +1,13 @@
-# Solo TCK: first JS SDK lane
+# Solo TCK
 
-Development implementation of the Solo Technology Compatibility Kit. The `js-sdk` lane installs the candidate SDK
-inside Solo, deploys CN and MN with Falcon, and uses the same SDK as a client. It reuses the package-identity and
-account/transaction scenarios from [SDK pilot #4537](https://github.com/hiero-ledger/hiero-sdk-js/pull/4537).
+Development implementation of the Solo Technology Compatibility Kit. Two lanes are implemented:
+
+* `js-sdk` installs the candidate SDK inside Solo, deploys CN and MN with Falcon, and uses the same SDK as a client.
+  It reuses the package-identity and account/transaction scenarios from
+  [SDK pilot #4537](https://github.com/hiero-ledger/hiero-sdk-js/pull/4537).
+* `mirror-node` deploys the candidate's six module images and chart beside a CN and Explorer, proves every module runs
+  the candidate, and reads the run's data back through REST, gRPC, rest-java, web3 and Explorer's proxied route. See
+  [the lane spec](specs/mirror-node.md) and [what Solo assumes about the Mirror Node](specs/mirror-node-assumptions.md).
 
 This is separate from the SDK conformance TCK. No qualified kit release, supported Solo release, Linux acceptance,
 or caller migration is claimed.
@@ -36,9 +41,28 @@ node tck/src/run.mjs --component js-sdk --candidate-packages /tmp/sdk-candidate 
   --solo-version 24dc1ffcd42d24876bdc422b1b459496afec220e
 ```
 
+For the `mirror-node` lane, build the six module images with one tag, save them and pass the checkout's `charts`
+folder (Solo installs `charts/hedera-mirror`):
+
+```bash
+version=0.168.0-tck.local.1
+./gradlew -PimageTag="${version}" :importer:dockerBuild :grpc:dockerBuild :rest:dockerBuild \
+  :rest-java:dockerBuild :web3:dockerBuild :monitor:dockerBuild
+docker save -o /tmp/mirror-candidate.tar \
+  $(for module in importer grpc rest rest-java web3 monitor; do echo "gcr.io/mirrornode/hedera-mirror-${module}:${version}"; done)
+helm dependency update charts/hedera-mirror
+node tck/src/run.mjs --component mirror-node --candidate-version "${version}" \
+  --candidate-image "gcr.io/mirrornode/hedera-mirror:${version}" --candidate-archive /tmp/mirror-candidate.tar \
+  --candidate-chart-dir /path/to/hiero-mirror-node/charts --solo-version <full Solo commit SHA>
+```
+
+Solo initializes the database with the checkout's own `importer/.../db/scripts/init.sh`, found next to `charts`, so the
+candidate version needs no matching release tag.
+
 A commit input fetches exactly that SHA from `hiero-ledger/solo`, runs `npm ci`, compiles and packs Solo, then installs
 the tarball in a fresh npm project. It imports no Solo source modules. Optional `--consensus-node-version` and
-`--mirror-node-version` flags deliberately override companions; absent flags leave the defaults to Solo.
+`--mirror-node-version` flags deliberately override companions; absent flags leave the defaults to Solo. A lane never
+accepts an override of its own component.
 
 The normal path requires no existing `solo-cluster`. It never adopts an existing cluster. Every run has a fresh
 `SOLO_HOME` and `KUBECONFIG`, deployment and namespace `solo-tck`, and fixed one-shot endpoints. Occupied one-shot
@@ -93,8 +117,10 @@ while observing is `environment`. There is no release fallback.
 
 ## Action interface
 
-`tck/action.yml` exposes `component`, `candidate-packages`, `solo-version`, the two companion overrides above and
-`companion-builds`.
+`tck/action.yml` exposes `component`; the `js-sdk` candidate input `candidate-packages`; the `mirror-node` candidate
+inputs `candidate-version`, `candidate-image`, `candidate-archive` and `candidate-chart-dir`; `solo-version`; the two
+companion overrides above; and `companion-builds`. Each lane requires its own candidate inputs and rejects the
+others'. The evidence artifact is named `solo-tck-<component>-<run attempt>`.
 It selects Node 22, runs the lane, and uploads its evidence even when the run fails. It needs only `contents: read`
 and no secrets. The caller builds its candidate and owns its 30-minute job deadline, build included.
 
@@ -131,7 +157,9 @@ Run the workflow by hand (`workflow_dispatch` with the version being released) t
 
 ## Contract and reports
 
-See [the lane spec](specs/js-sdk.md) and [the SDK assumptions exercised](specs/js-sdk-assumptions.md).
+The `js-sdk` lane is below; see [its spec](specs/js-sdk.md) and [the SDK assumptions exercised](specs/js-sdk-assumptions.md).
+The `mirror-node` lane shares P1, P2, P4, P5, P6 and P8 with the probe SDK as the client, proves P3 on the deployed
+module images, and runs its module probes as P7 ([spec](specs/mirror-node.md)).
 
 * P1 validates the lane, packages, Solo selection and any companion-builds manifest.
 * P3 proves one copy of each candidate package by tarball sha512 and both SDK resolutions from Solo's package. After
@@ -164,7 +192,8 @@ for manual issue triage; the kit never posts anything.
 Exit codes are 0 pass, 1 candidate, 2 invalid input, 3 environment, 4 kit defect, 5 unknown, 6 Solo (a deployed
 value does not match its input, such as a branch companion that never ran). Every nonzero exit fails the action. A missing probe cannot pass. A startup error such as `NodeAccountId not recognized: 0.0.2` stays red with
 reason `unknown`; it does not automatically blame the SDK. Backend pod failures in this SDK lane are likewise
-`unknown`, except noncandidate image-pull errors, which are `environment`.
+`unknown`, except noncandidate image-pull errors, which are `environment`. In the `mirror-node` lane a failure of a
+container running a candidate image is `candidate`.
 
 ## Test
 

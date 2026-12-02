@@ -1,13 +1,25 @@
 # SPDX-License-Identifier: Apache-2.0
 name: Solo TCK
-description: Run the JS SDK candidate inside Solo and as a client of its deployed network
+description: Deploy a component candidate through Solo and prove it is the one running and serving the network
 inputs:
   component:
-    description: Lane to run; currently js-sdk
+    description: Lane to run; js-sdk or mirror-node
     required: true
   candidate-packages:
-    description: Directory containing the SDK, proto and cryptography pnpm pack tarballs
-    required: true
+    description: js-sdk lane; directory containing the SDK, proto and cryptography pnpm pack tarballs
+    required: false
+  candidate-version:
+    description: mirror-node lane; semver of the candidate, unique to the run and equal to its image tag
+    required: false
+  candidate-image:
+    description: mirror-node lane; the image prefix Solo expands into every module image, tagged candidate-version
+    required: false
+  candidate-archive:
+    description: mirror-node lane; a docker save archive holding all six module images
+    required: false
+  candidate-chart-dir:
+    description: mirror-node lane; the checkout's charts folder, which holds hedera-mirror/Chart.yaml
+    required: false
   solo-version:
     description: Verified Solo release or full source SHA; required until a default release is verified
     required: false
@@ -15,7 +27,7 @@ inputs:
     description: Explicit companion override; otherwise Solo uses its own default
     required: false
   mirror-node-version:
-    description: Explicit companion override; otherwise Solo uses its own default
+    description: Explicit companion override, not allowed in the mirror-node lane; otherwise Solo uses its own default
     required: false
   companion-builds:
     description: Path to a companion-builds manifest of branch-built companions (schema version 1)
@@ -44,12 +56,21 @@ runs:
         TCK_PATH: ${{ github.action_path }}
         TCK_COMPONENT: ${{ inputs.component }}
         TCK_PACKAGES: ${{ inputs.candidate-packages }}
+        TCK_CANDIDATE_VERSION: ${{ inputs.candidate-version }}
+        TCK_CANDIDATE_IMAGE: ${{ inputs.candidate-image }}
+        TCK_CANDIDATE_ARCHIVE: ${{ inputs.candidate-archive }}
+        TCK_CANDIDATE_CHART_DIR: ${{ inputs.candidate-chart-dir }}
         TCK_SOLO_VERSION: ${{ inputs.solo-version }}
         TCK_CN_VERSION: ${{ inputs.consensus-node-version }}
         TCK_MN_VERSION: ${{ inputs.mirror-node-version }}
         TCK_COMPANION_BUILDS: ${{ inputs.companion-builds }}
       run: |
-        args=(--component "${TCK_COMPONENT}" --candidate-packages "${TCK_PACKAGES}")
+        args=(--component "${TCK_COMPONENT}")
+        if [[ -n "${TCK_PACKAGES}" ]]; then args+=(--candidate-packages "${TCK_PACKAGES}"); fi
+        if [[ -n "${TCK_CANDIDATE_VERSION}" ]]; then args+=(--candidate-version "${TCK_CANDIDATE_VERSION}"); fi
+        if [[ -n "${TCK_CANDIDATE_IMAGE}" ]]; then args+=(--candidate-image "${TCK_CANDIDATE_IMAGE}"); fi
+        if [[ -n "${TCK_CANDIDATE_ARCHIVE}" ]]; then args+=(--candidate-archive "${TCK_CANDIDATE_ARCHIVE}"); fi
+        if [[ -n "${TCK_CANDIDATE_CHART_DIR}" ]]; then args+=(--candidate-chart-dir "${TCK_CANDIDATE_CHART_DIR}"); fi
         if [[ -n "${TCK_SOLO_VERSION}" ]]; then args+=(--solo-version "${TCK_SOLO_VERSION}"); fi
         if [[ -n "${TCK_CN_VERSION}" ]]; then args+=(--consensus-node-version "${TCK_CN_VERSION}"); fi
         if [[ -n "${TCK_MN_VERSION}" ]]; then args+=(--mirror-node-version "${TCK_MN_VERSION}"); fi
@@ -59,6 +80,6 @@ runs:
       if: ${{ always() && steps.run.outputs.result-dir != '' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: solo-tck-js-sdk-${{ github.run_attempt }}
+        name: solo-tck-${{ inputs.component }}-${{ github.run_attempt }}
         path: ${{ steps.run.outputs.result-dir }}
         if-no-files-found: error

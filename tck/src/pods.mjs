@@ -10,6 +10,16 @@ export class PodState {
   baseline;
   pullFailures = new Map();
 
+  // Images the lane's candidate supplied: a failure in a container running one names the candidate (design §10.2).
+  constructor(candidateImages = []) {
+    this.candidateImages = new Set(candidateImages);
+  }
+
+  // Who a container's failure points at: the candidate when it runs a candidate image, otherwise nobody yet.
+  #reason(image) {
+    return this.candidateImages.has(image) ? 'candidate' : 'unknown';
+  }
+
   observe(event, now = Date.now()) {
     const pod = event.object || event;
     if (pod.kind === 'Status') {
@@ -33,17 +43,27 @@ export class PodState {
       return;
     }
     const containers = [...(pod.status?.initContainerStatuses || []), ...(pod.status?.containerStatuses || [])];
+    const images = new Map(
+      [...(pod.spec?.initContainers || []), ...(pod.spec?.containers || [])].map(container => [
+        container.name,
+        container.image,
+      ]),
+    );
     for (const container of containers) {
       const key = `${pod.metadata.uid}/${container.name}`;
       const waiting = container.state?.waiting?.reason;
+      const reason = this.#reason(images.get(container.name));
       if ([container.state?.terminated?.reason, container.lastState?.terminated?.reason].includes('OOMKilled')) {
-        throw new Failure('unknown', `OOMKilled: ${name}/${container.name}`);
+        throw new Failure(reason, `OOMKilled: ${name}/${container.name}`);
       }
       if (['ErrImageNeverPull', 'InvalidImageName'].includes(waiting)) {
-        throw new Failure('environment', `${waiting}: ${name}/${container.name}`);
+        throw new Failure(
+          reason === 'candidate' ? 'candidate' : 'environment',
+          `${waiting}: ${name}/${container.name}`,
+        );
       }
       if (container.restartCount >= 2 && waiting === 'CrashLoopBackOff') {
-        throw new Failure('unknown', `Crash loop: ${name}/${container.name}`);
+        throw new Failure(reason, `Crash loop: ${name}/${container.name}`);
       }
       if (['ImagePullBackOff', 'ErrImagePull'].includes(waiting)) {
         if (!this.pullFailures.has(key)) {
@@ -60,7 +80,7 @@ export class PodState {
         baseline &&
         (baseline.uid !== pod.metadata.uid || container.restartCount > (baseline.restarts[container.name] ?? 0))
       ) {
-        throw new Failure('unknown', `Container restarted after deployment: ${name}/${container.name}`);
+        throw new Failure(reason, `Container restarted after deployment: ${name}/${container.name}`);
       }
     }
     this.pods.set(name, {
@@ -106,7 +126,6 @@ export class PodState {
 }
 
 export class PodWatcher {
-  state = new PodState();
   metrics = {samples: 0, peaks: {}, errors: []};
   controller = new AbortController();
 
@@ -174,7 +193,8 @@ export class PodWatcher {
     return {cpuCores: cores, memoryBytes: Number(match[1]) * scale};
   }
 
-  constructor(runtime, onFailure) {
+  constructor(runtime, onFailure, candidateImages = []) {
+    this.state = new PodState(candidateImages);
     this.runtime = runtime;
     this.onFailure = error => {
       if (!this.error) {

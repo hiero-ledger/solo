@@ -87,6 +87,51 @@ export class Processes {
     });
   }
 
+  // Forwards a free loopback port to a service port until stopped. `closed` reports whether kubectl exited on its own,
+  // so a probe that fails after the tunnel dropped can be told apart from a candidate failure.
+  static async forward(target, port, {env, signal, timeout = 20_000} = {}) {
+    signal?.throwIfAborted();
+    const child = spawn('kubectl', ['port-forward', '-n', 'solo-tck', '--address', '127.0.0.1', target, `:${port}`], {
+      env,
+      shell: false,
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const tunnel = {
+      closed: false,
+      stop: () => Processes.stop(child),
+    };
+    let output = '';
+    return new Promise((resolve, reject) => {
+      const fail = message => {
+        clearTimeout(timer);
+        Processes.stop(child);
+        reject(new Failure('environment', `kubectl port-forward ${target}: ${message}`));
+      };
+      const timer = setTimeout(() => fail(`no local port within ${timeout}ms (${Contract.redact(output)})`), timeout);
+      child.stdout.on('data', data => {
+        output += data;
+        const local = /Forwarding from 127\.0\.0\.1:(\d+)/.exec(output)?.[1];
+        if (local && !tunnel.port) {
+          clearTimeout(timer);
+          tunnel.port = Number(local);
+          resolve(tunnel);
+        }
+      });
+      child.stderr.on('data', data => {
+        output += data;
+      });
+      child.once('error', error => fail(error.message));
+      child.once('close', code => {
+        tunnel.closed = true;
+        tunnel.exit = `exited ${code}: ${Contract.redact(output).slice(-600)}`;
+        if (!tunnel.port) {
+          fail(tunnel.exit);
+        }
+      });
+    });
+  }
+
   static async freePort(port) {
     await new Promise((resolve, reject) => {
       const server = createServer();
