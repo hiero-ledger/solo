@@ -65,6 +65,7 @@ export abstract class LayeredModelConfigSource<T extends object>
     // the parser reads YAML 1.2, where `off`, `no` and `yes` are strings, so `skipNodePing: off` would
     // otherwise reach the schema as the truthy string `"off"` and switch the flag *on*.
     const flattened: Map<string, string> = this.mapper.toFlatKeyMap(this.modelData);
+    this.removeExcludedKeys(flattened);
     DeclaredTypeCoercer.coerce(flattened, (): string => `Config file '${this.key}'`);
 
     this.forest = Forest.from(flattened);

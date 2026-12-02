@@ -89,4 +89,15 @@ describe('NetworkNodeLifecycle', (): void => {
       'if [ "$(id -u)" = "0" ]; then chown -R hedera:hedera /a/saved; fi',
     );
   });
+
+  it('should hand the restored genesis network back to the hedera user', (): void => {
+    const command: string = NetworkNodeLifecycle.buildRestoreGenesisNetworkCommand();
+    const genesis: string = '/opt/hgcapp/services-hedera/HapiApp2.0/data/config/genesis-network.json';
+    const archive: string = '/opt/hgcapp/services-hedera/HapiApp2.0/data/config/.archive/genesis-network.json';
+
+    expect(command).to.contain(`cp ${archive} ${genesis}; `);
+    expect(command).to.contain(NetworkNodeLifecycle.buildChangeOwnerCommand(genesis));
+    expect(command.indexOf('cp ')).to.be.lessThan(command.indexOf('chown'));
+    expect(command).to.contain(`echo "ERROR: missing ${archive}" >&2; exit 1`);
+  });
 });

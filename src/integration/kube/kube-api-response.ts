@@ -114,6 +114,23 @@ export class KubeApiResponse {
     return KubeApiResponse.TRANSIENT_STATUS_CODES.includes(code);
   }
 
+  private static readonly TRANSIENT_CONNECTION_ERROR: RegExp =
+    /ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|socket disconnected|socket hang up/i;
+
+  /**
+   * Checks if the error is a dropped or refused connection to the API server (e.g. `read ECONNRESET` while the API
+   * server restarts, or a flaky port-forward to it) rather than a response from it. Safe to retry for idempotent
+   * operations and reads.
+   * @param error
+   */
+  public static isTransientConnectionError(error: unknown): boolean {
+    if (!(error instanceof Error)) {
+      return false;
+    }
+    const code: unknown = (error as {code?: unknown}).code;
+    return KubeApiResponse.TRANSIENT_CONNECTION_ERROR.test(`${error.message} ${typeof code === 'string' ? code : ''}`);
+  }
+
   /**
    * Checks if the error response has a status code indicating a "Created" status (201).
    * @param errorResponse
