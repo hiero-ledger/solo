@@ -67,8 +67,12 @@ export class Templates {
     return nodeAliases;
   }
 
+  /** The mirror node database init script, relative to the root of a mirror node checkout. */
+  public static readonly MIRROR_NODE_DATABASE_INIT_SCRIPT_PATH: string =
+    'importer/src/main/resources/db/scripts/init.sh';
+
   public static renderMirrorNodeDatabaseInitScriptUrl(release: string): string {
-    return `https://raw.githubusercontent.com/hiero-ledger/hiero-mirror-node/refs/tags/${release}/importer/src/main/resources/db/scripts/init.sh`;
+    return `https://raw.githubusercontent.com/hiero-ledger/hiero-mirror-node/refs/tags/${release}/${Templates.MIRROR_NODE_DATABASE_INIT_SCRIPT_PATH}`;
   }
 
   public static renderMirrorNodeIngressControllerUrl(

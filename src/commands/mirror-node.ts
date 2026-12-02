@@ -1351,6 +1351,7 @@ export class MirrorNodeCommand extends BaseCommand {
           context_.config.mirrorNodeVersion,
           MirrorNodeCommand.MIRROR_ENVIRONMENT_VARIABLE_PREFIX,
           context_.config.resourceNames,
+          context_.config.mirrorNodeChartDirectory,
         );
       },
       skip: ({config}: MirrorNodeDeployContext): boolean => config.useExternalDatabase,

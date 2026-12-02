@@ -88,9 +88,10 @@ export class PostgresSharedResource {
   /**
    * The upstream init script creates the `readonly`, `readwrite` and `temporary_admin` roles unconditionally.
    * Those roles are cluster-wide, so a second mirror node database in the same Postgres would fail on them.
-   * Returns the path of a copy of the script in which each of those statements only runs if the role is missing.
+   * Returns the path of a copy of the script, written to `directory`, in which each of those statements only runs
+   * if the role is missing.
    */
-  private static writeReusableInitScript(initScriptLocalPath: string): string {
+  private static writeReusableInitScript(initScriptLocalPath: string, directory: string): string {
     const script: string = fs.readFileSync(initScriptLocalPath, 'utf8');
     // `$$` is escaped because the statements sit inside an unquoted shell heredoc
     const patched: string = script.replaceAll(
@@ -100,34 +101,41 @@ export class PostgresSharedResource {
         String.raw`create role ${role}${membership ?? ''}; end if; end \$\$;`,
     );
 
-    const directory: string = PathEx.join(PathEx.dirname(initScriptLocalPath), 'reusable');
     fs.mkdirSync(directory, {recursive: true});
-    const patchedPath: string = PathEx.join(directory, PathEx.basename(initScriptLocalPath));
+    // the wrapper script runs /tmp/init-postgres.sh, whatever the source file was called
+    const patchedPath: string = PathEx.join(directory, 'init-postgres.sh');
     fs.writeFileSync(patchedPath, patched);
     return patchedPath;
   }
 
   /**
-   * Creates the mirror node database, users and roles with the init script of `mirrorNodeVersion`. The script
-   * is version specific, so it must come from the mirror node release that will use the database rather than
-   * from Solo's default mirror node version.
+   * Where the init script comes from, and where its reusable copy is written. A local chart directory that sits in a
+   * mirror node checkout (`<checkout>/charts`) carries the script of that same commit, which is the only source for a
+   * build whose version has no release tag. Any other chart directory, or none, falls back to the release tag.
    */
-  public async initializeMirrorNode(
-    namespace: NamespaceName,
-    context: string,
+  private async resolveMirrorNodeInitScript(
     mirrorNodeVersion: string,
-    prefix: string = 'HIERO',
-    names: MirrorNodeResourceNames = MirrorNodeResourceNames.primary(),
-  ): Promise<void> {
-    const containerReference: ContainerReference = await this.resolveContainerReference(namespace, context);
-    const k8Container: Container = this.k8Factory.getK8(context).containers().readByRef(containerReference);
-    const tag: string = PostgresSharedResource.getMirrorNodeReleaseTag(mirrorNodeVersion);
-
-    // check if path exists recursive PathEx.join(constants.SOLO_CACHE_DIR, 'mirror-node', mirrorRelease, 'init-script.sh')
-    if (!fs.existsSync(PathEx.join(SOLO_CACHE_DIR, 'mirror-node', tag))) {
-      fs.mkdirSync(PathEx.join(SOLO_CACHE_DIR, 'mirror-node', tag), {recursive: true});
+    mirrorNodeChartDirectory: string,
+  ): Promise<{path: string; reusableDirectory: string}> {
+    if (mirrorNodeChartDirectory) {
+      const checkoutScript: string = PathEx.join(
+        mirrorNodeChartDirectory,
+        '..',
+        Templates.MIRROR_NODE_DATABASE_INIT_SCRIPT_PATH,
+      );
+      if (fs.existsSync(checkoutScript)) {
+        this.logger!.info(`Using the Mirror Node Postgres init script of the local chart checkout: ${checkoutScript}`);
+        // never cached under a release tag: a local build may share its version with a published release
+        return {path: checkoutScript, reusableDirectory: PathEx.join(SOLO_CACHE_DIR, 'mirror-node', 'local-chart')};
+      }
     }
-    const initScriptLocalPath: string = PathEx.join(SOLO_CACHE_DIR, 'mirror-node', tag, 'init-postgres.sh');
+
+    const tag: string = PostgresSharedResource.getMirrorNodeReleaseTag(mirrorNodeVersion);
+    const cacheDirectory: string = PathEx.join(SOLO_CACHE_DIR, 'mirror-node', tag);
+    if (!fs.existsSync(cacheDirectory)) {
+      fs.mkdirSync(cacheDirectory, {recursive: true});
+    }
+    const initScriptLocalPath: string = PathEx.join(cacheDirectory, 'init-postgres.sh');
 
     // Download and cache init script
     if (!fs.existsSync(initScriptLocalPath)) {
@@ -135,9 +143,34 @@ export class PostgresSharedResource {
       this.logger!.info(`Downloading Mirror Node Postgres init script from ${initScriptDownloadUrl}...`);
       await this.downloader.fetchFile(initScriptDownloadUrl, initScriptLocalPath);
     }
+    return {path: initScriptLocalPath, reusableDirectory: PathEx.join(cacheDirectory, 'reusable')};
+  }
+
+  /**
+   * Creates the mirror node database, users and roles with the init script of `mirrorNodeVersion`. The script
+   * is version specific, so it must come from the mirror node that will use the database rather than from Solo's
+   * default mirror node version: the local chart checkout's own script when there is one, otherwise the release's.
+   */
+  public async initializeMirrorNode(
+    namespace: NamespaceName,
+    context: string,
+    mirrorNodeVersion: string,
+    prefix: string = 'HIERO',
+    names: MirrorNodeResourceNames = MirrorNodeResourceNames.primary(),
+    mirrorNodeChartDirectory: string = '',
+  ): Promise<void> {
+    const containerReference: ContainerReference = await this.resolveContainerReference(namespace, context);
+    const k8Container: Container = this.k8Factory.getK8(context).containers().readByRef(containerReference);
+    const initScript: {path: string; reusableDirectory: string} = await this.resolveMirrorNodeInitScript(
+      mirrorNodeVersion,
+      mirrorNodeChartDirectory,
+    );
 
     try {
-      await k8Container.copyTo(PostgresSharedResource.writeReusableInitScript(initScriptLocalPath), '/tmp');
+      await k8Container.copyTo(
+        PostgresSharedResource.writeReusableInitScript(initScript.path, initScript.reusableDirectory),
+        '/tmp',
+      );
       await k8Container.execContainer('chmod +x /tmp/init-postgres.sh');
     } catch (error) {
       throw new SoloErrors.component.postgresInitScriptCopyFailed(namespace.name, error as Error);
