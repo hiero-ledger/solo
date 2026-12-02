@@ -59,7 +59,7 @@ import {NodeCommandTasks} from './node/tasks.js';
 import {ContainerName} from '../integration/kube/resources/container/container-name.js';
 import {ConsensusCommandDefinition} from './command-definitions/consensus-command-definition.js';
 import {OneShotCommandDefinition} from './command-definitions/one-shot-command-definition.js';
-import {ConsensusNodePathTemplates} from '../core/consensus-node-path-templates.js';
+import {NetworkNodeLifecycle} from '../core/network-node-lifecycle.js';
 
 const MIRROR_POSTGRES_TRUNCATE_SQL_FILE: string = PathEx.joinWithRealPath(
   constants.RESOURCES_DIR,
@@ -950,9 +950,7 @@ export class AccountCommand extends BaseCommand {
                           'rm -rf /opt/hgcapp/recordStreams/* /opt/hgcapp/recordStreams/.[!.]* /opt/hgcapp/recordStreams/..?*; ' +
                           'rm -rf /opt/hgcapp/eventsStreams/* /opt/hgcapp/eventsStreams/.[!.]* /opt/hgcapp/eventsStreams/..?*; ' +
                           'rm -rf /opt/hgcapp/blockStreams/* /opt/hgcapp/blockStreams/.[!.]* /opt/hgcapp/blockStreams/..?*; ' +
-                          `if [ -f ${ConsensusNodePathTemplates.ARCHIVE_GENESIS_NETWORK_JSON} ]; then ` +
-                          `cp ${ConsensusNodePathTemplates.ARCHIVE_GENESIS_NETWORK_JSON} ${ConsensusNodePathTemplates.GENESIS_NETWORK_JSON}; ` +
-                          `else echo "ERROR: missing ${ConsensusNodePathTemplates.ARCHIVE_GENESIS_NETWORK_JSON}" >&2; exit 1; fi`,
+                          NetworkNodeLifecycle.buildRestoreGenesisNetworkCommand(),
                       ]);
                   },
                 });

@@ -194,6 +194,7 @@ import {Service} from '../../integration/kube/resources/service/service.js';
 import {Address} from '../../business/address/address.js';
 import {Contexts} from '../../integration/kube/resources/context/contexts.js';
 import {K8Helper} from '../../business/utils/k8-helper.js';
+import {KubeApiResponse} from '../../integration/kube/kube-api-response.js';
 import {NodeUpgradeConfigClass} from './config-interfaces/node-upgrade-config-class.js';
 import {type NodePrepareUpgradeConfigClass} from './config-interfaces/node-prepare-upgrade-config-class.js';
 import {NodeCollectJfrLogsContext} from './config-interfaces/node-collect-jfr-logs-context.js';
@@ -2174,14 +2175,24 @@ export class NodeCommandTasks {
 
                 task.title = `Waiting for node: ${chalk.cyan(node.name)}, attempt ${chalk.cyan(`${attempt}/${maxAttempts}`)}`;
 
-                const container: Container = await new K8Helper(node.context).getConsensusNodeRootContainer(
-                  NamespaceName.of(node.namespace),
-                  node.name,
-                );
-
-                const hgcaaLogPath: string = `${constants.HEDERA_HAPI_PATH}/output/hgcaa.log`;
-
-                const output: string = await container.execContainer(['cat', hgcaaLogPath]);
+                let output: string;
+                try {
+                  const container: Container = await new K8Helper(node.context).getConsensusNodeRootContainer(
+                    NamespaceName.of(node.namespace),
+                    node.name,
+                  );
+                  output = await container.execContainer(['cat', `${constants.HEDERA_HAPI_PATH}/output/hgcaa.log`]);
+                } catch (error) {
+                  // A dropped connection to the API server is retried like a node that is not ready yet, instead of
+                  // aborting the whole deploy on the first poll that hits it.
+                  if (!KubeApiResponse.isTransientConnectionError(error)) {
+                    throw error;
+                  }
+                  this.logger.debug(
+                    `Transient error while waiting for TSS on ${node.name} (attempt ${attempt}/${maxAttempts}): ${(error as Error).message}`,
+                  );
+                  output = '';
+                }
 
                 if (output.includes('TSS protocol ready to sign blocks')) {
                   await sleep(Duration.ofSeconds(this.soloConfig.tss.timeoutAfterReadySeconds));
