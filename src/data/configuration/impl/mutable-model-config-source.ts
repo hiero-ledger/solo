@@ -16,6 +16,9 @@ export abstract class MutableModelConfigSource<T extends object>
   extends LayeredModelConfigSource<T>
   implements Persistable, ConfigMutator
 {
+  // Chart directories refer to paths on the machine running Solo, outside deployment state.
+  protected override readonly excludedKeys: readonly string[] = ['helmChart.directory'];
+
   protected constructor(
     key: string,
     schema: SchemaDefinition<T>,
@@ -35,28 +38,19 @@ export abstract class MutableModelConfigSource<T extends object>
   }
 
   public putObject<T>(key: string, value: T): void {
-    if (!key) {
-      throw new SoloErrors.internal.argumentGuard('key must not be null or undefined');
-    }
-
+    this.assertWritableKey(key);
     this.mapper.applyPropertyValue(this.modelData, key, value as object);
     this.forest.addOrReplaceValue(key, JSON.stringify(value));
   }
 
   public putObjectArray<T>(key: string, value: T[]): void {
-    if (!key) {
-      throw new SoloErrors.internal.argumentGuard('key must not be null or undefined');
-    }
-
+    this.assertWritableKey(key);
     this.mapper.applyPropertyValue(this.modelData, key, value);
     this.forest.addOrReplaceArray(key, value);
   }
 
   public putScalar(key: string, value: Primitive): void {
-    if (!key) {
-      throw new SoloErrors.internal.argumentGuard('key must not be null or undefined');
-    }
-
+    this.assertWritableKey(key);
     if (!this.forest.has(key)) {
       throw new ConfigurationError(`model object does not support the specified key: ${key}`);
     }
@@ -67,11 +61,17 @@ export abstract class MutableModelConfigSource<T extends object>
   }
 
   public putScalarArray(key: string, value: Primitive[]): void {
+    this.assertWritableKey(key);
+    this.forest.addOrReplaceArray(key, value);
+    this.mapper.applyPropertyValue(this.modelData, key, value);
+  }
+
+  private assertWritableKey(key: string): void {
     if (!key) {
       throw new SoloErrors.internal.argumentGuard('key must not be null or undefined');
     }
-
-    this.forest.addOrReplaceArray(key, value);
-    this.mapper.applyPropertyValue(this.modelData, key, value);
+    if (this.isExcludedKey(key)) {
+      throw new ConfigurationError(`Configuration source '${this.name}' cannot supply key '${key}'`);
+    }
   }
 }
