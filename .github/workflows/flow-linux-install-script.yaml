@@ -607,6 +607,10 @@ jobs:
             $installer = [scriptblock]::Create((Get-Content installers/windows/install.ps1 -Raw))
             & $installer -BaseUrl $env:RELEASE_URL
             & $target --version
+            # Twice from the same shell, with the first retired copy still held open: each one needs a name of
+            # its own, or this reinstall would have to replace a running image.
+            & $installer -BaseUrl $env:RELEASE_URL
+            & $target --version
           } finally {
             $lock.Dispose()
           }

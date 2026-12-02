@@ -260,9 +260,12 @@ function Install-Binary([string]$DownloadedBinary, [string]$InstallDirectory) {
     # solo.exe processes holding this one: in a SEA build each persistent port-forward worker is the
     # binary itself re-run with --internal-persist-port-forward. It can be renamed out of the way
     # though, which is the rename-then-swap of windows-installer-evaluation.md 6.3. Those workers keep
-    # running from the retired copy until they exit.
+    # running from the retired copy until they exit. Each retired copy needs a name of its own: `irm | iex`
+    # runs in the caller's shell, so $PID is the same on every reinstall from one terminal, and the second
+    # would have to replace a retired copy the first deploy's workers still hold open.
     if (Test-Path -LiteralPath $target) {
-      Move-Item -LiteralPath $target -Destination (Join-Path $InstallDirectory ".solo.old.$PID.exe") -Force
+      $retired = Join-Path $InstallDirectory ".solo.old.$([guid]::NewGuid().ToString('N')).exe"
+      Move-Item -LiteralPath $target -Destination $retired -Force
     }
     Move-Item -LiteralPath $staged -Destination $target -Force
   } finally {
