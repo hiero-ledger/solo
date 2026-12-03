@@ -7,12 +7,13 @@ import fs from 'node:fs';
 import {type Manifests} from '../../../resources/manifest/manifests.js';
 import {sleep} from '../../../../../core/helpers.js';
 import {Duration} from '../../../../../core/time/duration.js';
+import {KubeApiResponse} from '../../../kube-api-response.js';
 
 export class K8ClientManifests implements Manifests {
   private static readonly PATCH_MAX_ATTEMPTS: number = 5;
   private static readonly PATCH_RETRY_DELAY: Duration = Duration.ofSeconds(2);
-  private static readonly TRANSIENT_CONNECTION_ERROR: RegExp =
-    /ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|socket disconnected|socket hang up|HTTP-Code: (403|404|503)\b/i;
+  // Returned while the API server is still registering a freshly installed CRD.
+  private static readonly TRANSIENT_PATCH_STATUS: RegExp = /HTTP-Code: (403|404|503)\b/i;
 
   public constructor(private readonly k8sObjectApi: KubernetesObjectApi) {}
 
@@ -68,12 +69,10 @@ export class K8ClientManifests implements Manifests {
         );
         return;
       } catch (error) {
-        const message: string =
-          error instanceof Error ? `${error.message} ${(error as {code?: string}).code ?? ''}` : '';
-        if (
-          attempt >= K8ClientManifests.PATCH_MAX_ATTEMPTS ||
-          !K8ClientManifests.TRANSIENT_CONNECTION_ERROR.test(message)
-        ) {
+        const isTransient: boolean =
+          KubeApiResponse.isTransientConnectionError(error) ||
+          (error instanceof Error && K8ClientManifests.TRANSIENT_PATCH_STATUS.test(error.message));
+        if (attempt >= K8ClientManifests.PATCH_MAX_ATTEMPTS || !isTransient) {
           throw error;
         }
         await sleep(K8ClientManifests.PATCH_RETRY_DELAY);

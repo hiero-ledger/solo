@@ -172,7 +172,7 @@ function pod(container, status) {
   };
 }
 
-test('a crash, OOM, missing image or restart of a candidate container names the candidate; others do not', () => {
+test('a crash, OOM or missing image of a candidate container names the candidate; a post-deploy restart does not', () => {
   const candidateContainer = {name: 'importer', image: modules[0]};
   const postgres = {name: 'postgresql', image: 'docker.io/bitnami/postgresql:17.2.0'};
   for (const [status, candidateReason, otherReason] of [
@@ -186,9 +186,10 @@ test('a crash, OOM, missing image or restart of a candidate container names the 
   const state = new PodState(modules);
   state.observe(pod(candidateContainer, {restartCount: 0, state: {running: {}}}));
   state.deployed();
+  // One restart is not evidence against the candidate: a dependency can cause it (design §10).
   assert.throws(
     () => state.observe(pod(candidateContainer, {restartCount: 1, state: {running: {}}})),
-    failure('candidate'),
+    failure('unknown'),
   );
 });
 

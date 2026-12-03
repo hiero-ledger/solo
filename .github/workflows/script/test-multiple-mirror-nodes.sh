@@ -44,8 +44,10 @@ DEPLOYMENT="${DEPLOYMENT:-multi-mirror-deployment}"
 BUCKET_PORT="${BUCKET_PORT:-19081}"
 BLOCK_NODE_PORT="${BLOCK_NODE_PORT:-19082}"
 
-# The mirror node version deployed first, and the one the mirror nodes are upgraded to (the default of this checkout)
-PREVIOUS_MIRROR_NODE_VERSION="${PREVIOUS_MIRROR_NODE_VERSION:-v0.162.0}"
+# The mirror node version deployed first, and the one the mirror nodes are upgraded to (the default of this checkout).
+# The previous version must still satisfy the component compatibility rules for the default consensus node: CN v0.79+
+# requires mirror node v0.166.0+ (MINIMUM_MIRROR_NODE_VERSION_FOR_SHA256_HASHING in version.ts).
+PREVIOUS_MIRROR_NODE_VERSION="${PREVIOUS_MIRROR_NODE_VERSION:-v0.166.2}"
 # shellcheck source=helper.sh
 source "$(dirname "${BASH_SOURCE[0]}")/helper.sh"
 CURRENT_MIRROR_NODE_VERSION="${CURRENT_MIRROR_NODE_VERSION:-$(extract_version MIRROR_NODE_VERSION version.ts)}"

@@ -50,13 +50,13 @@ The reason routes triage; every reason fails the run (design §10).
 | Evidence | Reason |
 | --- | --- |
 | A P1 rejection | `invalid` |
-| A candidate container crash-loops, is OOM-killed, cannot find its loaded image, or restarts after deploy | `candidate` |
+| A candidate container crash-loops, is OOM-killed or cannot find its loaded image, or stays unready for three minutes while every other container is Ready | `candidate` |
 | A module does not run the candidate image, or runs it with a pull policy other than `Never` (P3) | `candidate` |
 | Mirror REST, rest-java, web3 or gRPC does not return the run's data after the consensus transaction succeeded (P6, P7, the P8 read-back) | `candidate` |
 | The chart has no single gRPC service with a `grpc` port | `candidate` |
 | A consensus transaction, the contract creation or Solo's account setup fails (P5, P7, P8 submissions) | `unknown` |
 | Explorer does not return a transfer Mirror REST already returned | `unknown` |
-| A non-candidate container fails, or a pod is replaced or deleted | `unknown` |
+| A non-candidate container fails, or any container restarts or any pod is replaced or deleted after deploy | `unknown` |
 | A non-candidate image cannot be pulled, the gRPC port-forward cannot start or drops, or preflight fails | `environment` |
 | A supplied companion never ran its artifact | `solo` |
 

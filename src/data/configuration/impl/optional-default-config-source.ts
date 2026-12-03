@@ -34,7 +34,9 @@ export class OptionalDefaultConfigSource<T extends object> extends DefaultConfig
   public override async load(): Promise<void> {
     if (!fs.existsSync(this.filePath)) {
       this.modelData = await this.schema.transform({});
-      this.forest = Forest.from(this.mapper.toFlatKeyMap(this.modelData));
+      const flattened: Map<string, string> = this.mapper.toFlatKeyMap(this.modelData);
+      this.removeExcludedKeys(flattened);
+      this.forest = Forest.from(flattened);
       return;
     }
     await super.load();
