@@ -1,7 +1,9 @@
+# The limit caps the mmap'd state-on-disk page cache. It leaves room for the 384M heap in application.env, which
+# AlwaysPreTouch commits in full at startup; on v0.78.1 the node pod used 744Mi with a 256M heap.
 defaults:
   root:
     resources:
       requests:
         memory: 256Mi
       limits:
-        memory: 896Mi
+        memory: 1024Mi
