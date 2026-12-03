@@ -42,7 +42,7 @@ node tck/src/run.mjs --component js-sdk --candidate-packages /tmp/sdk-candidate 
 ```
 
 For the `mirror-node` lane, build the six module images with one tag, save them and pass the checkout's `charts`
-folder (Solo installs `charts/hedera-mirror`):
+folder (Solo installs `charts/hedera-mirror`). These are the JVM images, which Solo runs with its JVM memory limits:
 
 ```bash
 version=0.168.0-tck.local.1

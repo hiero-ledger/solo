@@ -55,7 +55,8 @@ Node team must review it before caller adoption. Sources are `path:line` at Solo
 | Gate | Effect | Source |
 | --- | --- | --- |
 | SHA-256 hashing | A consensus node `>= v0.79.0` requires a Mirror Node `>= v0.166.0-0`. The gate is checked against the candidate version. | `src/business/compatibility/component-compatibility.ts:69-76`; `version.ts:140` |
-| Memory enhancements | Below `0.152.0` Solo switches to `gcr.io` images, the older memory limits and the monitor in place of the pinger. | `version.ts:99`; MN:2511-2544 |
+| Memory enhancements | Below `0.152.0` Solo switches to `gcr.io` images, the older memory limits and the monitor in place of the pinger. | `version.ts:99`; `src/commands/mirror-node.ts`, `addMirrorNodeMemoryOverrides` |
+| JVM candidate | A `--component-image` of the JVM build (`gcr.io/mirrornode/hedera-mirror-<module>`, from `dockerBuild`) gets Solo's JVM memory limits at any version: importer 2000Mi, grpc and web3 1000Mi, rest-java 500Mi, rest 200Mi. Any other image gets the native limits from the base values. | `src/core/constants.ts:311-321`; `src/commands/mirror-node-module-images.ts`, `isJvmBuild` |
 | Block-node endpoints | `0.157.0-0` selects the block-node config shape. It has no effect in RECORD mode. | MN:261, 545-547 |
 
 ## Checkout layout

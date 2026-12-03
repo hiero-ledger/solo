@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import * as constants from '../core/constants.js';
 import {SoloErrors} from '../core/errors/solo-errors.js';
 import {type MirrorNodeModuleImageReference} from './mirror-node-module-image-reference.js';
 
@@ -70,5 +71,17 @@ export class MirrorNodeModuleImages {
       chartKey,
       imageReference: `${repositoryPrefix}-${dockerSuffix}:${tag}`,
     }));
+  }
+
+  /**
+   * Whether every module image of a `--component-image` is Mirror Node's JVM build
+   * (`gcr.io/mirrornode/hedera-mirror-<module>`, what `./gradlew :<module>:dockerBuild` produces), rather than the
+   * native images Solo deploys by default. A JVM build needs Solo's JVM memory limits.
+   */
+  public static isJvmBuild(componentImage: string): boolean {
+    const jvmRepositoryRoot: string = `${constants.MIRROR_NODE_OLD_IMAGE_REGISTRY}/${constants.MIRROR_NODE_OLD_IMAGE_REPO_ROOT}`;
+    return MirrorNodeModuleImages.expand(componentImage).every(({imageReference}: MirrorNodeModuleImageReference) =>
+      imageReference.startsWith(jvmRepositoryRoot),
+    );
   }
 }

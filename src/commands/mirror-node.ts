@@ -2515,7 +2515,12 @@ export class MirrorNodeCommand extends BaseCommand {
   ): void {
     const improvedMemoryModules: string[] = ['grpc', 'importer', 'rest', 'rest-java', 'web3'];
     const hasCustomComponentImage: boolean = !!config.componentImage?.trim();
-    if (!hasMirrorNodeMemoryImprovements) {
+    // Solo's JVM memory limits go wherever Solo runs the JVM images: before the memory enhancements Solo picks those
+    // images itself, and from then on a --component-image can still name the JVM build.
+    const runsJvmImages: boolean =
+      !hasMirrorNodeMemoryImprovements ||
+      (hasCustomComponentImage && MirrorNodeModuleImages.isJvmBuild(config.componentImage));
+    if (runsJvmImages) {
       for (const module of improvedMemoryModules) {
         const configRoot: string = module.replaceAll('-', '');
         if (!hasCustomComponentImage) {

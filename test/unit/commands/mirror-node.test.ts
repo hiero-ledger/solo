@@ -449,6 +449,55 @@ describe('MirrorNodeCommand unit tests', (): void => {
     expect(valuesArguments).to.include(`web3.resources.limits.memory=${constants.MIRROR_NODE_OLD_MEMORY_WEB3}`);
   });
 
+  it('should apply the JVM memory limits when componentImage names the JVM build of a current version', (): void => {
+    const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
+      mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
+    const config: MirrorNodeMemoryOverrideConfig = {
+      mirrorNodeVersion: '0.167.1-tck.1',
+      chartValues: new HelmChartValues(),
+      componentImage: `${constants.MIRROR_NODE_OLD_IMAGE_REGISTRY}/${constants.MIRROR_NODE_OLD_IMAGE_REPO_ROOT.replace(/-$/, '')}:0.167.1-tck.1`,
+    };
+
+    sinon.stub(process, 'arch').value('x64');
+
+    mirrorNodeCommandInternal.addMirrorNodeMemoryOverrides(true, config);
+
+    const valuesArguments: string[] = config.chartValues.toArguments();
+
+    expect(valuesArguments).to.include.members([
+      `importer.resources.limits.memory=${constants.MIRROR_NODE_OLD_MEMORY_IMPORTER}`,
+      `grpc.resources.limits.memory=${constants.MIRROR_NODE_OLD_MEMORY_GRPC}`,
+      `rest.resources.limits.memory=${constants.MIRROR_NODE_OLD_MEMORY_REST}`,
+      `restjava.resources.limits.memory=${constants.MIRROR_NODE_OLD_MEMORY_RESTJAVA}`,
+      `web3.resources.limits.memory=${constants.MIRROR_NODE_OLD_MEMORY_WEB3}`,
+    ]);
+    expect(
+      valuesArguments.some((argument: string): boolean =>
+        argument.includes(`.image.repository=${constants.MIRROR_NODE_OLD_IMAGE_REPO_ROOT}`),
+      ),
+    ).to.equal(false);
+  });
+
+  it('should keep the native memory limits when componentImage names another build of a current version', (): void => {
+    const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
+      mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
+    const config: MirrorNodeMemoryOverrideConfig = {
+      mirrorNodeVersion: '0.167.1-tck.1',
+      chartValues: new HelmChartValues(),
+      componentImage: 'docker.io/library/custom-mirror:0.167.1-tck.1',
+    };
+
+    sinon.stub(process, 'arch').value('x64');
+
+    mirrorNodeCommandInternal.addMirrorNodeMemoryOverrides(true, config);
+
+    const valuesArguments: string[] = config.chartValues.toArguments();
+
+    expect(
+      valuesArguments.some((argument: string): boolean => argument.includes('.resources.limits.memory=')),
+    ).to.equal(false);
+  });
+
   it('should pin mirror node image tags to the selected mirror node version', (): void => {
     const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
       mirrorNodeCommand as unknown as MirrorNodeCommandInternal;

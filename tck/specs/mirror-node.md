@@ -11,7 +11,8 @@ image, for example `gcr.io/mirrornode/hedera-mirror:0.168.0-tck.38712.1` becomes
 One consensus node (Solo's default, or a branch-built one from `companion-builds`), the candidate Mirror Node and
 Solo's default Explorer, deployed by `solo one-shot falcon deploy`. The Relay, the block node, the mirror monitor and
 the pinger are off: the pinger goes off through the `mirrorNode` section key `--pinger: false`, because a PR chart's
-pinger image exists in no registry, and Solo turns the monitor off with it. Resource limits are Solo's defaults.
+pinger image exists in no registry, and Solo turns the monitor off with it. Resource limits are Solo's defaults;
+for the JVM build that `dockerBuild` produces, those are Solo's JVM limits.
 
 The lane runs in **RECORD mode**: with no block node the importer ingests the record stream files the consensus node
 uploads to Solo's MinIO bucket, so P6 can only pass if the candidate's record-stream ingestion works. BLOCK mode, in
