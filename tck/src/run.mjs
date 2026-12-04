@@ -13,7 +13,7 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {Contract, Failure, EXIT, LIMITS, REPORT_ONLY, SCHEMA_VERSION} from './contract.mjs';
+import {Contract, Failure, EXIT, LANES, LIMITS, REPORT_ONLY, SCHEMA_VERSION} from './contract.mjs';
 import {Processes} from './process.mjs';
 import {Packages} from './packages.mjs';
 import {Companions} from './companions.mjs';
@@ -41,7 +41,6 @@ async function run(arguments_) {
   const result = {
     schemaVersion: SCHEMA_VERSION,
     kitVersion: version,
-    lane: 'js-sdk',
     outcome: 'fail',
     reason: '',
     probes: {},
@@ -74,6 +73,9 @@ async function run(arguments_) {
   let watcher;
   let soloBinary;
   let attemptedDeploy = false;
+  let probeConfiguration;
+  const writeProbeConfiguration = () =>
+    writeFileSync(path.join(state, 'configuration.json'), JSON.stringify(probeConfiguration));
   let currentStage = 'inputs';
   let stageDeadline;
   let primary;
@@ -113,6 +115,38 @@ async function run(arguments_) {
       result.stages[name] = {milliseconds: Date.now() - before};
     }
   };
+  const mirrorGrpcTunnel = async () => {
+    let services;
+    try {
+      services = JSON.parse(
+        await execute('kubectl', [
+          'get',
+          'services',
+          '-n',
+          'solo-tck',
+          '-l',
+          'app.kubernetes.io/component=grpc',
+          '-o',
+          'json',
+        ]),
+      ).items.filter(item => !item.metadata.name.endsWith('-streaming'));
+    } catch (error) {
+      throw new Failure('environment', `Cannot list the mirror gRPC service: ${error.message}`, {cause: error});
+    }
+    const port = services[0]?.spec.ports.find(entry => entry.name === 'grpc')?.port;
+    if (services.length !== 1 || !port) {
+      // P3 proved the gRPC module runs, so a missing or ambiguous service comes from the candidate's chart.
+      throw new Failure(
+        'candidate',
+        `Expected one mirror gRPC service with a grpc port, found ${services.map(item => item.metadata.name).join(', ') || 'none'}`,
+      );
+    }
+    const tunnel = await Processes.forward(`service/${services[0].metadata.name}`, port, {...runtime, timeout: 20_000});
+    result.observed.mirrorGrpc = {service: services[0].metadata.name, port};
+    probeConfiguration.mirrorGrpcPort = tunnel.port;
+    writeProbeConfiguration();
+    return tunnel;
+  };
   const readProbes = () => {
     const file = path.join(state, 'probe-results.json');
     if (existsSync(file)) {
@@ -123,6 +157,7 @@ async function run(arguments_) {
   };
   try {
     options = Contract.inputs(arguments_, JSON.parse(readFileSync(path.join(kit, 'solo-versions.json'), 'utf8')));
+    result.lane = options.component;
     result.requested = options;
     await stage('setup', LIMITS.setup, async () => {
       const before = Date.now();
@@ -132,10 +167,14 @@ async function run(arguments_) {
           timeout: remaining(),
         });
       }
-      result.candidates = await Packages.candidates(path.resolve(options['candidate-packages']), {
-        ...runtime,
-        timeout: remaining(),
-      });
+      if (options.component === 'js-sdk') {
+        result.candidates = await Packages.candidates(path.resolve(options['candidate-packages']), {
+          ...runtime,
+          timeout: remaining(),
+        });
+      } else {
+        result.candidate = await Companions.candidate(options.component, options, {...runtime, timeout: remaining()});
+      }
       mark('P1', before);
       if (process.versions.node.split('.', 1)[0] !== '22' || !['linux', 'darwin'].includes(process.platform)) {
         throw new Failure('environment', 'This lane requires Node 22.x on Linux or macOS.');
@@ -210,7 +249,7 @@ async function run(arguments_) {
         result.soloSource = {kind: 'release', version: source};
       }
       try {
-        await Packages.install(soloDirectory, options.unreleased ? `file:${source}` : source, result.candidates, {
+        await Packages.install(soloDirectory, options.unreleased ? `file:${source}` : source, result.candidates ?? {}, {
           ...runtime,
           timeout: remaining(),
           log: path.join(artifacts, 'setup.log'),
@@ -218,17 +257,28 @@ async function run(arguments_) {
       } catch (error) {
         throw new Failure('environment', `Solo install failed: ${error.message}`, {cause: error});
       }
-      result.identity = await Packages.identity(soloDirectory, result.candidates, {...runtime, timeout: remaining()});
-      mark('P3', before);
+      let sdkEntry;
+      if (options.component === 'js-sdk') {
+        result.identity = await Packages.identity(soloDirectory, result.candidates, {...runtime, timeout: remaining()});
+        sdkEntry = result.identity.imported;
+        mark('P3', before);
+      } else {
+        try {
+          result.probeSdk = await Packages.sdk(soloDirectory, {...runtime, timeout: remaining()});
+        } catch (error) {
+          throw new Failure('environment', `Solo install has no resolvable SDK: ${error.message}`, {cause: error});
+        }
+        sdkEntry = result.probeSdk.imported;
+      }
       soloBinary = path.join(soloDirectory, 'node_modules/.bin/solo');
-      writeFileSync(
-        path.join(state, 'configuration.json'),
-        JSON.stringify({
-          sdkEntry: result.identity.imported,
-          soloBinary,
-          candidateSha: process.env.GITHUB_SHA || result.candidates['@hiero-ledger/sdk'].integrity,
-        }),
-      );
+      probeConfiguration = {
+        lane: options.component,
+        sdkEntry,
+        soloBinary,
+        candidateSha:
+          process.env.GITHUB_SHA || result.candidates?.['@hiero-ledger/sdk'].integrity || result.candidate.version,
+      };
+      writeProbeConfiguration();
     });
     await stage('deploy', LIMITS.deploy, async () => {
       const before = Date.now();
@@ -255,9 +305,15 @@ async function run(arguments_) {
         }
       }
       const values = path.join(root, 'falcon-values.yaml');
-      const falcon = Companions.falcon(result.companions?.components ?? [], {mirrorNode: {'--pinger': false}});
+      // The lane's image-built candidate is wired exactly as a companion of its type would be.
+      const deployed = [...(result.companions?.components ?? []), ...(result.candidate ? [result.candidate] : [])];
+      const falcon = Companions.falcon(deployed, {mirrorNode: {'--pinger': false}});
       writeFileSync(values, falcon.values);
-      watcher = new PodWatcher(runtime, error => controller.abort(error));
+      watcher = new PodWatcher(
+        runtime,
+        error => controller.abort(error),
+        result.candidate?.artifacts.image?.images ?? [],
+      );
       watcher.start();
       const commandArguments = [
         'one-shot',
@@ -269,7 +325,7 @@ async function run(arguments_) {
         'solo-tck',
         '--namespace',
         'solo-tck',
-        '--deploy-explorer=false',
+        `--deploy-explorer=${LANES[options.component].explorer}`,
         '--deploy-relay=false',
         '--metrics-server',
         '--quiet-mode',
@@ -329,8 +385,11 @@ async function run(arguments_) {
               .map(line => line.trim()),
           ),
         }));
-      if (result.companions) {
-        await Companions.observe(result.companions.components, [...watcher.state.pods.values()], runtime);
+      if (deployed.length > 0) {
+        await Companions.observe(deployed, [...watcher.state.pods.values()], runtime);
+      }
+      if (result.candidate) {
+        mark('P3', before);
       }
     });
     for (const [mode, limit] of [
@@ -338,14 +397,21 @@ async function run(arguments_) {
       ['load', LIMITS.load],
     ]) {
       await stage(mode, limit, async () => {
+        // The mirror gRPC module has no fixed one-shot port, so the kit forwards one for the subscription probe.
+        const tunnel = mode === 'probes' && options.component === 'mirror-node' ? await mirrorGrpcTunnel() : undefined;
         try {
           await execute(process.execPath, [path.join(kit, 'src/probe.mjs'), mode, state]);
         } catch (error) {
           readProbes();
+          if (!watcher.error && tunnel?.closed) {
+            throw new Failure('environment', `Mirror gRPC port-forward ${tunnel.exit}`, {cause: error});
+          }
           throw (
             watcher.error ||
             new Failure(result.sdk?.reason || 'unknown', result.sdk?.error || error.message, {cause: error})
           );
+        } finally {
+          tunnel?.stop();
         }
         readProbes();
         await watcher.snapshot();
@@ -373,7 +439,8 @@ async function run(arguments_) {
     } else if (currentStage === 'deploy' && !result.probes.P2) {
       result.probes.P2 = {status: 'fail', message: result.error};
     } else if (currentStage === 'setup') {
-      result.probes.P3 = {status: 'fail', message: result.error};
+      // The js-sdk lane proves P3 during setup; elsewhere P3 is observed after deployment, which setup never reached.
+      result.probes[options.component === 'js-sdk' ? 'P3' : 'P2'] = {status: 'fail', message: result.error};
     } else if (!Object.values(result.probes).some(probe => probe.status === 'fail')) {
       result.probes[currentStage === 'load' ? 'P8' : 'P7'] = {status: 'fail', message: result.error};
     }
@@ -465,14 +532,18 @@ async function run(arguments_) {
     const resultFile = path.join(artifacts, 'tck-result.json');
     writeFileSync(resultFile, Contract.redact(JSON.stringify(result, null, 2)) + '\n');
     writeFileSync(path.join(artifacts, 'junit.xml'), Contract.junit(result));
+    const lane = result.lane ?? 'unknown lane';
     const summary =
-      `## Solo TCK js-sdk\n\nOutcome: **${result.outcome}**${result.reason ? ` (${result.reason})` : ''}\n\n` +
+      `## Solo TCK ${lane}\n\nOutcome: **${result.outcome}**${result.reason ? ` (${result.reason})` : ''}\n\n` +
       '| Probe | Result | Milliseconds |\n| --- | --- | --- |\n' +
       Object.entries(result.probes)
         .toSorted()
         .map(([id, probe]) => `| ${id} | ${probe.status} | ${probe.milliseconds ?? ''} |`)
         .join('\n') +
       `\n\nSolo: \`${options?.['solo-version'] || 'not selected'}\`\n\n` +
+      (result.candidate
+        ? `Candidate: ${result.candidate.component} ${result.candidate.version} (${result.candidate.observed ? 'observed' : 'not observed'})\n\n`
+        : '') +
       (result.companions
         ? `Companions: ${result.companions.components
             .map(
@@ -484,8 +555,8 @@ async function run(arguments_) {
       `Elapsed: ${result.elapsedMilliseconds}ms. Cleanup: ${JSON.stringify(result.cleanup)}\n` +
       (result.error
         ? `\nFailure at ${result.failedStage}: ${result.error}\n\n### Issue draft for manual triage\n\n` +
-          `Title: Solo TCK js-sdk fails at ${result.failedStage}\n\n` +
-          `Run the js-sdk lane with the candidate tarballs identified in tck-result.json and Solo ${options?.['solo-version'] || '(not selected)'}. ` +
+          `Title: Solo TCK ${lane} fails at ${result.failedStage}\n\n` +
+          `Run the ${lane} lane with the candidate identified in tck-result.json and Solo ${options?.['solo-version'] || '(not selected)'}. ` +
           `Expected: P1-P8 pass. Observed: ${result.error}. Reason: ${result.reason}. Attach tck-result.json, junit.xml and the collected logs.\n`
         : '');
     writeFileSync(path.join(artifacts, 'summary.md'), summary);

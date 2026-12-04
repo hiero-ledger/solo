@@ -21,6 +21,7 @@ import {PodReference} from '../../../../src/integration/kube/resources/pod/pod-r
 import {PodName} from '../../../../src/integration/kube/resources/pod/pod-name.js';
 import {K8ClientPods} from '../../../../src/integration/kube/k8-client/resources/pod/k8-client-pods.js';
 import {resetForTest} from '../../../test-container.js';
+import {PathEx} from '../../../../src/business/utils/path-ex.js';
 
 const encode: (s: string) => string = (s: string): string => Base64.encode(s);
 
@@ -400,6 +401,59 @@ describe('PostgresSharedResource', (): void => {
       const [downloadUrl, destinationPath]: string[] = downloaderStub.fetchFile.firstCall.args;
       expect(downloadUrl).to.include('/refs/tags/v0.170.0/');
       expect(destinationPath).to.match(/mirror-node[/\\]v0\.170\.0[/\\]init-postgres\.sh$/);
+    });
+
+    // a branch build's version has no release tag, so its checkout is the only source of its init script
+    it('uses the init script of the mirror node checkout a local chart directory belongs to', async (): Promise<void> => {
+      const chartDirectory: string = PathEx.join('workspace', 'hiero-mirror-node', 'charts');
+      const checkoutScript: string = PathEx.join(
+        'workspace',
+        'hiero-mirror-node',
+        'importer',
+        'src',
+        'main',
+        'resources',
+        'db',
+        'scripts',
+        'init.sh',
+      );
+
+      await postgres.initializeMirrorNode(
+        namespace,
+        context,
+        '0.168.0-tck.38712.1',
+        'HIERO',
+        MirrorNodeResourceNames.primary(),
+        chartDirectory,
+      );
+
+      expect(downloaderStub.fetchFile).to.not.have.been.called;
+      expect(readFileSyncStub).to.have.been.calledWith(checkoutScript, 'utf8');
+      const reusablePath: string = writeFileSyncStub
+        .getCalls()
+        .map((call: SinonSpyCall<string[], string>): string => call.args[0] as string)
+        .find((file: string): boolean => file.endsWith('init-postgres.sh'))!;
+      expect(reusablePath).to.match(/mirror-node[/\\]local-chart[/\\]init-postgres\.sh$/);
+      expect(reusablePath).to.not.include('v0.168.0');
+    });
+
+    it('downloads the release script when a local chart directory is not part of a checkout', async (): Promise<void> => {
+      existsSyncStub.restore();
+      existsSyncStub = sinon.stub(fs, 'existsSync').returns(false);
+
+      await postgres.initializeMirrorNode(
+        namespace,
+        context,
+        '0.170.0',
+        'HIERO',
+        MirrorNodeResourceNames.primary(),
+        PathEx.join('workspace', 'pulled-chart'),
+      );
+
+      expect(existsSyncStub).to.have.been.calledWith(
+        PathEx.join('workspace', 'importer', 'src', 'main', 'resources', 'db', 'scripts', 'init.sh'),
+      );
+      expect(downloaderStub.fetchFile.firstCall.args[0]).to.include('/refs/tags/v0.170.0/');
     });
 
     it('throws when init script download fails', async (): Promise<void> => {

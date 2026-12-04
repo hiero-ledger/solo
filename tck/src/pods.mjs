@@ -165,7 +165,6 @@ export class PodState {
 }
 
 export class PodWatcher {
-  state = new PodState();
   metrics = {samples: 0, peaks: {}, errors: []};
   controller = new AbortController();
 
@@ -233,7 +232,8 @@ export class PodWatcher {
     return {cpuCores: cores, memoryBytes: Number(match[1]) * scale};
   }
 
-  constructor(runtime, onFailure) {
+  constructor(runtime, onFailure, candidateImages = []) {
+    this.state = new PodState(candidateImages);
     this.runtime = runtime;
     this.onFailure = error => {
       if (!this.error) {

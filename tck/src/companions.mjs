@@ -28,6 +28,8 @@ export const COMPANIONS = {
     versionFlag: 'mirror-node-version',
     versionPrefix: 'v',
     chartFlag: 'mirror-node-chart-dir',
+    // Solo installs this chart from inside the chart directory it is given.
+    chart: 'hedera-mirror',
   },
   'block-node': {
     required: ['image', 'archive'],
@@ -47,7 +49,9 @@ export const COMPANIONS = {
   },
 };
 // Components each lane deploys; a companion outside its lane's topology could never run.
-export const LANE_COMPONENTS = {'js-sdk': ['consensus-node', 'mirror-node']};
+export const LANE_COMPONENTS = {'js-sdk': ['consensus-node', 'mirror-node'], 'mirror-node': ['consensus-node']};
+// The candidate inputs that carry each image-built candidate's artifacts, by manifest field.
+const CANDIDATE_FIELDS = {image: 'candidate-image', archive: 'candidate-archive', chartDir: 'candidate-chart-dir'};
 // Where Solo installs a local consensus node build inside each node pod's root container.
 export const CONSENSUS_NODE_DATA = '/opt/hgcapp/services-hedera/HapiApp2.0/data';
 
@@ -58,15 +62,21 @@ const COMMIT = /^[\da-f]{40}$/;
 const IMAGE = /^[a-z\d]+(?:[._-][a-z\d]+)*(?::\d+)?(?:\/[a-z\d]+(?:(?:[._]|__|-+)[a-z\d]+)*)*:\w[\w.-]{0,127}$/;
 
 export class Companions {
-  static #invalid(message) {
-    return new Failure('invalid', `Invalid companion-builds: ${message}`);
+  // `subject` names the input that was rejected: the manifest, or the lane's own candidate inputs.
+  static #invalid(message, subject = 'companion-builds') {
+    return new Failure('invalid', `Invalid ${subject}: ${message}`);
   }
 
-  // Solo was handed this build and deployed something else, so the evidence names Solo (design §10.2).
-  static #unobserved(component, detail) {
-    return new Failure('solo', `Supplied ${component} companion was never observed running: ${detail}`, {
-      probe: 'P3',
-    });
+  // A companion Solo was handed but did not run names Solo (design §10.2); a candidate that is not running is the
+  // failed identity check of design §7.1, which names the candidate.
+  static #unobserved(companion, detail) {
+    return companion.role === 'candidate'
+      ? new Failure('candidate', `The ${companion.component} candidate was not observed running: ${detail}`, {
+          probe: 'P3',
+        })
+      : new Failure('solo', `Supplied ${companion.component} companion was never observed running: ${detail}`, {
+          probe: 'P3',
+        });
   }
 
   // A kubectl failure says nothing about the companion, so it is reported as the environment's.
@@ -156,9 +166,12 @@ export class Companions {
     return {path: directory, sha256: Companions.#digest(jars), jars};
   }
 
-  static async #chartDirectory(directory, label) {
+  static async #chartDirectory(directory, chart, label, subject) {
     if (!Companions.#directory(directory)) {
-      throw Companions.#invalid(`${label}.chartDir ${directory} is not a directory`);
+      throw Companions.#invalid(`${label}.chartDir ${directory} is not a directory`, subject);
+    }
+    if (chart && !statSync(path.join(directory, chart, 'Chart.yaml'), {throwIfNoEntry: false})?.isFile()) {
+      throw Companions.#invalid(`${label}.chartDir ${directory} has no ${chart}/Chart.yaml`, subject);
     }
     const files = {};
     for (const name of readdirSync(directory, {recursive: true})) {
@@ -169,9 +182,9 @@ export class Companions {
     return {path: directory, sha256: Companions.#digest(files), files: Object.keys(files).length};
   }
 
-  static async #archive(file, images, label, runtime) {
+  static async #archive(file, images, label, subject, runtime) {
     if (!statSync(file, {throwIfNoEntry: false})?.isFile()) {
-      throw Companions.#invalid(`${label}.archive ${file} is not a file`);
+      throw Companions.#invalid(`${label}.archive ${file} is not a file`, subject);
     }
     let tags;
     try {
@@ -181,67 +194,101 @@ export class Companions {
       if (runtime.signal?.aborted) {
         throw error;
       }
-      throw Companions.#invalid(`${label}.archive ${file} is not a docker save archive: ${error.message}`);
+      throw Companions.#invalid(`${label}.archive ${file} is not a docker save archive: ${error.message}`, subject);
     }
     const missing = images.filter(image => !tags.includes(image));
     if (missing.length > 0) {
       throw Companions.#invalid(
         `${label}.archive ${file} does not hold ${missing.join(', ')}` +
           (images.length > 1 ? '; Mirror Node archives must hold the full module set' : ''),
+        subject,
       );
     }
     return {path: file, sha256: await Companions.#sha256(file)};
   }
 
-  static #image(entry, label) {
+  static #image(entry, label, subject) {
     if (!IMAGE.test(entry.image)) {
-      throw Companions.#invalid(`${label}.image ${entry.image} is not a tagged image reference`);
+      throw Companions.#invalid(`${label}.image ${entry.image} is not a tagged image reference`, subject);
     }
     const {repository, tag} = Companions.#split(entry.image);
     if (tag !== entry.version) {
-      throw Companions.#invalid(`${label}.image tag ${tag} must equal version ${entry.version}`);
+      throw Companions.#invalid(`${label}.image tag ${tag} must equal version ${entry.version}`, subject);
     }
     if (entry.component === 'mirror-node' && MIRROR_NODE_MODULES.some(module => repository.endsWith(`-${module}`))) {
-      throw Companions.#invalid(`${label}.image must be the prefix Solo expands into every Mirror Node module image`);
+      throw Companions.#invalid(
+        `${label}.image must be the prefix Solo expands into every Mirror Node module image`,
+        subject,
+      );
     }
     return {reference: entry.image, images: Companions.images(entry.component, entry.image)};
   }
 
-  static async #entry(entry, label, base, runtime) {
+  static async #entry(entry, label, base, runtime, subject) {
     const definition = COMPANIONS[entry.component];
     const artifacts = {};
     for (const field of definition.required) {
       if (entry[field] === undefined) {
-        throw Companions.#invalid(`${label} is missing artifact ${field}`);
+        throw Companions.#invalid(`${label} is missing artifact ${field}`, subject);
       }
     }
     for (const field of [...definition.required, ...definition.optional]) {
       if (entry[field] !== undefined && (typeof entry[field] !== 'string' || !entry[field].trim())) {
-        throw Companions.#invalid(`${label}.${field} must be a non-empty string`);
+        throw Companions.#invalid(`${label}.${field} must be a non-empty string`, subject);
       }
     }
     if (entry.buildPath !== undefined) {
       artifacts.buildPath = await Companions.#buildPath(path.resolve(base, entry.buildPath), label);
     }
     if (entry.image !== undefined) {
-      artifacts.image = Companions.#image(entry, label);
+      artifacts.image = Companions.#image(entry, label, subject);
       artifacts.archive = await Companions.#archive(
         path.resolve(base, entry.archive),
         artifacts.image.images,
         label,
+        subject,
         runtime,
       );
     }
     if (entry.chartDir !== undefined) {
-      artifacts.chartDir = await Companions.#chartDirectory(path.resolve(base, entry.chartDir), label);
+      artifacts.chartDir = await Companions.#chartDirectory(
+        path.resolve(base, entry.chartDir),
+        definition.chart,
+        label,
+        subject,
+      );
     }
     return {
       component: entry.component,
       version: entry.version,
-      source: {repository: entry.source.repository, commit: entry.source.commit},
+      source: entry.source && {repository: entry.source.repository, commit: entry.source.commit},
       // The kit cannot see the caller's checkout; it verifies what ran, not what it was built from.
       sourceShaVerified: false,
       artifacts,
+    };
+  }
+
+  // The lane's own image-built candidate, validated as its manifest entry would be (design §4.1 candidate inputs).
+  // Its paths resolve against the working directory, as the caller's workspace paths do.
+  static async candidate(component, options, runtime = {}) {
+    const subject = 'candidate inputs';
+    const version = options['candidate-version'];
+    if (!VERSION.test(version)) {
+      throw Companions.#invalid(`candidate-version ${version} must be a semver version`, subject);
+    }
+    const entry = {component, version};
+    for (const [field, input] of Object.entries(CANDIDATE_FIELDS)) {
+      if (options[input] !== undefined) {
+        entry[field] = options[input];
+      }
+    }
+    // A caller's workflow identifies the candidate's source; the kit records it but cannot verify it.
+    if (process.env.GITHUB_REPOSITORY && process.env.GITHUB_SHA) {
+      entry.source = {repository: process.env.GITHUB_REPOSITORY, commit: process.env.GITHUB_SHA};
+    }
+    return {
+      role: 'candidate',
+      ...(await Companions.#entry(entry, 'candidate', process.cwd(), runtime, subject)),
     };
   }
 
@@ -382,7 +429,10 @@ export class Companions {
       changed.length > 0 && `different ${Companions.#sample(changed)}`,
     ].filter(Boolean);
     if (differences.length > 0) {
-      throw Companions.#unobserved('consensus-node', `${pod} jars differ from buildPath: ${differences.join('; ')}`);
+      throw Companions.#unobserved(
+        {component: 'consensus-node'},
+        `${pod} jars differ from buildPath: ${differences.join('; ')}`,
+      );
     }
   }
 
@@ -398,14 +448,14 @@ export class Companions {
     );
     if (fallback.length > 0) {
       throw Companions.#unobserved(
-        component,
+        companion,
         `${fallback.map(container => `${container.pod}/${container.name}`).join(', ')} ran ${[...new Set(fallback.map(container => container.image))].join(', ')} instead; there is no release fallback`,
       );
     }
     const pulled = containers.filter(container => container.imagePullPolicy !== 'Never');
     if (pulled.length > 0) {
       throw Companions.#unobserved(
-        component,
+        companion,
         `${pulled.map(container => `${container.pod}/${container.name}`).join(', ')} may pull instead of using the loaded archive (imagePullPolicy is not Never)`,
       );
     }
@@ -415,10 +465,16 @@ export class Companions {
         : artifacts.image.images;
     const missing = required.filter(image => !containers.some(container => container.image === image));
     if (missing.length > 0) {
-      throw Companions.#unobserved(component, `no Ready container runs ${missing.join(', ')}`);
+      throw Companions.#unobserved(companion, `no Ready container runs ${missing.join(', ')}`);
     }
     return {
       containers: containers.map(({pod, name, image, imageID}) => ({pod, container: name, image, imageID})),
+      // Solo turns the monitor off with the pinger; the result records that it did (design §12 step 5).
+      ...(component === 'mirror-node' && {
+        monitorRunning: containers.some(container =>
+          Companions.#split(container.image).repository.endsWith('-monitor'),
+        ),
+      }),
     };
   }
 
@@ -433,7 +489,7 @@ export class Companions {
     );
     const names = listing.items.map(item => item.metadata.name);
     if (names.length === 0) {
-      throw Companions.#unobserved('consensus-node', 'no consensus node pod exists');
+      throw Companions.#unobserved(companion, 'no consensus node pod exists');
     }
     const pods = [];
     for (const name of names) {
@@ -450,7 +506,8 @@ export class Companions {
     return {pods};
   }
 
-  // Proves every supplied companion ran its supplied artifact; a companion never observed fails as solo.
+  // Proves every supplied companion and image-built candidate ran its supplied artifact. A companion never observed
+  // fails as solo, a candidate as candidate.
   static async observe(components, pods, runtime) {
     for (const companion of components) {
       companion.observed = companion.artifacts.buildPath

@@ -109,4 +109,11 @@ describe('MirrorNodeModuleImages', (): void => {
       expect(moduleImages).to.deep.include({chartKey, imageReference: 'hedera-mirror-rest-java:0.157.0'});
     }
   });
+
+  it('recognizes the JVM build, as a prefix or as a single module image, and nothing else', (): void => {
+    expect(MirrorNodeModuleImages.isJvmBuild('gcr.io/mirrornode/hedera-mirror:0.167.1-tck.1')).to.equal(true);
+    expect(MirrorNodeModuleImages.isJvmBuild('gcr.io/mirrornode/hedera-mirror-web3:0.167.1')).to.equal(true);
+    expect(MirrorNodeModuleImages.isJvmBuild('ghcr.io/hiero-ledger/hiero-mirror-node/web3:0.167.1')).to.equal(false);
+    expect(MirrorNodeModuleImages.isJvmBuild('localhost:5000/mirrornode/hedera-mirror:0.167.1')).to.equal(false);
+  });
 });

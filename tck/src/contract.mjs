@@ -5,13 +5,24 @@ import {parseArgs} from 'node:util';
 export const PROBES = ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8'];
 // `solo`: a deployed value does not match its input; P3 assigns it to a branch companion that never ran.
 export const EXIT = {candidate: 1, invalid: 2, environment: 3, kit: 4, unknown: 5, solo: 6};
-// Probes that run and are recorded but cannot fail the run. None in this lane yet.
+// Probes that run and are recorded but cannot fail the run. None in any lane yet.
 export const REPORT_ONLY = [];
 // Raise when a tck-result.json field is removed, renamed or changes meaning.
 export const SCHEMA_VERSION = 1;
 export const PACKAGES = ['@hiero-ledger/sdk', '@hiero-ledger/proto', '@hiero-ledger/cryptography'];
-// Solo one-shot's fixed Mirror REST port; never read from run state, so probes cannot be redirected.
+// Solo one-shot's fixed Mirror REST and Explorer ports; never read from run state, so probes cannot be redirected.
 export const MIRROR_URL = 'http://127.0.0.1:38081';
+export const EXPLORER_URL = 'http://127.0.0.1:38080';
+// Each lane's candidate inputs, the companion override it may not take (its own component) and its topology.
+export const LANES = {
+  'js-sdk': {inputs: ['candidate-packages'], explorer: false},
+  'mirror-node': {
+    inputs: ['candidate-version', 'candidate-image', 'candidate-archive', 'candidate-chart-dir'],
+    ownVersion: 'mirror-node-version',
+    explorer: true,
+  },
+};
+const CANDIDATE_INPUTS = [...new Set(Object.values(LANES).flatMap(lane => lane.inputs))];
 export const LIMITS = {
   total: 1_200_000,
   cleanup: 180_000,
@@ -39,7 +50,7 @@ export class Contract {
         options: Object.fromEntries(
           [
             'component',
-            'candidate-packages',
+            ...CANDIDATE_INPUTS,
             'solo-version',
             'solo-tarball',
             'cluster-name',
@@ -52,8 +63,26 @@ export class Contract {
     } catch (error) {
       throw new Failure('invalid', error.message);
     }
-    if (values.component !== 'js-sdk' || !values['candidate-packages']) {
-      throw new Failure('invalid', 'This kit implements component js-sdk and requires candidate-packages.');
+    if (!Object.hasOwn(LANES, values.component ?? '')) {
+      throw new Failure(
+        'invalid',
+        `Unsupported component ${values.component}; this kit implements ${Object.keys(LANES).join(', ')}.`,
+      );
+    }
+    const lane = LANES[values.component];
+    const missing = lane.inputs.filter(name => !values[name]);
+    if (missing.length > 0) {
+      throw new Failure('invalid', `The ${values.component} lane requires ${missing.join(', ')}.`);
+    }
+    const foreign = CANDIDATE_INPUTS.filter(name => values[name] && !lane.inputs.includes(name));
+    if (foreign.length > 0) {
+      throw new Failure('invalid', `The ${values.component} lane does not take ${foreign.join(', ')}.`);
+    }
+    if (lane.ownVersion && values[lane.ownVersion]) {
+      throw new Failure(
+        'invalid',
+        `--${lane.ownVersion} would override the ${values.component} candidate; the lane always deploys the candidate.`,
+      );
     }
     const version = values['solo-version'] || policy.default;
     const commit = typeof version === 'string' && /^[0-9a-f]{40}$/.test(version);
@@ -139,6 +168,7 @@ export class Contract {
   }
 
   static junit(result) {
+    const lane = result.lane ?? 'js-sdk';
     const reportOnly = result.reportOnly ?? [];
     let failures = 0;
     let skipped = 0;
@@ -156,8 +186,8 @@ export class Contract {
         skipped++;
         content = '<skipped message="Not reached; overall run failed"/>';
       }
-      return `<testcase classname="solo-tck.js-sdk" name="${id}" time="${(probe?.milliseconds || 0) / 1000}">${content}</testcase>`;
+      return `<testcase classname="solo-tck.${lane}" name="${id}" time="${(probe?.milliseconds || 0) / 1000}">${content}</testcase>`;
     });
-    return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="Solo TCK js-sdk" tests="8" failures="${failures}" skipped="${skipped}">${cases.join('')}</testsuite>\n`;
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="Solo TCK ${lane}" tests="8" failures="${failures}" skipped="${skipped}">${cases.join('')}</testsuite>\n`;
   }
 }
