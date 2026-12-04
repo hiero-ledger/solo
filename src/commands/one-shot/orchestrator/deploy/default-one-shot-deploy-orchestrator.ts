@@ -536,7 +536,7 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
                 deployConfig.clusterRef,
                 deployConfig.namespace,
               );
-              blockNode.metadata.phase = DeploymentPhase.REQUESTED;
+              blockNode.phase = DeploymentPhase.REQUESTED;
 
               const blockNodeAdded: boolean = this.remoteConfig.configuration.components.addNewComponent(
                 blockNode,
@@ -546,7 +546,7 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
               );
 
               if (!blockNodeAdded) {
-                this.logger.info(`Block node with id: ${blockNode.metadata.id} already exists, skipping creation`);
+                this.logger.info(`Block node with id: ${blockNode.id} already exists, skipping creation`);
               }
             }
 
@@ -555,7 +555,7 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
                 deployConfig.clusterRef,
                 deployConfig.namespace,
               );
-              explorer.metadata.phase = DeploymentPhase.REQUESTED;
+              explorer.phase = DeploymentPhase.REQUESTED;
 
               const explorerAdded: boolean = this.remoteConfig.configuration.components.addNewComponent(
                 explorer,
@@ -565,7 +565,7 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
               );
 
               if (!explorerAdded) {
-                this.logger.info(`Explorer with id: ${explorer.metadata.id} already exists, skipping creation`);
+                this.logger.info(`Explorer with id: ${explorer.id} already exists, skipping creation`);
               }
             }
 
@@ -574,7 +574,7 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
                 deployConfig.clusterRef,
                 deployConfig.namespace,
               );
-              mirrorNode.metadata.phase = DeploymentPhase.REQUESTED;
+              mirrorNode.phase = DeploymentPhase.REQUESTED;
 
               const mirrorNodeAdded: boolean = this.remoteConfig.configuration.components.addNewComponent(
                 mirrorNode,
@@ -584,7 +584,7 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
               );
 
               if (!mirrorNodeAdded) {
-                this.logger.info(`Mirror node with id ${mirrorNode.metadata.id} already exists, skipping creation`);
+                this.logger.info(`Mirror node with id ${mirrorNode.id} already exists, skipping creation`);
               }
             }
 
@@ -598,7 +598,7 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
                 deployConfig.namespace,
                 nodeIds,
               );
-              relay.metadata.phase = DeploymentPhase.REQUESTED;
+              relay.phase = DeploymentPhase.REQUESTED;
               const relayAdded: boolean = this.remoteConfig.configuration.components.addNewComponent(
                 relay,
                 ComponentTypes.RelayNodes,
@@ -607,7 +607,7 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
               );
 
               if (!relayAdded) {
-                this.logger.info(`Relay node with id: ${relay.metadata.id} already exists, skipping creation`);
+                this.logger.info(`Relay node with id: ${relay.id} already exists, skipping creation`);
               }
             }
 

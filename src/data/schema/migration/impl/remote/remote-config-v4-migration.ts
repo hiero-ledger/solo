@@ -28,8 +28,9 @@ export class RemoteConfigV4Migration implements SchemaMigration {
     const clone: RemoteConfigStructure = structuredClone(source) as any as RemoteConfigStructure;
     const state: DeploymentStateStructure = clone.state;
 
+    const blockNodes: {metadata: {id: number}}[] = state.blockNodes as unknown as {metadata: {id: number}}[];
     for (const node of state.consensusNodes) {
-      node.blockNodeMap = state.blockNodes.map((node): PriorityMapping => [node.metadata.id, 1]);
+      node.blockNodeMap = blockNodes.map((node): PriorityMapping => [node.metadata.id, 1]);
     }
 
     // Set the schema version to the new version
