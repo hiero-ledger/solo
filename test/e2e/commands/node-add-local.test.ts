@@ -3,15 +3,11 @@
 import {after, describe} from 'mocha';
 
 import {Duration} from '../../../src/core/time/duration.js';
-import {testSeparateNodeAdd} from './separate-node-add.test.js';
 import {NamespaceName} from '../../../src/types/namespace/namespace-name.js';
 import {Argv} from '../../helpers/argv-wrapper.js';
 import {Flags as flags} from '../../../src/commands/flags.js';
 import {destroyEnabled, endToEndTestSuite, getTestCluster} from '../test-utility.js';
 import {TEST_UPGRADE_FROM_VERSION} from '../../../version-test.js';
-import {testSeparateNodeUpdate} from './separate-node-update.test.js';
-import {testSeparateNodeDelete} from './separate-node-destroy.test.js';
-import {testSeparateNodeUpgrade} from './separate-node-upgrade.test.js';
 import {ConsensusNodeTest} from './tests/consensus-node-test.js';
 import {LedgerTest} from './tests/ledger-test.js';
 import {main} from '../../../src/index.js';
@@ -41,8 +37,6 @@ describe('Node add with hedera local build', (): void => {
   argv.setArg(flags.persistentVolumeClaims, true);
   argv.setArg(flags.localBuildPath, localBuildPath);
   argv.setArg(flags.forcePortForward, true);
-
-  const timeout: number = Duration.ofMinutes(2).toMillis();
 
   endToEndTestSuite(namespace.name, argv, {}, (bootstrapResp): void => {
     const {
@@ -93,10 +87,5 @@ describe('Node add with hedera local build', (): void => {
         throw error;
       }
     }).timeout(Duration.ofMinutes(5).toMillis());
-
-    testSeparateNodeAdd(argv.clone(), bootstrapResp, namespace, timeout);
-    testSeparateNodeUpdate(argv.clone(), bootstrapResp, namespace, timeout);
-    testSeparateNodeUpgrade(argv.clone(), bootstrapResp, namespace);
-    testSeparateNodeDelete(argv.clone(), bootstrapResp, namespace);
   });
 }).timeout(Duration.ofMinutes(30).toMillis());

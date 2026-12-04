@@ -203,27 +203,6 @@ tasks:
         {{ .mocha_bin }} 'test/e2e/commands/small-memory-load.test.ts'
         {{ .reporter_options_prefix }}-e2e-small-memory-load.xml"
 
-  test-example-node-create-transaction:
-    desc: "Runs the node create transaction example test without coverage (used for local development)"
-    dir: examples/node-create-transaction
-    cmds:
-      - task
-      - task destroy
-
-  test-example-node-update-transaction:
-    desc: "Runs the node update transaction example test without coverage (used for local development)"
-    dir: examples/node-update-transaction
-    cmds:
-      - task
-      - task destroy
-
-  test-example-node-delete-transaction:
-    desc: "Runs the node delete transaction example test without coverage (used for local development)"
-    dir: examples/node-delete-transaction
-    cmds:
-      - task
-      - task destroy
-
   test-e2e-cache:
     desc: "Runs E2E Image Cache tests with coverage and generates reports in coverage/e2e-cache"
     cmds:

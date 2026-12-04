@@ -26,8 +26,7 @@ import {
   type TransactionResponse,
 } from '@hiero-ledger/sdk';
 import * as constants from '../../src/core/constants.js';
-import {NODE_LOG_FAILURE_MSG, ROOT_CONTAINER, SOLO_LOGS_DIR} from '../../src/core/constants.js';
-import crypto from 'node:crypto';
+import {NODE_LOG_FAILURE_MSG, SOLO_LOGS_DIR} from '../../src/core/constants.js';
 import {type AccountCommand} from '../../src/commands/account.js';
 import {type SoloLogger} from '../../src/core/logging/solo-logger.js';
 import {type NodeAlias} from '../../src/types/aliases.js';
@@ -37,7 +36,6 @@ import {type PlatformInstaller} from '../../src/core/platform-installer.js';
 import {type ProfileManager} from '../../src/core/profile-manager.js';
 import {type LockManager} from '../../src/core/lock/lock-manager.js';
 import {type CertificateManager} from '../../src/core/certificate-manager.js';
-import {Templates} from '../../src/core/templates.js';
 import {type ConfigManager} from '../../src/core/config-manager.js';
 import {type ChartManager} from '../../src/core/chart-manager.js';
 import {type PackageDownloader} from '../../src/core/package-downloader.js';
@@ -47,8 +45,6 @@ import {Duration} from '../../src/core/time/duration.js';
 import {container} from 'tsyringe-neo';
 import {resetForTest} from '../test-container.js';
 import {NamespaceName} from '../../src/types/namespace/namespace-name.js';
-import {PodReference} from '../../src/integration/kube/resources/pod/pod-reference.js';
-import {ContainerReference} from '../../src/integration/kube/resources/container/container-reference.js';
 import {InjectTokens} from '../../src/core/dependency-injection/inject-tokens.js';
 import {type DeploymentCommand} from '../../src/commands/deployment.js';
 import {Argv} from '../helpers/argv-wrapper.js';
@@ -56,7 +52,6 @@ import {type ClusterReferenceName, type DeploymentName, type NamespaceNameAsStri
 import {type CommandInvoker} from '../helpers/command-invoker.js';
 import {PathEx} from '../../src/business/utils/path-ex.js';
 import {type HelmClient} from '../../src/integration/helm/helm-client.js';
-import {type NodeServiceMapping} from '../../src/types/mappings/node-service-mapping.js';
 import {HEDERA_PLATFORM_VERSION} from '../../version.js';
 import {type LocalConfigRuntimeState} from '../../src/business/runtime-state/config/local/local-config-runtime-state.js';
 import {type InstanceOverrides} from '../../src/core/dependency-injection/container-init.js';
@@ -428,18 +423,6 @@ export async function queryBalance(
   await sleep(Duration.ofSeconds(1));
 }
 
-export function balanceQueryShouldSucceed(
-  accountManager: AccountManager,
-  namespace: NamespaceName,
-  remoteConfig: RemoteConfigRuntimeStateApi,
-  logger: SoloLogger,
-  skipNodeAlias?: NodeAlias,
-): void {
-  it('Balance query should succeed', async (): Promise<void> => {
-    await queryBalance(accountManager, namespace, remoteConfig, logger, skipNodeAlias);
-  }).timeout(Duration.ofMinutes(2).toMillis());
-}
-
 export async function createAccount(
   accountManager: AccountManager,
   namespace: NamespaceName,
@@ -500,65 +483,6 @@ export function accountCreationShouldSucceed(
       await createAccount(accountManager, namespace, remoteConfig, logger, skipNodeAlias, expectedAccountId);
     },
   ).timeout(Duration.ofMinutes(2).toMillis());
-}
-
-export async function getNodeAliasesPrivateKeysHash(
-  networkNodeServicesMap: NodeServiceMapping,
-  k8Factory: K8Factory,
-  destinationDirectory: string,
-): Promise<Map<NodeAlias, Map<string, string>>> {
-  const dataKeysDirectory: string = `${constants.HEDERA_HAPI_PATH}/data/keys`;
-  const tlsKeysDirectory: string = constants.HEDERA_HAPI_PATH;
-  const nodeKeyHashMap: Map<NodeAlias, Map<string, string>> = new Map<NodeAlias, Map<string, string>>();
-  for (const networkNodeServices of networkNodeServicesMap.values()) {
-    const keyHashMap: Map<string, string> = new Map<string, string>();
-    const nodeAlias: NodeAlias = networkNodeServices.nodeAlias;
-    const uniqueNodeDestinationDirectory: string = PathEx.join(destinationDirectory, nodeAlias);
-    if (!fs.existsSync(uniqueNodeDestinationDirectory)) {
-      fs.mkdirSync(uniqueNodeDestinationDirectory, {recursive: true});
-    }
-    await addKeyHashToMap(
-      networkNodeServices.namespace,
-      k8Factory,
-      nodeAlias,
-      dataKeysDirectory,
-      uniqueNodeDestinationDirectory,
-      keyHashMap,
-      Templates.renderGossipPemPrivateKeyFile(nodeAlias),
-    );
-    await addKeyHashToMap(
-      networkNodeServices.namespace,
-      k8Factory,
-      nodeAlias,
-      tlsKeysDirectory,
-      uniqueNodeDestinationDirectory,
-      keyHashMap,
-      'hedera.key',
-    );
-    nodeKeyHashMap.set(nodeAlias, keyHashMap);
-  }
-  return nodeKeyHashMap;
-}
-
-async function addKeyHashToMap(
-  namespace: NamespaceName,
-  k8Factory: K8Factory,
-  nodeAlias: NodeAlias,
-  keyDirectory: string,
-  uniqueNodeDestinationDirectory: string,
-  keyHashMap: Map<string, string>,
-  privateKeyFileName: string,
-): Promise<void> {
-  await k8Factory
-    .default()
-    .containers()
-    .readByRef(
-      ContainerReference.of(PodReference.of(namespace, Templates.renderNetworkPodName(nodeAlias)), ROOT_CONTAINER),
-    )
-    .copyFrom(PathEx.join(keyDirectory, privateKeyFileName), uniqueNodeDestinationDirectory);
-  const keyBytes: Buffer = fs.readFileSync(PathEx.joinWithRealPath(uniqueNodeDestinationDirectory, privateKeyFileName));
-  const keyString: string = keyBytes.toString();
-  keyHashMap.set(privateKeyFileName, crypto.createHash('sha256').update(keyString).digest('base64'));
 }
 
 export const testLocalConfigData: Record<string, unknown> = {
