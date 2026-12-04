@@ -584,7 +584,7 @@ export class RelayCommand extends BaseCommand {
           // Add component to remote config
           else if (commandType === RelayCommandType.ADD) {
             this.remoteConfig.configuration.components.changeComponentPhase(
-              (config as RelayDeployConfigClass).newRelayComponent.metadata.id,
+              (config as RelayDeployConfigClass).newRelayComponent.id,
               ComponentTypes.RelayNodes,
               DeploymentPhase.DEPLOYED,
             );
@@ -806,9 +806,9 @@ export class RelayCommand extends BaseCommand {
                 nodeIds,
               );
 
-              config.newRelayComponent.metadata.phase = DeploymentPhase.REQUESTED;
+              config.newRelayComponent.phase = DeploymentPhase.REQUESTED;
 
-              config.id = config.newRelayComponent.metadata.id;
+              config.id = config.newRelayComponent.id;
 
               if (!this.oneShotState.isActive()) {
                 return ListrLock.newAcquireLockTask(lease, task);
@@ -1177,7 +1177,7 @@ export class RelayCommand extends BaseCommand {
       throw new SoloErrors.system.relayNotInRemoteConfig();
     }
 
-    return this.remoteConfig.configuration.components.state.relayNodes[0].metadata.id;
+    return this.remoteConfig.configuration.components.state.relayNodes[0].id;
   }
 
   private async inferRelayData(namespace: NamespaceName, context: Context): Promise<InferredData> {

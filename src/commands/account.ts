@@ -722,13 +722,13 @@ export class AccountCommand extends BaseCommand {
           skip: (): boolean => this.remoteConfig.configuration.state.blockNodes.length === 0,
           task: async (): Promise<void> => {
             for (const blockNode of this.remoteConfig.configuration.state.blockNodes) {
-              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(blockNode.metadata.cluster);
+              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(blockNode.cluster);
               if (!context) {
-                throw new SoloErrors.deployment.blockNodeClusterContextNotFound(String(blockNode.metadata.id));
+                throw new SoloErrors.deployment.blockNodeClusterContextNotFound(String(blockNode.id));
               }
 
-              const namespace: string = blockNode.metadata.namespace.toString();
-              const statefulSetName: string = Templates.renderBlockNodeName(blockNode.metadata.id);
+              const namespace: string = blockNode.namespace.toString();
+              const statefulSetName: string = Templates.renderBlockNodeName(blockNode.id);
               const k8: K8 = this.k8Factory.getK8(context);
               await k8.manifests().scaleStatefulSet(namespace, statefulSetName, 0);
               await k8
@@ -745,12 +745,12 @@ export class AccountCommand extends BaseCommand {
           skip: (): boolean => this.remoteConfig.configuration.state.mirrorNodes.length === 0,
           task: async (): Promise<void> => {
             for (const mirrorNode of this.remoteConfig.configuration.state.mirrorNodes) {
-              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(mirrorNode.metadata.cluster);
+              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(mirrorNode.cluster);
               if (!context) {
-                throw new SoloErrors.deployment.mirrorNodeClusterContextNotFound(String(mirrorNode.metadata.id));
+                throw new SoloErrors.deployment.mirrorNodeClusterContextNotFound(String(mirrorNode.id));
               }
 
-              const namespaceName: NamespaceName = NamespaceName.of(mirrorNode.metadata.namespace);
+              const namespaceName: NamespaceName = NamespaceName.of(mirrorNode.namespace);
               const {mirrorNodeReleaseName} = await this.inferMirrorNodeData(namespaceName, context);
               const importerDeploymentName: string = `${mirrorNodeReleaseName}-importer`;
               const k8: K8 = this.k8Factory.getK8(context);
@@ -770,12 +770,12 @@ export class AccountCommand extends BaseCommand {
           skip: (): boolean => this.remoteConfig.configuration.state.mirrorNodes.length === 0,
           task: async (): Promise<void> => {
             for (const mirrorNode of this.remoteConfig.configuration.state.mirrorNodes) {
-              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(mirrorNode.metadata.cluster);
+              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(mirrorNode.cluster);
               if (!context) {
-                throw new SoloErrors.deployment.mirrorNodeClusterContextNotFound(String(mirrorNode.metadata.id));
+                throw new SoloErrors.deployment.mirrorNodeClusterContextNotFound(String(mirrorNode.id));
               }
 
-              const namespace: NamespaceName = NamespaceName.of(mirrorNode.metadata.namespace);
+              const namespace: NamespaceName = NamespaceName.of(mirrorNode.namespace);
               const k8: K8 = this.k8Factory.getK8(context);
               const minioPods: Pod[] = await k8.pods().list(namespace, ['v1.min.io/tenant=minio']);
 
@@ -794,12 +794,12 @@ export class AccountCommand extends BaseCommand {
           task: async (): Promise<void> => {
             const truncateSql: string = fs.readFileSync(MIRROR_POSTGRES_TRUNCATE_SQL_FILE, 'utf8');
             for (const mirrorNode of this.remoteConfig.configuration.state.mirrorNodes) {
-              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(mirrorNode.metadata.cluster);
+              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(mirrorNode.cluster);
               if (!context) {
-                throw new SoloErrors.deployment.mirrorNodeClusterContextNotFound(String(mirrorNode.metadata.id));
+                throw new SoloErrors.deployment.mirrorNodeClusterContextNotFound(String(mirrorNode.id));
               }
 
-              const namespace: NamespaceName = NamespaceName.of(mirrorNode.metadata.namespace);
+              const namespace: NamespaceName = NamespaceName.of(mirrorNode.namespace);
               const k8: K8 = this.k8Factory.getK8(context);
               const postgresPods: Pod[] = await k8.pods().list(namespace, [SOLO_MIRROR_POSTGRES_NAME_LABEL]);
               if (postgresPods.length === 0) {
@@ -815,7 +815,7 @@ export class AccountCommand extends BaseCommand {
               const mirrorNodeNames: MirrorNodeResourceNames = await MirrorNodeResourceNames.resolveExisting(
                 k8,
                 namespace,
-                mirrorNode.metadata.id,
+                mirrorNode.id,
               );
               const mirrorPasswordsSecret: Secret = await k8
                 .secrets()
@@ -857,12 +857,12 @@ export class AccountCommand extends BaseCommand {
           skip: (): boolean => this.remoteConfig.configuration.state.mirrorNodes.length === 0,
           task: async (): Promise<void> => {
             for (const mirrorNode of this.remoteConfig.configuration.state.mirrorNodes) {
-              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(mirrorNode.metadata.cluster);
+              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(mirrorNode.cluster);
               if (!context) {
-                throw new SoloErrors.deployment.mirrorNodeClusterContextNotFound(String(mirrorNode.metadata.id));
+                throw new SoloErrors.deployment.mirrorNodeClusterContextNotFound(String(mirrorNode.id));
               }
 
-              const namespace: NamespaceName = NamespaceName.of(mirrorNode.metadata.namespace);
+              const namespace: NamespaceName = NamespaceName.of(mirrorNode.namespace);
               const k8: K8 = this.k8Factory.getK8(context);
               const redisPods: Pod[] = await k8.pods().list(namespace, [SOLO_MIRROR_REDIS_NAME_LABEL]);
 
@@ -1019,21 +1019,21 @@ export class AccountCommand extends BaseCommand {
           skip: (): boolean => this.remoteConfig.configuration.state.blockNodes.length === 0,
           task: async (): Promise<void> => {
             for (const blockNode of this.remoteConfig.configuration.state.blockNodes) {
-              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(blockNode.metadata.cluster);
+              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(blockNode.cluster);
               if (!context) {
-                throw new SoloErrors.deployment.blockNodeClusterContextNotFound(String(blockNode.metadata.id));
+                throw new SoloErrors.deployment.blockNodeClusterContextNotFound(String(blockNode.id));
               }
-              const releaseName: string = Templates.renderBlockNodeName(blockNode.metadata.id);
+              const releaseName: string = Templates.renderBlockNodeName(blockNode.id);
               const pvcs: string[] = await this.k8Factory
                 .getK8(context)
                 .pvcs()
-                .list(NamespaceName.of(blockNode.metadata.namespace), [`app.kubernetes.io/instance=${releaseName}`]);
+                .list(NamespaceName.of(blockNode.namespace), [`app.kubernetes.io/instance=${releaseName}`]);
 
               for (const pvc of pvcs) {
                 await this.k8Factory
                   .getK8(context)
                   .pvcs()
-                  .delete(PvcReference.of(NamespaceName.of(blockNode.metadata.namespace), PvcName.of(pvc)));
+                  .delete(PvcReference.of(NamespaceName.of(blockNode.namespace), PvcName.of(pvc)));
               }
             }
           },
@@ -1055,15 +1055,13 @@ export class AccountCommand extends BaseCommand {
                   skip: (): boolean => this.remoteConfig.configuration.state.blockNodes.length === 0,
                   task: async (): Promise<void> => {
                     for (const blockNode of this.remoteConfig.configuration.state.blockNodes) {
-                      const context: Context | undefined = this.remoteConfig
-                        .getClusterRefs()
-                        .get(blockNode.metadata.cluster);
+                      const context: Context | undefined = this.remoteConfig.getClusterRefs().get(blockNode.cluster);
                       if (!context) {
-                        throw new SoloErrors.deployment.blockNodeClusterContextNotFound(String(blockNode.metadata.id));
+                        throw new SoloErrors.deployment.blockNodeClusterContextNotFound(String(blockNode.id));
                       }
 
-                      const namespace: string = blockNode.metadata.namespace.toString();
-                      const statefulSetName: string = Templates.renderBlockNodeName(blockNode.metadata.id);
+                      const namespace: string = blockNode.namespace.toString();
+                      const statefulSetName: string = Templates.renderBlockNodeName(blockNode.id);
                       const k8: K8 = this.k8Factory.getK8(context);
                       await k8.manifests().scaleStatefulSet(namespace, statefulSetName, 1);
                       await k8
@@ -1084,16 +1082,12 @@ export class AccountCommand extends BaseCommand {
                   skip: (): boolean => this.remoteConfig.configuration.state.mirrorNodes.length === 0,
                   task: async (): Promise<void> => {
                     for (const mirrorNode of this.remoteConfig.configuration.state.mirrorNodes) {
-                      const context: Context | undefined = this.remoteConfig
-                        .getClusterRefs()
-                        .get(mirrorNode.metadata.cluster);
+                      const context: Context | undefined = this.remoteConfig.getClusterRefs().get(mirrorNode.cluster);
                       if (!context) {
-                        throw new SoloErrors.deployment.mirrorNodeClusterContextNotFound(
-                          String(mirrorNode.metadata.id),
-                        );
+                        throw new SoloErrors.deployment.mirrorNodeClusterContextNotFound(String(mirrorNode.id));
                       }
 
-                      const namespaceName: NamespaceName = NamespaceName.of(mirrorNode.metadata.namespace);
+                      const namespaceName: NamespaceName = NamespaceName.of(mirrorNode.namespace);
                       const {mirrorNodeReleaseName} = await this.inferMirrorNodeData(namespaceName, context);
                       const importerDeploymentName: string = `${mirrorNodeReleaseName}-importer`;
                       const k8: K8 = this.k8Factory.getK8(context);
