@@ -774,14 +774,12 @@ A new workflow next to MN's `acceptance.yaml`, which stays as it is (the kit add
 # hiero-mirror-node: .github/workflows/solo-tck.yaml
 name: Solo TCK
 
+# No paths filter: a required check must report on every pull request (tck/ADOPTION.md).
 on:
   pull_request:
     branches:
       - "main"
       - "release/**"
-    paths-ignore:
-      - "docs/**"
-      - "**.md"
   push:
     branches:
       - "main"
