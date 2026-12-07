@@ -5,6 +5,40 @@ import {LedgerCommandDefinition} from '../../../../src/commands/command-definiti
 import {Flags} from '../../../../src/commands/flags.js';
 
 export class LedgerTest extends BaseCommandTest {
+  public static soloLedgerSystemInitArgv(deployment: string, nodeAliases: string, clusterReference: string): string[] {
+    const {newArgv, optionFromFlag} = LedgerTest;
+
+    const argv: string[] = newArgv();
+    argv.push(
+      LedgerCommandDefinition.COMMAND_NAME,
+      LedgerCommandDefinition.SYSTEM_SUBCOMMAND_NAME,
+      LedgerCommandDefinition.SYSTEM_INIT,
+      optionFromFlag(Flags.deployment),
+      deployment,
+      optionFromFlag(Flags.nodeAliasesUnparsed),
+      nodeAliases,
+      optionFromFlag(Flags.clusterRef),
+      clusterReference,
+    );
+
+    return argv;
+  }
+
+  public static soloLedgerAccountCreateArgv(deployment: string): string[] {
+    const {newArgv, optionFromFlag} = LedgerTest;
+
+    const argv: string[] = newArgv();
+    argv.push(
+      LedgerCommandDefinition.COMMAND_NAME,
+      LedgerCommandDefinition.ACCOUNT_SUBCOMMAND_NAME,
+      LedgerCommandDefinition.ACCOUNT_CREATE,
+      optionFromFlag(Flags.deployment),
+      deployment,
+    );
+
+    return argv;
+  }
+
   public static soloLedgerFileCreateArgv(deployment: string, filePath: string): string[] {
     const {newArgv, optionFromFlag} = LedgerTest;
 
