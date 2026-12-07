@@ -149,7 +149,9 @@ pinned by the Solo under test:
    run is a Solo change that breaks the kit that callers pin.
 2. The kit on `main` against the `default` Solo release. A red run is a kit change that breaks a released Solo.
 3. The same, with the newest published consensus node and mirror node releases as companions. They are looked up
-   once and passed as overrides, so `tck-result.json` records them; a failed lookup fails the run.
+   once and passed as overrides, so `tck-result.json` records them; a failed lookup fails the run. A consensus node
+   release counts as published only once its build is on builds.hedera.com, where Solo downloads it, because the
+   GitHub release can come first.
 
 ## Contract and reports
 

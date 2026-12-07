@@ -97,22 +97,45 @@ jobs:
 
       - name: Look Up the Newest Published Companions
         # Looked up once; the kit records the overrides in tck-result.json. A failed lookup fails the run.
+        # A consensus node release is deployable only once its build is on builds.hedera.com, where Solo downloads it
+        # (src/core/package-downloader.ts), and a GitHub release can precede that by weeks. Take the highest release
+        # that has its build and checksum there, rather than alerting every night on a build Solo cannot fetch.
         id: companions
         if: ${{ matrix.companions == 'newest' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for entry in consensus-node:hiero-consensus-node mirror-node:hiero-mirror-node; do
-            component="${entry%%:*}"
-            tag=$(gh api "repos/hiero-ledger/${entry#*:}/releases/latest" --jq '.tag_name')
-            if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "::error::Newest ${component} release has unexpected tag '${tag}'"
+          releases() {
+            gh api "repos/hiero-ledger/$1/releases?per_page=30" \
+              --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' |
+              grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V -r || true
+          }
+          published() {
+            local base="https://builds.hedera.com/node/software/${1%.*}/build-$1"
+            curl --fail --silent --location --range 0-0 --max-time 30 --output /dev/null "${base}.zip" &&
+              curl --fail --silent --location --range 0-0 --max-time 30 --output /dev/null "${base}.sha384"
+          }
+          record() {
+            local component="$1" tag="$2"
+            if [[ -z "${tag}" ]]; then
+              echo "::error::No published ${component} release found"
               exit 1
             fi
             echo "${component}=${tag}" >> "${GITHUB_OUTPUT}"
             echo "Newest ${component}: ${tag}" >> "${GITHUB_STEP_SUMMARY}"
+          }
+          consensus=''
+          for tag in $(releases hiero-consensus-node); do
+            if published "${tag}"; then
+              consensus="${tag}"
+              break
+            fi
+            echo "Skipped consensus-node ${tag}: no build on builds.hedera.com" >> "${GITHUB_STEP_SUMMARY}"
           done
+          record consensus-node "${consensus}"
+          mirror=$(releases hiero-mirror-node | head -n 1)
+          record mirror-node "${mirror}"
 
       - name: Run the Kit
         uses: ./tck
