@@ -1003,7 +1003,7 @@ export class MirrorNodeCommand extends BaseCommand {
     }
 
     // the release values include secrets (database passwords, storage keys), so keep the file owner-only
-    const valuesFilePath: string = PathEx.join(config.cacheDir, `mirror-release-values-${crypto.randomUUID()}.yaml`);
+    const valuesFilePath: string = PathEx.join(config.cacheDir, `mirror-release-values-${crypto.randomUUID()}.json`);
     let migratedValues: Record<string, unknown> = releaseValues;
     if (currentVersion.lessThan(versions.MEMORY_ENHANCEMENTS_MIRROR_NODE_VERSION)) {
       migratedValues = MirrorNodeValuesMigrator.migrateSharedResources(migratedValues);
@@ -1022,7 +1022,7 @@ export class MirrorNodeCommand extends BaseCommand {
     // without --component-image the upgrade sets only the image tag, so the install-time image block must not linger
     fs.writeFileSync(
       valuesFilePath,
-      yaml.stringify(
+      JSON.stringify(
         config.componentImage ? migratedValues : MirrorNodeValuesMigrator.dropModuleImages(migratedValues),
       ),
       {mode: 0o600, flag: 'wx'},

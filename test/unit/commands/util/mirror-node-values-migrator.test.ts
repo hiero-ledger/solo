@@ -98,7 +98,7 @@ describe('MirrorNodeValuesMigrator', (): void => {
     it('preserves downloader settings when block-node integration is enabled', (): void => {
       const values: Record<string, unknown> = {
         importer: {
-          env: {SPRING_PROFILES_ACTIVE: 'blocknode', CUSTOM: 'kept'},
+          env: {HEDERA_MIRROR_IMPORTER_BLOCK_NODES_0_HOST: 'bn', SPRING_PROFILES_ACTIVE: 'blocknode', CUSTOM: 'kept'},
           config: {
             hiero: {
               mirror: {
@@ -121,6 +121,7 @@ describe('MirrorNodeValuesMigrator', (): void => {
     it('drops generated downloader settings when block-node integration is disabled', (): void => {
       const values: Record<string, unknown> = {
         importer: {
+          env: {HIERO_MIRROR_IMPORTER_BLOCK_NODES_0_HOST: 'legacy-block-node'},
           config: {
             hiero: {
               mirror: {
@@ -137,6 +138,27 @@ describe('MirrorNodeValuesMigrator', (): void => {
       const migrated: any = MirrorNodeValuesMigrator.migrateBlockNodeEndpoints(values, true);
 
       expect(migrated.importer.config.hiero.mirror.importer.downloader).to.deep.equal({record: {}, balance: {}});
+    });
+
+    it('preserves a user-configured block source and its disabled downloaders when Solo has no block node', (): void => {
+      const downloader: Record<string, {enabled: boolean}> = {record: {enabled: false}, balance: {enabled: false}};
+      const values: Record<string, unknown> = {
+        importer: {
+          env: {SPRING_PROFILES_ACTIVE: 'blocknode'},
+          config: {hedera: {mirror: {importer: {block: {enabled: true, nodes: [{host: 'external'}]}, downloader}}}},
+        },
+      };
+
+      expect(MirrorNodeValuesMigrator.migrateBlockNodeEndpoints(values, true)).to.deep.equal({
+        importer: {
+          env: {SPRING_PROFILES_ACTIVE: 'blocknode'},
+          config: {
+            hedera: {
+              mirror: {importer: {block: {enabled: true, nodes: [{endpoints: [{host: 'external'}]}]}, downloader}},
+            },
+          },
+        },
+      });
     });
 
     it('keeps downloader settings when no legacy block-node values identify them as generated', (): void => {

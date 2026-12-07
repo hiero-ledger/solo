@@ -79,6 +79,11 @@ interface MirrorNodeCommandInternal {
     mirrorNodeSource?: string;
     mirrorNodeVersion: string;
   }) => HelmChartValues;
+  inheritMigratedReleaseValues: (
+    config: {cacheDir: string; chartValues: HelmChartValues; mirrorNodeVersion: string},
+    currentVersion: SemanticVersion<string>,
+    releaseValues: Record<string, unknown>,
+  ) => string;
   shouldReuseValuesOnUpgrade: (
     currentVersion: SemanticVersion<string> | null,
     targetVersion: string,
@@ -1161,6 +1166,26 @@ describe('MirrorNodeCommand unit tests', (): void => {
     );
 
     expect(shouldReuseValues).to.equal(true);
+  });
+
+  it('preserves string types when Helm parses inherited release values as YAML 1.1', (): void => {
+    const internal: MirrorNodeCommandInternal = mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
+    const cacheDirectory: string = fs.mkdtempSync(path.join(os.tmpdir(), 'mirror-release-values-'));
+    const releaseValues: Record<string, unknown> = {
+      importer: {env: {FIRST: 'on', SECOND: 'yes', THIRD: 'NO'}},
+      rest: {enabled: true, replicas: 2},
+    };
+
+    try {
+      const file: string = internal.inheritMigratedReleaseValues(
+        {cacheDir: cacheDirectory, chartValues: new HelmChartValues(), mirrorNodeVersion: '0.159.0'},
+        new SemanticVersion<string>('0.152.0'),
+        releaseValues,
+      );
+      expect(yaml.parse(fs.readFileSync(file, 'utf8'), {version: '1.1'})).to.deep.equal(releaseValues);
+    } finally {
+      fs.rmSync(cacheDirectory, {recursive: true, force: true});
+    }
   });
 
   for (const target of ['0.152.0', '0.156.0', '0.159.0']) {

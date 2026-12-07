@@ -47,9 +47,8 @@ export class MirrorNodeValuesMigrator {
    * itself generates for block node integration (the importer env vars of the old schema, the `blocknode` Spring
    * profile, and disabled downloaders). Disabled downloader settings are removed only when both hold: the current
    * upgrade does not use block-node integration (`removeGeneratedDownloaderSettings`), and the release shows
-   * legacy block-node evidence (`block.nodes[].host` values or legacy importer `HOST`/`PORT` env vars), so a
-   * `false` downloader setting without that evidence is kept. User-supplied values files are applied later and still
-   * take precedence.
+   * legacy Solo-generated importer `HOST`/`PORT` env vars. Configured nodes alone are user-supplied.
+   * User-supplied values files are applied later and still take precedence.
    *
    * @param values - release values as returned by `helm get values`; not modified
    * @param removeGeneratedDownloaderSettings - whether the upgrade does not use block-node integration
@@ -76,17 +75,17 @@ export class MirrorNodeValuesMigrator {
         ],
       );
 
-      const block: MutableRecord | undefined = MirrorNodeValuesMigrator.asRecord(importerProperties?.['block']);
-      const hasLegacyBlockNodeValues: boolean = MirrorNodeValuesMigrator.hasLegacyBlockNodeValues(block);
-      MirrorNodeValuesMigrator.migrateBlockNodes(block);
-      if (removeGeneratedDownloaderSettings && (hasLegacyBlockNodeValues || hasLegacyBlockNodeEnvironment)) {
+      MirrorNodeValuesMigrator.migrateBlockNodes(MirrorNodeValuesMigrator.asRecord(importerProperties?.['block']));
+      if (removeGeneratedDownloaderSettings && hasLegacyBlockNodeEnvironment) {
         MirrorNodeValuesMigrator.dropDisabledDownloaders(
           MirrorNodeValuesMigrator.asRecord(importerProperties?.['downloader']),
         );
       }
     }
 
-    MirrorNodeValuesMigrator.dropBlockNodeEnvironment(environment);
+    if (hasLegacyBlockNodeEnvironment) {
+      MirrorNodeValuesMigrator.dropBlockNodeEnvironment(environment);
+    }
 
     return migrated;
   }
@@ -137,17 +136,6 @@ export class MirrorNodeValuesMigrator {
     delete node['host'];
     delete node['port'];
     delete node['requiresTls'];
-  }
-
-  private static hasLegacyBlockNodeValues(block: MutableRecord | undefined): boolean {
-    const nodes: unknown = block?.['nodes'];
-    return (
-      Array.isArray(nodes) &&
-      nodes.some((node: unknown): boolean => {
-        const blockNode: MutableRecord | undefined = MirrorNodeValuesMigrator.asRecord(node);
-        return blockNode !== undefined && 'host' in blockNode;
-      })
-    );
   }
 
   private static hasLegacyBlockNodeEnvironment(environment: MutableRecord | undefined): boolean {
