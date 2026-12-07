@@ -6,6 +6,30 @@ import {describe, it} from 'mocha';
 import {MirrorNodeValuesMigrator} from '../../../../src/commands/util/mirror-node-values-migrator.js';
 
 describe('MirrorNodeValuesMigrator', (): void => {
+  it('removes embedded Redis settings and preserves legacy block endpoints until their boundary', (): void => {
+    const importer: Record<string, unknown> = {
+      podAnnotations: {marker: 'preserved'},
+      config: {hiero: {mirror: {importer: {block: {nodes: [{host: 'example'}]}}}}},
+    };
+    const values: Record<string, unknown> = {
+      importer: {...importer, env: {CUSTOM: 'keep', SPRING_DATA_REDIS_SENTINEL_NODES: 'mirror-1-redis:26379'}},
+      redis: {timeout: 30, sentinel: {enabled: true}},
+      db: {owner: {password: 'preserved'}},
+    };
+
+    const migrated: Record<string, unknown> = MirrorNodeValuesMigrator.migrateSharedResources(values);
+    expect(migrated).to.deep.equal({
+      importer: {...importer, env: {CUSTOM: 'keep'}},
+      redis: {timeout: 30},
+      db: values['db'],
+    });
+    expect(values).to.have.property('redis');
+    expect(MirrorNodeValuesMigrator.migrateBlockNodeEndpoints(migrated)).to.have.nested.property(
+      'importer.config.hiero.mirror.importer.block.nodes[0].endpoints[0].host',
+      'example',
+    );
+  });
+
   describe('migrateBlockNodeEndpoints', (): void => {
     it('moves nodes[].host/port into endpoints[] under both configuration roots', (): void => {
       const values: Record<string, unknown> = {

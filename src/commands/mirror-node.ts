@@ -158,6 +158,7 @@ interface MirrorNodeDeployContext {
 }
 
 interface MirrorNodeUpgradeConfigClass {
+  previousReleaseValues?: Record<string, unknown>;
   isChartInstalled: boolean;
   cacheDir: string;
   chartDirectory: string;
@@ -980,23 +981,6 @@ export class MirrorNodeCommand extends BaseCommand {
     return true;
   }
 
-  /**
-   * True when an upgrade only crosses the block node endpoints boundary (v0.157.0), so the existing release values can
-   * be migrated and carried over. Crossing the earlier shared-resources boundary still starts from fresh values.
-   */
-  private shouldMigrateValuesOnUpgrade(
-    currentVersion: SemanticVersion<string> | null,
-    targetVersion: string,
-    commandType: MirrorNodeCommandType,
-  ): boolean {
-    return (
-      commandType === MirrorNodeCommandType.UPGRADE &&
-      currentVersion !== null &&
-      currentVersion.greaterThanOrEqual(versions.MEMORY_ENHANCEMENTS_MIRROR_NODE_VERSION) &&
-      MirrorNodeCommand.crossesBlockNodeEndpointsBoundary(currentVersion, new SemanticVersion<string>(targetVersion))
-    );
-  }
-
   /** True when an upgrade goes from before to at-or-after the v0.157.0 block node endpoints schema change. */
   private static crossesBlockNodeEndpointsBoundary(
     currentVersion: SemanticVersion<string>,
@@ -1009,25 +993,32 @@ export class MirrorNodeCommand extends BaseCommand {
   }
 
   /** Writes the migrated values of the deployed release to a file that Helm reads before every other values file. */
-  private async inheritMigratedReleaseValues(
+  private inheritMigratedReleaseValues(
     config: MirrorNodeDeployConfigClass | MirrorNodeUpgradeConfigClass,
-  ): Promise<string | undefined> {
-    const releaseValues: Record<string, unknown> = await this.chartManager.getReleaseValues(
-      config.namespace,
-      config.releaseName,
-      config.clusterContext,
-    );
-
+    currentVersion: SemanticVersion<string>,
+    releaseValues: Record<string, unknown>,
+  ): string | undefined {
     if (Object.keys(releaseValues).length === 0) {
       return undefined;
     }
 
     // the release values include secrets (database passwords, storage keys), so keep the file owner-only
     const valuesFilePath: string = PathEx.join(config.cacheDir, `mirror-release-values-${crypto.randomUUID()}.yaml`);
-    const migratedValues: Record<string, unknown> = MirrorNodeValuesMigrator.migrateBlockNodeEndpoints(
-      releaseValues,
-      !config.usesBlockNodeIntegration,
-    );
+    let migratedValues: Record<string, unknown> = releaseValues;
+    if (currentVersion.lessThan(versions.MEMORY_ENHANCEMENTS_MIRROR_NODE_VERSION)) {
+      migratedValues = MirrorNodeValuesMigrator.migrateSharedResources(migratedValues);
+    }
+    if (
+      MirrorNodeCommand.crossesBlockNodeEndpointsBoundary(
+        currentVersion,
+        new SemanticVersion<string>(config.mirrorNodeVersion),
+      )
+    ) {
+      migratedValues = MirrorNodeValuesMigrator.migrateBlockNodeEndpoints(
+        migratedValues,
+        !config.usesBlockNodeIntegration,
+      );
+    }
     // without --component-image the upgrade sets only the image tag, so the install-time image block must not linger
     fs.writeFileSync(
       valuesFilePath,
@@ -1109,9 +1100,8 @@ export class MirrorNodeCommand extends BaseCommand {
     );
 
     const inheritedValuesFilePath: string | undefined =
-      config.isChartInstalled &&
-      this.shouldMigrateValuesOnUpgrade(currentVersion, config.mirrorNodeVersion, commandType)
-        ? await this.inheritMigratedReleaseValues(config)
+      currentVersion && 'previousReleaseValues' in config && config.previousReleaseValues
+        ? this.inheritMigratedReleaseValues(config, currentVersion, config.previousReleaseValues)
         : undefined;
 
     try {
@@ -2539,6 +2529,26 @@ export class MirrorNodeCommand extends BaseCommand {
         },
         this.ensureUploaderSecretTask(),
         this.enableSharedResourcesTask(),
+        {
+          title: 'Read values from the existing mirror release',
+          task: async ({config}: MirrorNodeUpgradeContext): Promise<void> => {
+            const currentVersion: SemanticVersion<string> | null = this.remoteConfig.getComponentVersion(
+              ComponentTypes.MirrorNode,
+            );
+            // Priming a missing password secret can perform its own Helm upgrade. Capture the old values first.
+            if (
+              config.isChartInstalled &&
+              currentVersion &&
+              !this.shouldReuseValuesOnUpgrade(currentVersion, config.mirrorNodeVersion, MirrorNodeCommandType.UPGRADE)
+            ) {
+              config.previousReleaseValues = await this.chartManager.getReleaseValues(
+                config.namespace,
+                config.releaseName,
+                config.clusterContext,
+              );
+            }
+          },
+        },
         this.deleteStaleRedisSecretTask(),
         this.primePostgresSecretTask(), // creates mirror-passwords secret if missing (e.g. re-install via upgrade)
         this.initializeSharedPostgresDatabaseTask(), // must run before mirror chart so importer doesn't hold a session during DB creation

@@ -25,6 +25,22 @@ export class MirrorNodeValuesMigrator {
   private static readonly LEGACY_BLOCK_NODE_ENVIRONMENT_KEY: RegExp =
     /^(HIERO|HEDERA)_MIRROR_IMPORTER_BLOCK_NODES_\d+_(HOST|PORT)$/;
 
+  /** Discard settings owned by the retired embedded Redis chart. The target supplies shared Redis credentials. */
+  public static migrateSharedResources(values: Record<string, unknown>): Record<string, unknown> {
+    const migrated: MutableRecord = structuredClone(values);
+    // The target supplies enabled, host, port and password from the shared resource.
+    // Other user-supplied Redis values can still be consumed by the mirror chart.
+    delete MirrorNodeValuesMigrator.asRecord(migrated['redis'])?.['sentinel'];
+    for (const module of MirrorNodeValuesMigrator.MODULE_CHART_KEYS) {
+      const environment: MutableRecord | undefined = MirrorNodeValuesMigrator.asRecord(
+        MirrorNodeValuesMigrator.asRecord(migrated[module])?.['env'],
+      );
+      delete environment?.['SPRING_DATA_REDIS_SENTINEL_NODES'];
+      delete environment?.['SPRING_DATA_REDIS_SENTINEL_MASTER'];
+    }
+    return migrated;
+  }
+
   /**
    * Mirror node v0.157.0 moved block node importer properties from `nodes[].host/port` to
    * `nodes[].endpoints[].host/port`. Rewrites the old schema in place of the old keys, and drops the values Solo
