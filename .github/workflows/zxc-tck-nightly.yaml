@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: Apache-2.0
+name: 'ZXC: TCK Nightly'
+# The nightly Solo TCK runs (docs/design/test/solo-tck-conformance-gate.md §13). Each run's candidate is the released
+# SDK that the Solo under test pins, so a red run names Solo, the kit or a companion rather than an SDK change.
+#   - The newest released kit against Solo at this commit: a Solo change that breaks the kit callers pin.
+#   - The kit at this commit against the default Solo release: a kit change that breaks a released Solo.
+#   - The same, with the newest published consensus and mirror node releases as companions.
+# Red runs are reported by the calling Nightly Extended Tests workflow; the kit files no issues itself.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  released-kit:
+    name: Released kit against Solo at this commit
+    runs-on: hiero-solo-linux-large
+    timeout-minutes: 45
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Use Node 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Setup Kind
+        uses: $/.github/actions/setup-kind
+        with:
+          version: 'v0.29.0'
+          kubectl-version: 'v1.32.2'
+
+      - name: Pack the SDK This Solo Pins
+        run: node tck/src/release.mjs sdk --manifest package.json --out "${RUNNER_TEMP}/sdk-candidate"
+
+      - name: Run the Released Kit
+        # The kit builds Solo from this commit. Pinned and bumped like any caller's kit ref.
+        uses: hiero-ledger/solo/tck@a76849c4648c86323e14bbf881b00bde4efbcd7a # v0.100.0
+        with:
+          component: js-sdk
+          candidate-packages: ${{ runner.temp }}/sdk-candidate
+          solo-version: ${{ github.sha }}
+
+  kit:
+    name: Kit at this commit against the default Solo (${{ matrix.companions }} companions)
+    runs-on: hiero-solo-linux-large
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        companions:
+          - default
+          - newest
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Use Node 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Setup Kind
+        uses: $/.github/actions/setup-kind
+        with:
+          version: 'v0.29.0'
+          kubectl-version: 'v1.32.2'
+
+      - name: Pack the SDK the Default Solo Release Ships
+        run: |
+          set -euo pipefail
+          solo=$(jq -er '.default' tck/solo-versions.json)
+          node tck/src/release.mjs sdk --solo "${solo}" --out "${RUNNER_TEMP}/sdk-candidate"
+
+      - name: Look Up the Newest Published Companions
+        # Looked up once; the kit records the overrides in tck-result.json. A failed lookup fails the run.
+        id: companions
+        if: ${{ matrix.companions == 'newest' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for entry in consensus-node:hiero-consensus-node mirror-node:hiero-mirror-node; do
+            component="${entry%%:*}"
+            tag=$(gh api "repos/hiero-ledger/${entry#*:}/releases/latest" --jq '.tag_name')
+            if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Newest ${component} release has unexpected tag '${tag}'"
+              exit 1
+            fi
+            echo "${component}=${tag}" >> "${GITHUB_OUTPUT}"
+            echo "Newest ${component}: ${tag}" >> "${GITHUB_STEP_SUMMARY}"
+          done
+
+      - name: Run the Kit
+        uses: ./tck
+        with:
+          component: js-sdk
+          candidate-packages: ${{ runner.temp }}/sdk-candidate
+          consensus-node-version: ${{ steps.companions.outputs.consensus-node }}
+          mirror-node-version: ${{ steps.companions.outputs.mirror-node }}
+          artifact-name: solo-tck-js-sdk-${{ matrix.companions }}-companions-${{ github.run_attempt }}

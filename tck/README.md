@@ -139,6 +139,18 @@ candidate is the released SDK that Solo release ships, so a red run points at th
 Solo or SDK. An empty `supported` list fails the check rather than skipping every lane. Release verification runs
 `src/run.mjs` directly, so this is also the only check that exercises `action.yml` before the kit ships.
 
+## Nightly
+
+`.github/workflows/zxc-tck-nightly.yaml` runs as a job of the weekday Nightly Extended Tests workflow, whose Slack
+alert reports a red run; the kit files no issues itself (design §13). Its three runs use as candidate the released SDK
+pinned by the Solo under test:
+
+1. The newest released kit, pinned by SHA and bumped by Dependabot like any caller's, builds Solo from `main`. A red
+   run is a Solo change that breaks the kit that callers pin.
+2. The kit on `main` against the `default` Solo release. A red run is a kit change that breaks a released Solo.
+3. The same, with the newest published consensus node and mirror node releases as companions. They are looked up
+   once and passed as overrides, so `tck-result.json` records them; a failed lookup fails the run.
+
 ## Contract and reports
 
 See [the lane spec](specs/js-sdk.md) and [the SDK assumptions exercised](specs/js-sdk-assumptions.md).
