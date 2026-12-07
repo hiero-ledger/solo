@@ -3,6 +3,8 @@
 import {parseArgs} from 'node:util';
 
 export const PROBES = ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8'];
+// Reported when the run failed before its component named a supported lane.
+export const UNKNOWN_LANE = 'unknown lane';
 // `solo`: a deployed value does not match its input; P3 assigns it to a branch companion that never ran.
 export const EXIT = {candidate: 1, invalid: 2, environment: 3, kit: 4, unknown: 5, solo: 6};
 // Probes that run and are recorded but cannot fail the run. None in any lane yet.
@@ -38,6 +40,8 @@ export class Failure extends Error {
     this.reason = reason;
     // The probe a failure belongs to when its stage alone does not identify it.
     this.probe = options?.probe;
+    // The lane a rejected input belongs to, so a run that fails input validation still reports its lane.
+    this.lane = options?.lane;
   }
 }
 
@@ -70,44 +74,37 @@ export class Contract {
       );
     }
     const lane = LANES[values.component];
+    const invalid = message => new Failure('invalid', message, {lane: values.component});
     const missing = lane.inputs.filter(name => !values[name]);
     if (missing.length > 0) {
-      throw new Failure('invalid', `The ${values.component} lane requires ${missing.join(', ')}.`);
+      throw invalid(`The ${values.component} lane requires ${missing.join(', ')}.`);
     }
     const foreign = CANDIDATE_INPUTS.filter(name => values[name] && !lane.inputs.includes(name));
     if (foreign.length > 0) {
-      throw new Failure('invalid', `The ${values.component} lane does not take ${foreign.join(', ')}.`);
+      throw invalid(`The ${values.component} lane does not take ${foreign.join(', ')}.`);
     }
     if (lane.ownVersion && values[lane.ownVersion]) {
-      throw new Failure(
-        'invalid',
+      throw invalid(
         `--${lane.ownVersion} would override the ${values.component} candidate; the lane always deploys the candidate.`,
       );
     }
     const version = values['solo-version'] || policy.default;
     const commit = typeof version === 'string' && /^[0-9a-f]{40}$/.test(version);
     if (!commit && !policy.supported.includes(version)) {
-      throw new Failure(
-        'invalid',
+      throw invalid(
         `Unsupported Solo ${version ?? '(no default yet)'}. Supported: ${policy.supported.join(', ') || 'none; use an explicit Solo commit SHA during development'}.`,
       );
     }
     if (values['solo-tarball'] && !commit) {
-      throw new Failure(
-        'invalid',
-        'The local-only solo-tarball option requires its explicit 40-character solo-version source SHA.',
-      );
+      throw invalid('The local-only solo-tarball option requires its explicit 40-character solo-version source SHA.');
     }
     const cluster = values['cluster-name'] || 'solo-cluster';
     if (cluster !== 'solo-cluster' && !/^solo-tck-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(cluster)) {
-      throw new Failure(
-        'invalid',
-        'Local cluster-name must start with solo-tck- and contain lowercase letters, digits and hyphens.',
-      );
+      throw invalid('Local cluster-name must start with solo-tck- and contain lowercase letters, digits and hyphens.');
     }
     for (const name of ['consensus-node-version', 'mirror-node-version']) {
       if (values[name] && !/^v?\d+\.\d+\.\d+(?:-[\da-zA-Z.-]+)?$/.test(values[name])) {
-        throw new Failure('invalid', `Invalid ${name}: ${values[name]}`);
+        throw invalid(`Invalid ${name}: ${values[name]}`);
       }
     }
     return {...values, 'solo-version': version, cluster, unreleased: commit};
@@ -168,7 +165,7 @@ export class Contract {
   }
 
   static junit(result) {
-    const lane = result.lane ?? 'js-sdk';
+    const lane = result.lane ?? UNKNOWN_LANE;
     const reportOnly = result.reportOnly ?? [];
     let failures = 0;
     let skipped = 0;

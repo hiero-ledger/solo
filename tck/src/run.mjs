@@ -13,7 +13,7 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {Contract, Failure, EXIT, LANES, LIMITS, REPORT_ONLY, SCHEMA_VERSION} from './contract.mjs';
+import {Contract, Failure, EXIT, LANES, LIMITS, REPORT_ONLY, SCHEMA_VERSION, UNKNOWN_LANE} from './contract.mjs';
 import {Processes} from './process.mjs';
 import {Packages} from './packages.mjs';
 import {Companions} from './companions.mjs';
@@ -427,6 +427,7 @@ async function run(arguments_) {
   } catch (error) {
     readProbes();
     primary = watcher?.error || (error instanceof Failure ? error : new Failure('kit', error.message));
+    result.lane ??= primary.lane;
     result.reason = primary.reason;
     result.error = Contract.redact(primary.message);
     result.failedStage = currentStage;
@@ -532,7 +533,7 @@ async function run(arguments_) {
     const resultFile = path.join(artifacts, 'tck-result.json');
     writeFileSync(resultFile, Contract.redact(JSON.stringify(result, null, 2)) + '\n');
     writeFileSync(path.join(artifacts, 'junit.xml'), Contract.junit(result));
-    const lane = result.lane ?? 'unknown lane';
+    const lane = result.lane ?? UNKNOWN_LANE;
     const summary =
       `## Solo TCK ${lane}\n\nOutcome: **${result.outcome}**${result.reason ? ` (${result.reason})` : ''}\n\n` +
       '| Probe | Result | Milliseconds |\n| --- | --- | --- |\n' +

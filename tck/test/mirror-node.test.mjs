@@ -318,3 +318,31 @@ test('CLI rejects an invalid mirror-node candidate before touching a cluster and
   assert.match(junit, /<testsuite name="Solo TCK mirror-node"/);
   assert.match(readFileSync(path.join(path.dirname(file), 'summary.md'), 'utf8'), /^## Solo TCK mirror-node/);
 });
+
+test('a mirror-node run rejected by input validation still reports its lane', context => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'solo-tck-mirror-'));
+  context.after(() => rmSync(directory, {recursive: true, force: true}));
+  assert.throws(
+    () => Contract.inputs(lane({'--candidate-chart-dir': undefined}), policy),
+    error => failure('invalid', /requires candidate-chart-dir/)(error) && error.lane === 'mirror-node',
+  );
+  const script = fileURLToPath(new URL('../src/run.mjs', import.meta.url));
+  const run = spawnSync(process.execPath, [script, ...lane({'--candidate-chart-dir': undefined})], {
+    env: {...process.env, RUNNER_TEMP: directory},
+    shell: false,
+    encoding: 'utf8',
+    timeout: 10_000,
+  });
+  assert.equal(run.status, 2, run.stderr);
+  const file = /Result: (.+tck-result.json)/.exec(run.stdout)[1];
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).lane, 'mirror-node');
+  const junit = readFileSync(path.join(path.dirname(file), 'junit.xml'), 'utf8');
+  assert.match(junit, /<testsuite name="Solo TCK mirror-node"/);
+  assert.match(junit, /classname="solo-tck\.mirror-node"/);
+});
+
+test('a run whose component names no lane reports the unknown lane, never js-sdk', () => {
+  const junit = Contract.junit({probes: {P1: {status: 'fail', message: 'Unsupported component'}}});
+  assert.match(junit, /<testsuite name="Solo TCK unknown lane"/);
+  assert.doesNotMatch(junit, /js-sdk/);
+});
