@@ -8,6 +8,7 @@ import {checkNamespace, parseNodeAliases, splitFlagInput} from '../../core/helpe
 import {GenesisNetworkDataConstructor} from '../../core/genesis-network-models/genesis-network-data-constructor.js';
 import fs from 'node:fs';
 import {resolveNamespaceFromDeployment} from '../../core/resolvers.js';
+import {ChainIdResolver} from '../../core/chain-id-resolver.js';
 import {Flags as flags} from '../flags.js';
 import {type AnyObject, type ArgvStruct} from '../../types/aliases.js';
 import {type NodeAddConfigClass} from './config-interfaces/node-add-config-class.js';
@@ -413,6 +414,13 @@ export class NodeCommandConfigs {
       throw new SoloErrors.validation.noConsensusNodesForNodeAdd(config.deployment);
     }
 
+    config.chainId = await ChainIdResolver.resolve(
+      this.configManager,
+      this.localConfig,
+      this.remoteConfig,
+      config.deployment,
+    );
+
     context_.adminKey = argv[flags.adminKey?.name]
       ? PrivateKey.fromStringED25519(argv[flags.adminKey?.name])
       : await GenesisKeyResolver.resolve(this.k8Factory, this.remoteConfig.getContexts(), config.namespace);
@@ -744,7 +752,7 @@ export class NodeCommandConfigs {
     // against it would falsely reject a valid first-time setup.
     const savedVersion: SemanticVersion<string> = this.remoteConfig.configuration.versions.consensusNode;
     const hasDeployedConsensusNode: boolean = (this.remoteConfig.configuration.state.consensusNodes ?? []).some(
-      (node): boolean => node.metadata?.phase && node.metadata.phase !== DeploymentPhase.REQUESTED,
+      (node): boolean => !!node.phase && node.phase !== DeploymentPhase.REQUESTED,
     );
     if (
       hasDeployedConsensusNode &&

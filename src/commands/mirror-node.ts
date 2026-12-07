@@ -6,11 +6,13 @@ import {ListrInquirerPromptAdapter} from '@listr2/prompt-adapter-inquirer';
 import {confirm as confirmPrompt} from '@inquirer/prompts';
 import {UserBreak} from '../core/errors/user-break.js';
 import * as constants from '../core/constants.js';
+import {SOLO_MIRROR_IMPORTER_NAME_LABEL} from '../core/pod-label-selectors.js';
 import {type AccountManager} from '../core/account-manager.js';
 import {BaseCommand} from './base.js';
 import {Flags as flags} from './flags.js';
 import {resolveNamespaceFromDeployment} from '../core/resolvers.js';
 import {entityId, showVersionBanner, sleep} from '../core/helpers.js';
+import {type StorageClassHelper} from '../core/storage-class-helper.js';
 import {Duration} from '../core/time/duration.js';
 import {type AnyListrContext, type ArgvStruct} from '../types/aliases.js';
 import {type Rbacs} from '../integration/kube/resources/rbac/rbacs.js';
@@ -84,6 +86,14 @@ import {type MirrorNodeModuleImageReference} from './mirror-node-module-image-re
 import {HelmChartValues} from '../integration/helm/model/values.js';
 import {K8} from '../integration/kube/k8.js';
 import {HelmSchedulingValues} from '../core/util/helm-scheduling-values.js';
+
+const REDIS_IMAGE_REPOSITORY: string = 'mirrornode/redis';
+const REDIS_SENTINEL_IMAGE_REGISTRY: string = 'gcr.io';
+const REDIS_SENTINEL_IMAGE_REPOSITORY: string = 'mirrornode/redis-sentinel';
+// Container name of the importer inside the mirror node importer pod (the hedera-mirror umbrella chart's subchart alias).
+const MIRROR_NODE_IMPORTER_CONTAINER_NAME: ContainerName = ContainerName.of('importer');
+const MIRROR_NODE_VALUES_FILE: string = PathEx.joinWithRealPath(constants.RESOURCES_DIR, 'mirror-node-values.yaml');
+const MIRROR_NODE_SECRETS_BACKUP_NAME: string = 'mirror-node-secrets-backup';
 // Port forwarding is now a method on the components object
 
 interface MirrorNodeDeployConfigClass {
@@ -101,6 +111,7 @@ interface MirrorNodeDeployConfigClass {
   chartValues: HelmChartValues;
   quiet: boolean;
   mirrorNodeVersion: string;
+  pvcStorageClass: string;
   force: boolean;
   componentImage: string;
   componentImageArchive: string;
@@ -158,6 +169,7 @@ interface MirrorNodeUpgradeConfigClass {
   chartValues: HelmChartValues;
   quiet: boolean;
   mirrorNodeVersion: string;
+  pvcStorageClass: string;
   force: boolean;
   componentImage: string;
   componentImageArchive: string;
@@ -253,6 +265,7 @@ export class MirrorNodeCommand extends BaseCommand {
   public constructor(
     @inject(InjectTokens.PostgresSharedResource) private readonly postgresSharedResource: PostgresSharedResource,
     @inject(InjectTokens.SharedResourceManager) private readonly sharedResourceManager: SharedResourceManager,
+    @inject(InjectTokens.StorageClassHelper) private readonly storageClassHelper: StorageClassHelper,
     @inject(InjectTokens.AccountManager) private readonly accountManager?: AccountManager,
     @inject(InjectTokens.SoloEventBus) private readonly eventBus?: SoloEventBus,
   ) {
@@ -269,6 +282,7 @@ export class MirrorNodeCommand extends BaseCommand {
       InjectTokens.SharedResourceManager,
       this.constructor.name,
     );
+    this.storageClassHelper = patchInject(storageClassHelper, InjectTokens.StorageClassHelper, this.constructor.name);
   }
 
   private static readonly DEPLOY_CONFIGS_NAME: string = 'deployConfigs';
@@ -337,6 +351,7 @@ export class MirrorNodeCommand extends BaseCommand {
       flags.mirrorNodeSource,
       flags.parallelDeploy,
       flags.force,
+      flags.pvcStorageClass,
     ],
   };
 
@@ -381,6 +396,7 @@ export class MirrorNodeCommand extends BaseCommand {
       flags.forceBlockNodeIntegration, // Used to bypass version requirements for block node integration
       flags.mirrorNodeSource,
       flags.force,
+      flags.pvcStorageClass,
     ],
   };
 
@@ -443,7 +459,7 @@ export class MirrorNodeCommand extends BaseCommand {
     const configuration: RemoteConfig = this.remoteConfig.configuration;
     const blockNodeSchemas: ReadonlyArray<Readonly<BlockNodeStateSchema>> = configuration.components.state.blockNodes;
     const sameClusterBlockNodeSchemas: ReadonlyArray<Readonly<BlockNodeStateSchema>> = blockNodeSchemas.filter(
-      (blockNode): boolean => blockNode.metadata.cluster === config.clusterReference,
+      (blockNode): boolean => blockNode.cluster === config.clusterReference,
     );
 
     if (blockNodeSchemas.length === 0) {
@@ -502,8 +518,8 @@ export class MirrorNodeCommand extends BaseCommand {
     const blockNodeFqdnList: {host: string; port: number}[] = [];
 
     for (const blockNode of sameClusterBlockNodeSchemas) {
-      const id: ComponentId = blockNode.metadata.id;
-      const clusterReference: ClusterReferenceName = blockNode.metadata.cluster;
+      const id: ComponentId = blockNode.id;
+      const clusterReference: ClusterReferenceName = blockNode.cluster;
 
       const cluster: Readonly<ClusterSchema> = clusterSchemas.find(
         (cluster): boolean => cluster.name === clusterReference,
@@ -514,7 +530,7 @@ export class MirrorNodeCommand extends BaseCommand {
       }
 
       const serviceName: string = Templates.renderBlockNodeName(id);
-      const namespace: NamespaceNameAsString = blockNode.metadata.namespace;
+      const namespace: NamespaceNameAsString = blockNode.namespace;
       const dnsBaseDomain: string = cluster.dnsBaseDomain;
 
       const fqdn: string = Templates.renderSvcFullyQualifiedDomainName(serviceName, namespace, dnsBaseDomain);
@@ -870,7 +886,7 @@ export class MirrorNodeCommand extends BaseCommand {
     }
 
     const k8: K8 = this.k8Factory.getK8(config.clusterContext);
-    const secretName: string = constants.MIRROR_NODE_SECRETS_BACKUP_NAME;
+    const secretName: string = MIRROR_NODE_SECRETS_BACKUP_NAME;
     let existingData: Record<string, string> = {};
     if (await k8.secrets().exists(config.namespace, secretName)) {
       const existingSecret: Secret = await k8.secrets().read(config.namespace, secretName);
@@ -1037,7 +1053,7 @@ export class MirrorNodeCommand extends BaseCommand {
 
     if (commandType === MirrorNodeCommandType.ADD) {
       this.remoteConfig.configuration.components.changeComponentPhase(
-        (config as MirrorNodeDeployConfigClass).newMirrorNodeComponent.metadata.id,
+        (config as MirrorNodeDeployConfigClass).newMirrorNodeComponent.id,
         ComponentTypes.MirrorNode,
         DeploymentPhase.DEPLOYED,
       );
@@ -1211,20 +1227,34 @@ export class MirrorNodeCommand extends BaseCommand {
 
               this.sharedResourceManager.enableRedis();
               this.sharedResourceManager.setSchedulingChartValues(context_.config.chartValues);
+              // The class only matters when the chart is installed here. Resolving it for an existing install could
+              // install a provisioner, or reject --pvc-storage-class, for nothing.
+              const isAlreadyInstalled: boolean = await this.chartManager.isChartInstalled(
+                context_.config.namespace,
+                constants.SOLO_SHARED_RESOURCES_CHART,
+                context_.config.clusterContext,
+              );
+              const resolvedStorageClass: string = isAlreadyInstalled
+                ? ''
+                : await this.storageClassHelper.resolveStorageClass(
+                    context_.config.clusterContext,
+                    context_.config.pvcStorageClass,
+                  );
               context_.config.installSharedResources = await this.sharedResourceManager.installChart(
                 context_.config.namespace,
                 context_.config.chartDirectory,
                 context_.config.soloChartVersion,
                 context_.config.clusterContext,
                 {
+                  'global.storageClass': resolvedStorageClass,
                   'redis.host': constants.REDIS_HOST,
                   'redis.image.registry': constants.REDIS_IMAGE_REGISTRY,
-                  'redis.image.repository': constants.REDIS_IMAGE_REPOSITORY,
+                  'redis.image.repository': REDIS_IMAGE_REPOSITORY,
                   'redis.image.tag': versions.REDIS_IMAGE_VERSION,
                   'redis.replica.replicaCount': constants.REDIS_REPLICA_REPLICACOUNT,
                   'redis.sentinel.enabled': constants.REDIS_SENTINEL_ENABLED,
-                  'redis.sentinel.image.registry': constants.REDIS_SENTINEL_IMAGE_REGISTRY,
-                  'redis.sentinel.image.repository': constants.REDIS_SENTINEL_IMAGE_REPOSITORY,
+                  'redis.sentinel.image.registry': REDIS_SENTINEL_IMAGE_REGISTRY,
+                  'redis.sentinel.image.repository': REDIS_SENTINEL_IMAGE_REPOSITORY,
                   'redis.sentinel.image.tag': versions.REDIS_SENTINEL_IMAGE_VERSION,
                   'redis.sentinel.masterSet': constants.REDIS_SENTINEL_MASTER_SET,
                   'redis.sentinel.getMasterTimeout': constants.REDIS_SENTINEL_GETMASTERTIMEOUT,
@@ -1318,6 +1348,7 @@ export class MirrorNodeCommand extends BaseCommand {
         await this.postgresSharedResource.initializeMirrorNode(
           context_.config.namespace,
           context_.config.clusterContext,
+          context_.config.mirrorNodeVersion,
           MirrorNodeCommand.MIRROR_ENVIRONMENT_VARIABLE_PREFIX,
           context_.config.resourceNames,
         );
@@ -1455,6 +1486,27 @@ export class MirrorNodeCommand extends BaseCommand {
     };
   }
 
+  /**
+   * Values for the mirror ingress controller. The ingress class and controller class are cluster-scoped and
+   * share their names with the mirror nodes of other deployments, so the controller watches only its own
+   * namespace; otherwise it would also pick up their ingresses and could route to another deployment's
+   * mirror node. Helm applies --set-literal after every values file, so user values files cannot override these.
+   */
+  private prepareIngressControllerChartValues(config: MirrorNodeDeployConfigClass): HelmChartValues {
+    const chartValues: HelmChartValues = new HelmChartValues()
+      .file(constants.INGRESS_CONTROLLER_VALUES_FILE)
+      .add(HelmSchedulingValues.buildSchedulingChartValues(config.chartValues, 'controller'));
+    if (config.mirrorStaticIp !== '') {
+      chartValues.setLiteral('controller.service.loadBalancerIP', config.mirrorStaticIp);
+    }
+    return chartValues
+      .setLiteral('fullnameOverride', config.resourceNames.ingressControllerName(config.namespace.name))
+      .setLiteral('controller.ingressClass', config.resourceNames.ingressClassName)
+      .setLiteral('controller.extraArgs.controller-class', config.resourceNames.ingressControllerClass)
+      .setLiteral('controller.extraArgs.watch-namespace', config.namespace.name)
+      .filesFromCommaSeparatedInput(config.ingressControllerValueFile);
+  }
+
   private enableMirrorNodeTask(commandType: MirrorNodeCommandType): SoloListrTask<AnyListrContext> {
     return {
       title: 'Enable mirror-node',
@@ -1488,31 +1540,13 @@ export class MirrorNodeCommand extends BaseCommand {
               task: async (context_): Promise<void> => {
                 const config: MirrorNodeDeployConfigClass = context_.config;
 
-                const mirrorIngressControllerChartValues: HelmChartValues = new HelmChartValues().file(
-                  constants.INGRESS_CONTROLLER_VALUES_FILE,
-                );
-                mirrorIngressControllerChartValues.add(
-                  HelmSchedulingValues.buildSchedulingChartValues(config.chartValues, 'controller'),
-                );
-                if (config.mirrorStaticIp !== '') {
-                  mirrorIngressControllerChartValues.setLiteral(
-                    'controller.service.loadBalancerIP',
-                    context_.config.mirrorStaticIp,
-                  );
-                }
-                mirrorIngressControllerChartValues
-                  .setLiteral('fullnameOverride', config.resourceNames.ingressControllerName(config.namespace.name))
-                  .setLiteral('controller.ingressClass', config.resourceNames.ingressClassName)
-                  .setLiteral('controller.extraArgs.controller-class', config.resourceNames.ingressControllerClass)
-                  .filesFromCommaSeparatedInput(config.ingressControllerValueFile);
-
                 await this.chartManager.upgrade(
                   config.namespace,
                   config.ingressReleaseName,
                   constants.INGRESS_CONTROLLER_RELEASE_NAME,
                   constants.INGRESS_CONTROLLER_RELEASE_NAME,
                   INGRESS_CONTROLLER_VERSION,
-                  mirrorIngressControllerChartValues,
+                  this.prepareIngressControllerChartValues(config),
                   context_.config.clusterContext,
                   false,
                   true,
@@ -1948,9 +1982,9 @@ export class MirrorNodeCommand extends BaseCommand {
               config.namespace,
             );
 
-            config.newMirrorNodeComponent.metadata.phase = DeploymentPhase.REQUESTED;
+            config.newMirrorNodeComponent.phase = DeploymentPhase.REQUESTED;
 
-            config.id = config.newMirrorNodeComponent.metadata.id;
+            config.id = config.newMirrorNodeComponent.id;
             config.installSharedResources = false;
 
             const useMirrorNodeLegacyReleaseName: boolean = process.env.USE_MIRROR_NODE_LEGACY_RELEASE_NAME === 'true';
@@ -1984,7 +2018,7 @@ export class MirrorNodeCommand extends BaseCommand {
             );
 
             // predefined values first
-            config.chartValues = new HelmChartValues().file(constants.MIRROR_NODE_VALUES_FILE);
+            config.chartValues = new HelmChartValues().file(MIRROR_NODE_VALUES_FILE);
 
             // user defined values later to override predefined values
             config.chartValues.add(await this.prepareHelmChartValues(config));
@@ -2279,7 +2313,7 @@ export class MirrorNodeCommand extends BaseCommand {
             }
 
             // predefined values first
-            config.chartValues = new HelmChartValues().file(constants.MIRROR_NODE_VALUES_FILE);
+            config.chartValues = new HelmChartValues().file(MIRROR_NODE_VALUES_FILE);
 
             // user defined values later to override predefined values
             config.chartValues.add(await this.prepareHelmChartValues(config));
@@ -2713,7 +2747,7 @@ export class MirrorNodeCommand extends BaseCommand {
             await this.k8Factory
               .getK8(context_.config.clusterContext)
               .secrets()
-              .delete(context_.config.namespace, constants.MIRROR_NODE_SECRETS_BACKUP_NAME);
+              .delete(context_.config.namespace, MIRROR_NODE_SECRETS_BACKUP_NAME);
           },
         },
         this.disableMirrorNodeComponents(),
@@ -2751,7 +2785,7 @@ export class MirrorNodeCommand extends BaseCommand {
       title: 'Download Java Flight Recorder logs from mirror node importer pod',
       task: async ({config}, task): Promise<void> => {
         // Select the importer by name+component only so both modern (mirror-<id>) and legacy (mirror) release names match.
-        const labels: string[] = [constants.SOLO_MIRROR_IMPORTER_NAME_LABEL, 'app.kubernetes.io/component=importer'];
+        const labels: string[] = [SOLO_MIRROR_IMPORTER_NAME_LABEL, 'app.kubernetes.io/component=importer'];
         const importerPods: Pod[] = await this.k8Factory
           .getK8(config.clusterContext)
           .pods()
@@ -2764,7 +2798,7 @@ export class MirrorNodeCommand extends BaseCommand {
         const podReference: PodReference = importerPods[0].podReference;
         const containerReference: ContainerReference = ContainerReference.of(
           podReference,
-          constants.MIRROR_NODE_IMPORTER_CONTAINER_NAME,
+          MIRROR_NODE_IMPORTER_CONTAINER_NAME,
         );
         const k8Container: Container = this.k8Factory
           .getK8(config.clusterContext)
@@ -2926,13 +2960,13 @@ export class MirrorNodeCommand extends BaseCommand {
         const postgresComponents: PostgresStateSchema[] =
           this.remoteConfig.configuration.components.getComponentByType<PostgresStateSchema>(ComponentTypes.Postgres);
         for (const component of postgresComponents) {
-          this.remoteConfig.configuration.components.removeComponent(component.metadata.id, ComponentTypes.Postgres);
+          this.remoteConfig.configuration.components.removeComponent(component.id, ComponentTypes.Postgres);
         }
 
         const redisComponents: RedisStateSchema[] =
           this.remoteConfig.configuration.components.getComponentByType<RedisStateSchema>(ComponentTypes.Redis);
         for (const component of redisComponents) {
-          this.remoteConfig.configuration.components.removeComponent(component.metadata.id, ComponentTypes.Redis);
+          this.remoteConfig.configuration.components.removeComponent(component.id, ComponentTypes.Redis);
         }
 
         await this.remoteConfig.persist();
@@ -2991,9 +3025,7 @@ export class MirrorNodeCommand extends BaseCommand {
       this.remoteConfig.isLoaded() &&
       this.remoteConfig.configuration.components.state.mirrorNodes.some(
         (mirrorNode: MirrorNodeStateSchema): boolean =>
-          mirrorNode.metadata.id !== id &&
-          mirrorNode.metadata.cluster === clusterReference &&
-          mirrorNode.metadata.namespace === namespace.name,
+          mirrorNode.id !== id && mirrorNode.cluster === clusterReference && mirrorNode.namespace === namespace.name,
       )
     );
   }
@@ -3009,7 +3041,7 @@ export class MirrorNodeCommand extends BaseCommand {
       throw new SoloErrors.system.mirrorNodeNotInRemoteConfig();
     }
 
-    return this.remoteConfig.configuration.components.state.mirrorNodes[0].metadata.id;
+    return this.remoteConfig.configuration.components.state.mirrorNodes[0].id;
   }
 
   private async inferDestroyData(namespace: NamespaceName, context: Context): Promise<InferredData> {

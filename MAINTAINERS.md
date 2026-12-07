@@ -18,7 +18,7 @@ Maintainers are assigned the following scopes in this repository:
 
 | Name          | GitHub ID     | Scope      | LFID | Discord ID            | Email | Company Affiliation |
 |-------------- | ------------- | ---------- | ---- | --------------------- | ----- | ------------------- |
-| Jeromy Cannon | jeromy-cannon | Maintainer |      | jeromy\_at\_hashgraph |       | Hashgraph           |
+| Jeromy Cannon | jeromy-cannon | Maintainer |      | jeromy\_github        |       |                     |
 | Lenin Mehedy  | leninmehedy   | Maintainer |      |                       |       | Hashgraph           |
 | Nathan Klick  | nathanklick   | Maintainer |      | nathan.hashgraph      |       | Hashgraph           |
 | Jan Milenkov  | jan-milenkov  | Maintainer |      |                       |       |                     |

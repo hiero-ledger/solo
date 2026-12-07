@@ -348,14 +348,16 @@ export class BlockNodeCommand extends BaseCommand {
     }
   }
 
+  /**
+   * @param consensusNodeVersion - the version of the consensus node this block node serves
+   */
   private async prepareValuesArgForBlockNode(
     config: BlockNodeDeployConfigClass | BlockNodeUpgradeConfigClass,
+    consensusNodeVersion: string,
   ): Promise<HelmChartValues> {
     const chartValues: HelmChartValues = new HelmChartValues().file(constants.BLOCK_NODE_VALUES_FILE);
 
-    // Block node can be deployed before consensus deploy persists tssEnabled into remote config.
-    // The explicit CLI switch allows users to opt into TSS sizing and message limits in that order-of-operations.
-    if (this.remoteConfig.configuration.state.tssEnabled || config.blockNodeTssOverlay) {
+    if (this.shouldApplyTssValues(config.blockNodeTssOverlay, consensusNodeVersion)) {
       chartValues.file(constants.BLOCK_NODE_TSS_VALUES_FILE);
     }
 
@@ -433,17 +435,15 @@ export class BlockNodeCommand extends BaseCommand {
 
     const sourceBlockNodes: BlockNodeStateSchema[] =
       'newBlockNodeComponent' in config
-        ? state.blockNodes.filter(
-            (blockNode): boolean => blockNode.metadata.id !== config.newBlockNodeComponent.metadata.id,
-          )
+        ? state.blockNodes.filter((blockNode): boolean => blockNode.id !== config.newBlockNodeComponent.id)
         : state.blockNodes;
     let sourceIndex: number = 0;
 
     for (const blockNode of sourceBlockNodes) {
-      const cluster: ClusterSchema = clusters.find(({name}): boolean => name === blockNode.metadata.cluster);
+      const cluster: ClusterSchema = clusters.find(({name}): boolean => name === blockNode.cluster);
 
       const fqdn: string = Templates.renderSvcFullyQualifiedDomainName(
-        `block-node-${blockNode.metadata.id}`,
+        `block-node-${blockNode.id}`,
         config.namespace.name,
         cluster.dnsBaseDomain,
       );
@@ -460,6 +460,28 @@ export class BlockNodeCommand extends BaseCommand {
 
   private buildRepositoryWithRegistry(parsedReference: ParsedImageReference): string {
     return `${parsedReference.registry}/${parsedReference.repository}`;
+  }
+
+  /**
+   * Whether the block node gets the TSS values, which size it to receive and verify TSS proofs. A block node is often
+   * deployed before `consensus network deploy` records tssEnabled in remote config. Until then TSS will follow the
+   * --tss default (on), so the values apply when the consensus node version always generates WRAPS proofs: from
+   * TSS-Nova the genesis blocks carry a WRAPS proof that the default block node heap cannot hold. `forceOverlay`
+   * (--block-node-tss-overlay) applies them regardless.
+   */
+  private shouldApplyTssValues(forceOverlay: boolean, consensusNodeVersion: string): boolean {
+    if (forceOverlay) {
+      return true;
+    }
+
+    const tssEnabled: Optional<boolean> = this.remoteConfig.configuration.state.tssEnabled;
+    if (typeof tssEnabled === 'boolean') {
+      return tssEnabled;
+    }
+
+    return new SemanticVersion<string>(consensusNodeVersion).greaterThanOrEqual(
+      versions.MINIMUM_CN_VERSION_FOR_EMBEDDED_WRAPS_PARAMETERS,
+    );
   }
 
   private shouldConfigureRsaMirrorBootstrapSource(): boolean {
@@ -497,6 +519,11 @@ export class BlockNodeCommand extends BaseCommand {
       return requestedReleaseTag;
     }
 
+    return this.deployedConsensusNodeVersion();
+  }
+
+  /** The consensus node version recorded in remote config, or solo's default when none is recorded. */
+  private deployedConsensusNodeVersion(): string {
     return this.remoteConfig.configuration.versions?.consensusNode?.toString() ?? versions.HEDERA_PLATFORM_VERSION;
   }
 
@@ -520,7 +547,7 @@ export class BlockNodeCommand extends BaseCommand {
 
   private resolveMirrorNodeReleaseName(): string {
     const mirrorNodeId: number =
-      this.remoteConfig.configuration.state.mirrorNodes?.[0]?.metadata.id ?? BlockNodeCommand.DEFAULT_MIRROR_NODE_ID;
+      this.remoteConfig.configuration.state.mirrorNodes?.[0]?.id ?? BlockNodeCommand.DEFAULT_MIRROR_NODE_ID;
     return Templates.renderMirrorNodeName(mirrorNodeId);
   }
 
@@ -599,7 +626,7 @@ export class BlockNodeCommand extends BaseCommand {
   }
 
   private getCluster(blockNode: BlockNodeStateSchema): ClusterSchema {
-    const clusterReference: ClusterReferenceName = blockNode.metadata.cluster;
+    const clusterReference: ClusterReferenceName = blockNode.cluster;
     const cluster: ClusterSchema | undefined = this.remoteConfig.configuration.clusters.find(
       ({name}): boolean => name === clusterReference,
     );
@@ -613,25 +640,23 @@ export class BlockNodeCommand extends BaseCommand {
 
   private renderBlockNodeHostnames(blockNode: BlockNodeStateSchema): string[] {
     const cluster: ClusterSchema = this.getCluster(blockNode);
-    const serviceName: string = Templates.renderBlockNodeName(blockNode.metadata.id);
-    const namespace: string = blockNode.metadata.namespace;
+    const serviceName: string = Templates.renderBlockNodeName(blockNode.id);
+    const namespace: string = blockNode.namespace;
 
     return [Templates.renderSvcFullyQualifiedDomainName(serviceName, namespace, cluster.dnsBaseDomain), serviceName];
   }
 
   private async buildBlockNodeHostAliases(targetBlockNode: BlockNodeStateSchema): Promise<BlockNodeHostAlias[]> {
-    const k8: K8 = this.k8Factory.getK8(this.remoteConfig.getClusterRefs()[targetBlockNode.metadata.cluster]);
+    const k8: K8 = this.k8Factory.getK8(this.remoteConfig.getClusterRefs()[targetBlockNode.cluster]);
     const hostAliases: BlockNodeHostAlias[] = [];
 
     const peerBlockNodes: BlockNodeStateSchema[] = this.remoteConfig.configuration.state.blockNodes.filter(
-      (blockNode): boolean =>
-        blockNode.metadata.id !== targetBlockNode.metadata.id &&
-        blockNode.metadata.cluster === targetBlockNode.metadata.cluster,
+      (blockNode): boolean => blockNode.id !== targetBlockNode.id && blockNode.cluster === targetBlockNode.cluster,
     );
 
     for (const peerBlockNode of peerBlockNodes) {
-      const serviceName: string = Templates.renderBlockNodeName(peerBlockNode.metadata.id);
-      const namespace: NamespaceName = NamespaceName.of(peerBlockNode.metadata.namespace);
+      const serviceName: string = Templates.renderBlockNodeName(peerBlockNode.id);
+      const namespace: NamespaceName = NamespaceName.of(peerBlockNode.namespace);
       const service: Service = await k8.services().read(namespace, serviceName);
       const clusterIpAddress: string | undefined = service?.spec?.clusterIP;
 
@@ -655,7 +680,7 @@ export class BlockNodeCommand extends BaseCommand {
     // The block-node chart does not expose hostAliases, but back-fill needs stable peer service names
     // in /etc/hosts on dynamic-IP clusters. Keep this patch close to the chart lifecycle operations.
     const targetBlockNodes: BlockNodeStateSchema[] = this.remoteConfig.configuration.state.blockNodes.filter(
-      (blockNode): boolean => blockNode.metadata.cluster === clusterReference,
+      (blockNode): boolean => blockNode.cluster === clusterReference,
     );
     const k8: K8 = this.k8Factory.getK8(this.remoteConfig.getClusterRefs()[clusterReference]);
     let patched: boolean = false;
@@ -667,14 +692,14 @@ export class BlockNodeCommand extends BaseCommand {
         continue;
       }
 
-      const statefulSetName: string = Templates.renderBlockNodeName(targetBlockNode.metadata.id);
+      const statefulSetName: string = Templates.renderBlockNodeName(targetBlockNode.id);
 
       try {
         await k8.manifests().patchObject({
           apiVersion: 'apps/v1',
           kind: 'StatefulSet',
           metadata: {
-            namespace: targetBlockNode.metadata.namespace,
+            namespace: targetBlockNode.namespace,
             name: statefulSetName,
           },
           spec: {
@@ -697,7 +722,7 @@ export class BlockNodeCommand extends BaseCommand {
       }
 
       this.logger.debug(
-        `Patched block node StatefulSet '${statefulSetName}' in namespace '${targetBlockNode.metadata.namespace}' ` +
+        `Patched block node StatefulSet '${statefulSetName}' in namespace '${targetBlockNode.namespace}' ` +
           `with ${hostAliases.length} peer host alias entries`,
       );
     }
@@ -739,7 +764,7 @@ export class BlockNodeCommand extends BaseCommand {
       skip: ({config}): boolean => !config.hostAliasesPatchTime,
       task: async ({config}): Promise<void> => {
         const remainingBlockNodes: BlockNodeStateSchema[] = this.remoteConfig.configuration.state.blockNodes.filter(
-          (blockNode): boolean => blockNode.metadata.cluster === config.clusterRef,
+          (blockNode): boolean => blockNode.cluster === config.clusterRef,
         );
 
         for (const blockNode of remainingBlockNodes) {
@@ -747,8 +772,8 @@ export class BlockNodeCommand extends BaseCommand {
             .getK8(config.context)
             .pods()
             .waitForReadyStatus(
-              NamespaceName.of(blockNode.metadata.namespace),
-              Templates.renderBlockNodeLabels(blockNode.metadata.id),
+              NamespaceName.of(blockNode.namespace),
+              Templates.renderBlockNodeLabels(blockNode.id),
               constants.BLOCK_NODE_PODS_RUNNING_MAX_ATTEMPTS,
               constants.BLOCK_NODE_PODS_RUNNING_DELAY,
               config.hostAliasesPatchTime,
@@ -836,11 +861,11 @@ export class BlockNodeCommand extends BaseCommand {
         const nodeAliases: string[] = Object.keys(priorityMapping);
 
         for (const node of state.consensusNodes.filter((node): boolean =>
-          nodeAliases.includes(Templates.renderNodeAliasFromNumber(node.metadata.id)),
+          nodeAliases.includes(Templates.renderNodeAliasFromNumber(node.id)),
         )) {
-          const priority: number = priorityMapping[Templates.renderNodeAliasFromNumber(node.metadata.id)];
+          const priority: number = priorityMapping[Templates.renderNodeAliasFromNumber(node.id)];
 
-          node.blockNodeMap.push([newBlockNodeComponent.metadata.id, priority]);
+          node.blockNodeMap.push([newBlockNodeComponent.id, priority]);
         }
 
         await this.remoteConfig.persist();
@@ -919,9 +944,9 @@ export class BlockNodeCommand extends BaseCommand {
         const nodeAliases: string[] = Object.keys(priorityMapping);
 
         for (const node of state.consensusNodes.filter((node): boolean =>
-          nodeAliases.includes(Templates.renderNodeAliasFromNumber(node.metadata.id)),
+          nodeAliases.includes(Templates.renderNodeAliasFromNumber(node.id)),
         )) {
-          const priority: number = priorityMapping[Templates.renderNodeAliasFromNumber(node.metadata.id)];
+          const priority: number = priorityMapping[Templates.renderNodeAliasFromNumber(node.id)];
 
           node.externalBlockNodeMap.push([newExternalBlockNodeComponent.id, priority]);
         }
@@ -1039,14 +1064,17 @@ export class BlockNodeCommand extends BaseCommand {
               config.namespace,
             );
 
-            config.newBlockNodeComponent.metadata.phase = DeploymentPhase.REQUESTED;
+            config.newBlockNodeComponent.phase = DeploymentPhase.REQUESTED;
           },
         },
         this.addBlockNodeComponent(),
         {
           title: 'Prepare chart values',
           task: async ({config}): Promise<void> => {
-            config.chartValues = await this.prepareValuesArgForBlockNode(config);
+            config.chartValues = await this.prepareValuesArgForBlockNode(
+              config,
+              this.resolveConsensusNodeVersionForCompatibility(argv),
+            );
           },
         },
         this.loadImageIntoKindTask(),
@@ -1077,7 +1105,7 @@ export class BlockNodeCommand extends BaseCommand {
             );
 
             this.remoteConfig.configuration.components.changeComponentPhase(
-              newBlockNodeComponent.metadata.id,
+              newBlockNodeComponent.id,
               ComponentTypes.BlockNode,
               DeploymentPhase.DEPLOYED,
             );
@@ -1102,7 +1130,7 @@ export class BlockNodeCommand extends BaseCommand {
               .pods()
               .waitForRunningPhase(
                 config.namespace,
-                Templates.renderBlockNodeLabels(config.newBlockNodeComponent.metadata.id),
+                Templates.renderBlockNodeLabels(config.newBlockNodeComponent.id),
                 constants.BLOCK_NODE_PODS_RUNNING_MAX_ATTEMPTS,
                 constants.BLOCK_NODE_PODS_RUNNING_DELAY,
               );
@@ -1111,7 +1139,7 @@ export class BlockNodeCommand extends BaseCommand {
         {
           title: 'Check software',
           task: async ({config: {newBlockNodeComponent, context, namespace}}): Promise<void> => {
-            const labels: string[] = Templates.renderBlockNodeLabels(newBlockNodeComponent.metadata.id);
+            const labels: string[] = Templates.renderBlockNodeLabels(newBlockNodeComponent.id);
 
             const blockNodePods: Pod[] = await this.k8Factory.getK8(context).pods().list(namespace, labels);
 
@@ -1130,7 +1158,7 @@ export class BlockNodeCommand extends BaseCommand {
                 .pods()
                 .waitForReadyStatus(
                   config.namespace,
-                  Templates.renderBlockNodeLabels(config.newBlockNodeComponent.metadata.id),
+                  Templates.renderBlockNodeLabels(config.newBlockNodeComponent.id),
                   constants.BLOCK_NODE_PODS_RUNNING_MAX_ATTEMPTS,
                   constants.BLOCK_NODE_PODS_RUNNING_DELAY,
                   config.hostAliasesPatchTime,
@@ -1141,7 +1169,7 @@ export class BlockNodeCommand extends BaseCommand {
           },
         },
         this.checkBlockNodeReadiness(
-          (config): ComponentId => config.newBlockNodeComponent.metadata.id,
+          (config): ComponentId => config.newBlockNodeComponent.id,
           (config): number => config.livenessCheckPort,
         ),
         this.handleConsensusNodeUpdating(),
@@ -1476,11 +1504,7 @@ export class BlockNodeCommand extends BaseCommand {
             );
 
             // On upgrade the consensus network is already deployed, so remote config is ground truth.
-            this.assertBlockNodeCompatibility(
-              config.upgradeVersion,
-              this.remoteConfig.configuration.versions?.consensusNode?.toString() ?? versions.HEDERA_PLATFORM_VERSION,
-              config.force,
-            );
+            this.assertBlockNodeCompatibility(config.upgradeVersion, this.deployedConsensusNodeVersion(), config.force);
 
             if (!this.oneShotState.isActive()) {
               return ListrLock.newAcquireLockTask(lease, task);
@@ -1504,7 +1528,7 @@ export class BlockNodeCommand extends BaseCommand {
         {
           title: 'Prepare chart values',
           task: async ({config}): Promise<void> => {
-            config.chartValues = await this.prepareValuesArgForBlockNode(config);
+            config.chartValues = await this.prepareValuesArgForBlockNode(config, this.deployedConsensusNodeVersion());
           },
         },
         this.loadImageIntoKindTask(),
@@ -2171,7 +2195,7 @@ export class BlockNodeCommand extends BaseCommand {
       throw new SoloErrors.system.blockNodeNotInRemoteConfig(id);
     }
 
-    return this.remoteConfig.configuration.components.state.blockNodes[0].metadata.id;
+    return this.remoteConfig.configuration.components.state.blockNodes[0].id;
   }
 
   private inferExternalBlockNodeId(id: Optional<ComponentId>): ComponentId {

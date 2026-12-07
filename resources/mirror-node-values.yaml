@@ -32,9 +32,11 @@ importer:
     requests:
       cpu: 0
       memory: 200Mi
+    # Verifying a TSS block proof (13.7 KB signature in the genesis block of a TSS-Nova consensus node)
+    # peaks at ~255Mi; 220Mi OOM-killed the importer on every restart, before it could ingest block 0.
     limits:
       cpu: 1000m
-      memory: 220Mi
+      memory: 320Mi
   readinessProbe:
     initialDelaySeconds: 0
     periodSeconds: 1
@@ -269,6 +271,13 @@ web3:
           # Defaults to TESTNET, therefor it needs to be set to OTHER for solo deployments
           evm:
             network: OTHER
+
+          # Restores the pre-0.160 10s default; the first call after web3 starts takes ~2s and can pass 4s on a busy host
+          requestTimeout: 10s # read up to v0.164
+          api:
+            call:
+              response:
+                timeout: 10s # replaces requestTimeout from v0.165
 
           # This cache causes an issue where data about contractState, entity and tokens to be outdated for a short
           # period after a transaction is imported into the mirror node, which forces users to hardcode sleep logic into

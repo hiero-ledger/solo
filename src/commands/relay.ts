@@ -4,6 +4,7 @@ import {SoloErrors} from '../core/errors/solo-errors.js';
 import {Listr} from 'listr2';
 import {parseNodeAliases, showVersionBanner, sleep} from '../core/helpers.js';
 import * as constants from '../core/constants.js';
+import {PathEx} from '../business/utils/path-ex.js';
 import {UserInput} from '../core/user-input.js';
 import {type AccountManager} from '../core/account-manager.js';
 import {BaseCommand} from './base.js';
@@ -43,6 +44,7 @@ import {Pod} from '../integration/kube/resources/pod/pod.js';
 import {SemanticVersion} from '../business/utils/semantic-version.js';
 import {HEDERA_JSON_RPC_RELAY_VERSION} from '../../version.js';
 import {UpgradeVersionResolver} from '../core/upgrade-version-resolver.js';
+import {ChainIdResolver} from '../core/chain-id-resolver.js';
 import {assertUpgradeVersionNotOlder} from '../core/upgrade-version-guard.js';
 import {type CommandFlag, type CommandFlags} from '../types/flag-types.js';
 import {ImageReference, type ParsedImageReference} from '../business/utils/image-reference.js';
@@ -50,6 +52,8 @@ import {Duration} from '../core/time/duration.js';
 import {DeploymentPhase} from '../data/schema/model/remote/deployment-phase.js';
 import {optionFromFlag} from './command-helpers.js';
 import {HelmChartValues} from '../integration/helm/model/values.js';
+
+const RELAY_VALUES_FILE: string = PathEx.joinWithRealPath(constants.RESOURCES_DIR, 'relay-values.yaml');
 
 interface RelayOperatorCredentials {
   operatorId: string;
@@ -294,7 +298,7 @@ export class RelayCommand extends BaseCommand {
     const mirrorNodeWeb3Url: string = Templates.renderMirrorNodeWeb3ServiceUrl(mirrorNodeReleaseName, mirrorNamespace);
 
     const chartValues: HelmChartValues = new HelmChartValues()
-      .file(constants.RELAY_VALUES_FILE)
+      .file(RELAY_VALUES_FILE)
       .set('nameOverride', releaseName)
       .set('relay.config.MIRROR_NODE_URL', mirrorNodeUrl)
       .set('relay.config.MIRROR_NODE_URL_WEB3', mirrorNodeWeb3Url)
@@ -580,7 +584,7 @@ export class RelayCommand extends BaseCommand {
           // Add component to remote config
           else if (commandType === RelayCommandType.ADD) {
             this.remoteConfig.configuration.components.changeComponentPhase(
-              (config as RelayDeployConfigClass).newRelayComponent.metadata.id,
+              (config as RelayDeployConfigClass).newRelayComponent.id,
               ComponentTypes.RelayNodes,
               DeploymentPhase.DEPLOYED,
             );
@@ -763,6 +767,13 @@ export class RelayCommand extends BaseCommand {
 
               context_.config = config;
 
+              config.chainId = await ChainIdResolver.resolve(
+                this.configManager,
+                this.localConfig,
+                this.remoteConfig,
+                config.deployment,
+              );
+
               config.isLegacyChartInstalled = false;
 
               config.namespace = await this.getNamespace(task);
@@ -795,9 +806,9 @@ export class RelayCommand extends BaseCommand {
                 nodeIds,
               );
 
-              config.newRelayComponent.metadata.phase = DeploymentPhase.REQUESTED;
+              config.newRelayComponent.phase = DeploymentPhase.REQUESTED;
 
-              config.id = config.newRelayComponent.metadata.id;
+              config.id = config.newRelayComponent.id;
 
               if (!this.oneShotState.isActive()) {
                 return ListrLock.newAcquireLockTask(lease, task);
@@ -895,6 +906,13 @@ export class RelayCommand extends BaseCommand {
               }
 
               context_.config = config;
+
+              config.chainId = await ChainIdResolver.resolve(
+                this.configManager,
+                this.localConfig,
+                this.remoteConfig,
+                config.deployment,
+              );
 
               config.namespace = await this.getNamespace(task);
 
@@ -1159,7 +1177,7 @@ export class RelayCommand extends BaseCommand {
       throw new SoloErrors.system.relayNotInRemoteConfig();
     }
 
-    return this.remoteConfig.configuration.components.state.relayNodes[0].metadata.id;
+    return this.remoteConfig.configuration.components.state.relayNodes[0].id;
   }
 
   private async inferRelayData(namespace: NamespaceName, context: Context): Promise<InferredData> {

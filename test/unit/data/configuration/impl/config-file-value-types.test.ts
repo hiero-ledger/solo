@@ -20,13 +20,33 @@ import {ClassToObjectMapper} from '../../../../../src/data/mapper/impl/class-to-
 import {ConfigKeyFormatter} from '../../../../../src/data/key/config-key-formatter.js';
 import {EnvironmentAliasRegistry} from '../../../../../src/data/schema/decorators/environment-alias-registry.js';
 import {EnvironmentConfigSource} from '../../../../../src/data/configuration/impl/environment-config-source.js';
+import {LayeredConfig} from '../../../../../src/data/configuration/impl/layered-config.js';
+import {MutableModelConfigSource} from '../../../../../src/data/configuration/impl/mutable-model-config-source.js';
 import {SoloConfigSchema} from '../../../../../src/data/schema/model/solo/solo-config-schema.js';
 import {PathEx} from '../../../../../src/business/utils/path-ex.js';
 import {EnvironmentScope} from '../../../../helpers/environment-scope.js';
+import {SimpleObjectStorageBackend} from '../../../fixtures/simple-object-storage-backend.fixture.js';
 
 const CONFIG_FILE_NAME: string = 'solo-config.yaml';
 
 const mapper: ClassToObjectMapper = new ClassToObjectMapper(ConfigKeyFormatter.instance());
+
+class DeploymentConfigSource extends MutableModelConfigSource<SoloConfigSchema> {
+  public constructor(directory: string) {
+    const data: Map<string, object> = new Map<string, object>([
+      ['deployment-config', {helmChart: {name: 'deployment-chart', directory}}],
+    ]);
+    super('deployment-config', new SoloConfigSchemaDefinition(mapper), new SimpleObjectStorageBackend(data), mapper);
+  }
+
+  public get name(): string {
+    return 'DeploymentConfigSource';
+  }
+
+  public get ordinal(): number {
+    return 200;
+  }
+}
 
 describe('config file value types', (): void => {
   let temporaryDirectory: string;
@@ -146,6 +166,27 @@ describe('config file value types', (): void => {
   });
 
   describe('the environment reads the same values the same way', (): void => {
+    it(
+      'ignores deployment chart directories across scalar, object and property reads',
+      EnvironmentScope.with({SOLO_HELM_CHART_DIRECTORY: './operator-chart'}, async (): Promise<void> => {
+        const environment: EnvironmentConfigSource = new EnvironmentConfigSource(mapper, 'SOLO');
+        const deployment: DeploymentConfigSource = new DeploymentConfigSource('./deployment-chart');
+        await environment.load();
+        await deployment.load();
+        const configuration: LayeredConfig = new LayeredConfig([environment, deployment], true);
+
+        expect(configuration.asString('helmChart.directory')).to.equal('./operator-chart');
+        expect(configuration.asObject(SoloConfigSchema).helmChart.directory).to.equal('./operator-chart');
+        expect(configuration.asObject(SoloConfigSchema).helmChart.name).to.equal('deployment-chart');
+        expect(configuration.properties().get('helmChart.directory')).to.equal('./operator-chart');
+        expect(deployment.propertyNames().has('helmChart.directory')).to.be.false;
+        expect(deployment.modelData.helmChart.directory).to.equal('./deployment-chart');
+        expect((): void => deployment.putObject('helmChart', {directory: './replacement'})).to.throw(
+          "Configuration source 'DeploymentConfigSource' cannot supply key 'helmChart'",
+        );
+      }),
+    );
+
     it(
       'rejects `off` from an environment variable too',
       EnvironmentScope.with({SOLO_FF_SKIP_NODE_PING: 'off'}, async (): Promise<void> => {

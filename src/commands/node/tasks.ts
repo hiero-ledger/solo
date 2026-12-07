@@ -15,11 +15,26 @@ import {type HelmClient} from '../../integration/helm/helm-client.js';
 import {ReleaseItem} from '../../integration/helm/model/release/release-item.js';
 import {Zippy} from '../../core/zippy.js';
 import * as constants from '../../core/constants.js';
+import {
+  NETWORK_LOAD_GENERATOR_POD_LABELS,
+  SOLO_BLOCK_NODE_NAME_LABEL,
+  SOLO_EXPLORER_LABEL,
+  SOLO_INGRESS_CONTROLLER_NAME_LABEL,
+  SOLO_MIRROR_GRPC_NAME_LABEL,
+  SOLO_MIRROR_IMPORTER_NAME_LABEL,
+  SOLO_MIRROR_MONITOR_NAME_LABEL,
+  SOLO_MIRROR_PINGER_NAME_LABEL,
+  SOLO_MIRROR_POSTGRES_NAME_LABEL,
+  SOLO_MIRROR_REDIS_NAME_LABEL,
+  SOLO_MIRROR_RESTJAVA_NAME_LABEL,
+  SOLO_MIRROR_REST_NAME_LABEL,
+  SOLO_MIRROR_WEB3_NAME_LABEL,
+  SOLO_RELAY_NAME_LABEL,
+} from '../../core/pod-label-selectors.js';
 import {SoloChartRepository} from '../../core/solo-chart-repository.js';
 import {
   CHECK_WRAPS_DIRECTORY_BACKOFF_MS,
   CHECK_WRAPS_DIRECTORY_MAX_ATTEMPTS,
-  DEFAULT_NETWORK_NODE_NAME,
   HEDERA_HAPI_PATH,
   HEDERA_NODE_DEFAULT_STAKE_AMOUNT,
 } from '../../core/constants.js';
@@ -126,6 +141,8 @@ import {Base64} from 'js-base64';
 import {SecretType} from '../../integration/kube/resources/secret/secret-type.js';
 import {InjectTokens} from '../../core/dependency-injection/inject-tokens.js';
 import {PathEx} from '../../business/utils/path-ex.js';
+import {type PvcDetail} from '../../integration/kube/resources/pvc/pvc-detail.js';
+import {KubernetesQuantity} from '../../business/utils/kubernetes-quantity.js';
 import {SubprocessEnvironment} from '../../core/subprocess-environment.js';
 import {SubprocessCommandProfile} from '../../core/subprocess-command-profile.js';
 import {helmValuesHelper} from '../../core/helm-values-helper.js';
@@ -168,7 +185,6 @@ import {SemanticVersion} from '../../business/utils/semantic-version.js';
 import {DeploymentStateSchema} from '../../data/schema/model/remote/deployment-state-schema.js';
 import {type BaseStateSchema} from '../../data/schema/model/remote/state/base-state-schema.js';
 import {type BlockNodeStateSchema} from '../../data/schema/model/remote/state/block-node-state-schema.js';
-import {ComponentStateMetadataSchema} from '../../data/schema/model/remote/state/component-state-metadata-schema.js';
 import {ConsensusNodeStateSchema} from '../../data/schema/model/remote/state/consensus-node-state-schema.js';
 import net from 'node:net';
 import {type NodeConnectionsContext} from './config-interfaces/node-connections-context.js';
@@ -177,6 +193,7 @@ import {Service} from '../../integration/kube/resources/service/service.js';
 import {Address} from '../../business/address/address.js';
 import {Contexts} from '../../integration/kube/resources/context/contexts.js';
 import {K8Helper} from '../../business/utils/k8-helper.js';
+import {KubeApiResponse} from '../../integration/kube/kube-api-response.js';
 import {NodeUpgradeConfigClass} from './config-interfaces/node-upgrade-config-class.js';
 import {type NodePrepareUpgradeConfigClass} from './config-interfaces/node-prepare-upgrade-config-class.js';
 import {NodeCollectJfrLogsContext} from './config-interfaces/node-collect-jfr-logs-context.js';
@@ -194,6 +211,13 @@ import {type SoloEventBus} from '../../core/events/solo-event-bus.js';
 import {Listr} from 'listr2';
 import {HaProxyStateSchema} from '../../data/schema/model/remote/state/ha-proxy-state-schema.js';
 import {ContainerName} from '../../integration/kube/resources/container/container-name.js';
+
+const RENAME_STATE_NODE_ID_SCRIPT: string = PathEx.joinWithRealPath(constants.RESOURCES_DIR, 'rename-state-node-id.sh');
+const DEFAULT_NETWORK_NODE_NAME: NodeAlias = 'node1';
+// file-id must be between 0.0.150 and 0.0.159
+// file must be uploaded using FileUpdateTransaction in maximum of 5Kb chunks
+const UPGRADE_FILE_ID_NUM: number = 150;
+const UPGRADE_FILE_CHUNK_SIZE: number = 1024 * 5; // 5Kb
 
 const localBuildPathFilter: (path: string | string[]) => boolean = (path: string | string[]): boolean => {
   return !(path.includes('data/keys') || path.includes('data/config') || path.includes('data/upgrade'));
@@ -228,20 +252,20 @@ export class NodeCommandTasks {
     {name: 'consensus node', labels: ['solo.hedera.com/type=network-node']},
     {name: 'haproxy', labels: ['solo.hedera.com/type=haproxy']},
     {name: 'envoy proxy', labels: ['solo.hedera.com/type=envoy-proxy']},
-    {name: 'mirror importer', labels: [constants.SOLO_MIRROR_IMPORTER_NAME_LABEL]},
-    {name: 'mirror pinger', labels: [constants.SOLO_MIRROR_PINGER_NAME_LABEL]},
-    {name: 'mirror grpc', labels: [constants.SOLO_MIRROR_GRPC_NAME_LABEL]},
-    {name: 'mirror monitor', labels: [constants.SOLO_MIRROR_MONITOR_NAME_LABEL]},
-    {name: 'mirror rest', labels: [constants.SOLO_MIRROR_REST_NAME_LABEL]},
-    {name: 'mirror web3', labels: [constants.SOLO_MIRROR_WEB3_NAME_LABEL]},
-    {name: 'mirror postgres', labels: [constants.SOLO_MIRROR_POSTGRES_NAME_LABEL]},
-    {name: 'mirror redis', labels: [constants.SOLO_MIRROR_REDIS_NAME_LABEL]},
-    {name: 'mirror rest-java', labels: [constants.SOLO_MIRROR_RESTJAVA_NAME_LABEL]},
-    {name: 'relay node', labels: [constants.SOLO_RELAY_NAME_LABEL]},
-    {name: 'explorer', labels: [constants.SOLO_EXPLORER_LABEL]},
-    {name: 'block node', labels: [constants.SOLO_BLOCK_NODE_NAME_LABEL]},
-    {name: 'ingress controller', labels: [constants.SOLO_INGRESS_CONTROLLER_NAME_LABEL]},
-    {name: 'network load generator', labels: constants.NETWORK_LOAD_GENERATOR_POD_LABELS},
+    {name: 'mirror importer', labels: [SOLO_MIRROR_IMPORTER_NAME_LABEL]},
+    {name: 'mirror pinger', labels: [SOLO_MIRROR_PINGER_NAME_LABEL]},
+    {name: 'mirror grpc', labels: [SOLO_MIRROR_GRPC_NAME_LABEL]},
+    {name: 'mirror monitor', labels: [SOLO_MIRROR_MONITOR_NAME_LABEL]},
+    {name: 'mirror rest', labels: [SOLO_MIRROR_REST_NAME_LABEL]},
+    {name: 'mirror web3', labels: [SOLO_MIRROR_WEB3_NAME_LABEL]},
+    {name: 'mirror postgres', labels: [SOLO_MIRROR_POSTGRES_NAME_LABEL]},
+    {name: 'mirror redis', labels: [SOLO_MIRROR_REDIS_NAME_LABEL]},
+    {name: 'mirror rest-java', labels: [SOLO_MIRROR_RESTJAVA_NAME_LABEL]},
+    {name: 'relay node', labels: [SOLO_RELAY_NAME_LABEL]},
+    {name: 'explorer', labels: [SOLO_EXPLORER_LABEL]},
+    {name: 'block node', labels: [SOLO_BLOCK_NODE_NAME_LABEL]},
+    {name: 'ingress controller', labels: [SOLO_INGRESS_CONTROLLER_NAME_LABEL]},
+    {name: 'network load generator', labels: NETWORK_LOAD_GENERATOR_POD_LABELS},
   ];
 
   /** Read-only view of {@link COMPONENT_LABEL_CONFIGS}, for tests that guard against drift. */
@@ -254,12 +278,12 @@ export class NodeCommandTasks {
     clusterReference: ClusterReferenceName,
   ): ComponentId[] {
     const clusterBlockNodeIds: ComponentId[] = blockNodes
-      .filter((node: BlockNodeStateSchema): boolean => node.metadata.cluster === clusterReference)
-      .map((node: BlockNodeStateSchema): ComponentId => node.metadata.id);
+      .filter((node: BlockNodeStateSchema): boolean => node.cluster === clusterReference)
+      .map((node: BlockNodeStateSchema): ComponentId => node.id);
 
     return clusterBlockNodeIds.length > 0
       ? clusterBlockNodeIds
-      : blockNodes.map((node: BlockNodeStateSchema): ComponentId => node.metadata.id);
+      : blockNodes.map((node: BlockNodeStateSchema): ComponentId => node.id);
   }
 
   private static serviceEndpointFromAddress(address: Address): ServiceEndpoint {
@@ -385,7 +409,7 @@ export class NodeCommandTasks {
   private getFileUpgradeId(deploymentName: DeploymentName): FileId {
     const realm: Realm = this.localConfig.configuration.realmForDeployment(deploymentName);
     const shard: Shard = this.localConfig.configuration.shardForDeployment(deploymentName);
-    return FileId.fromString(entityId(shard, realm, constants.UPGRADE_FILE_ID_NUM));
+    return FileId.fromString(entityId(shard, realm, UPGRADE_FILE_ID_NUM));
   }
 
   private async _prepareUpgradeZip(
@@ -448,7 +472,7 @@ export class NodeCommandTasks {
 
       while (start < zipBytes.length) {
         const zipBytesChunk: Uint8Array<ArrayBuffer> = new Uint8Array(
-          zipBytes.subarray(start, start + constants.UPGRADE_FILE_CHUNK_SIZE),
+          zipBytes.subarray(start, start + UPGRADE_FILE_CHUNK_SIZE),
         );
         const result: HederaFileTransactionResult = await hederaClient.writeFileChunk(
           this.getFileUpgradeId(deploymentName),
@@ -459,7 +483,7 @@ export class NodeCommandTasks {
           `updated file ${this.getFileUpgradeId(deploymentName)} [chunkSize= ${zipBytesChunk.length}, txStatus = ${result.status}]`,
         );
 
-        start += constants.UPGRADE_FILE_CHUNK_SIZE;
+        start += UPGRADE_FILE_CHUNK_SIZE;
         this.logger.debug(`uploaded ${start} bytes of ${zipBytes.length} bytes`);
       }
 
@@ -1836,11 +1860,11 @@ export class NodeCommandTasks {
               `Renaming node ID directories in pod ${podReference.name} from ${sourceNodeId} to ${targetNodeId}`,
             );
 
-            const renameScriptName: string = PathEx.basename(constants.RENAME_STATE_NODE_ID_SCRIPT);
+            const renameScriptName: string = PathEx.basename(RENAME_STATE_NODE_ID_SCRIPT);
             const renameScriptDestination: string = `${constants.HEDERA_USER_HOME_DIR}/${renameScriptName}`;
 
             await container.execContainer(['mkdir', '-p', constants.HEDERA_USER_HOME_DIR]);
-            await container.copyTo(constants.RENAME_STATE_NODE_ID_SCRIPT, constants.HEDERA_USER_HOME_DIR);
+            await container.copyTo(RENAME_STATE_NODE_ID_SCRIPT, constants.HEDERA_USER_HOME_DIR);
             await container.execContainer(['chmod', '+x', renameScriptDestination]);
 
             await container.execContainer([
@@ -2150,14 +2174,24 @@ export class NodeCommandTasks {
 
                 task.title = `Waiting for node: ${chalk.cyan(node.name)}, attempt ${chalk.cyan(`${attempt}/${maxAttempts}`)}`;
 
-                const container: Container = await new K8Helper(node.context).getConsensusNodeRootContainer(
-                  NamespaceName.of(node.namespace),
-                  node.name,
-                );
-
-                const hgcaaLogPath: string = `${constants.HEDERA_HAPI_PATH}/output/hgcaa.log`;
-
-                const output: string = await container.execContainer(['cat', hgcaaLogPath]);
+                let output: string;
+                try {
+                  const container: Container = await new K8Helper(node.context).getConsensusNodeRootContainer(
+                    NamespaceName.of(node.namespace),
+                    node.name,
+                  );
+                  output = await container.execContainer(['cat', `${constants.HEDERA_HAPI_PATH}/output/hgcaa.log`]);
+                } catch (error) {
+                  // A dropped connection to the API server is retried like a node that is not ready yet, instead of
+                  // aborting the whole deploy on the first poll that hits it.
+                  if (!KubeApiResponse.isTransientConnectionError(error)) {
+                    throw error;
+                  }
+                  this.logger.debug(
+                    `Transient error while waiting for TSS on ${node.name} (attempt ${attempt}/${maxAttempts}): ${(error as Error).message}`,
+                  );
+                  output = '';
+                }
 
                 if (output.includes('TSS protocol ready to sign blocks')) {
                   await sleep(Duration.ofSeconds(this.soloConfig.tss.timeoutAfterReadySeconds));
@@ -2420,6 +2454,8 @@ export class NodeCommandTasks {
                   yamlRoot,
                   deploymentName,
                   applicationPropertiesPath,
+                  // node add resolves the chain ID from the deployment when --chain-id is not given
+                  {chainId: config.chainId},
                 );
               }
             },
@@ -3011,6 +3047,55 @@ export class NodeCommandTasks {
     };
   }
 
+  /**
+   * Records the state of the deployment's persistent volume claims. A claim that never binds keeps its pod
+   * unscheduled, so without this the bundle shows a stuck pod and no indication of why. Scoped to the deployment's
+   * own namespace and clusters so the output cannot be confused with another deployment on a shared cluster.
+   */
+  public collectPvcState(outputDirectory?: string): SoloListrTask<AnyListrContext> {
+    return {
+      title: 'Collect persistent volume claim state',
+      task: async ({config: {namespace, contexts}}): Promise<void> => {
+        const targetDirectory: string = outputDirectory
+          ? PathEx.resolve(outputDirectory)
+          : PathEx.join(constants.SOLO_LOGS_DIR, 'hiero-components-logs');
+
+        for (const context of contexts) {
+          try {
+            const claims: PvcDetail[] = await this.k8Factory.getK8(context).pvcs().readAll(namespace);
+            const lines: string[] = claims.map((claim: PvcDetail): string => {
+              const size: string =
+                claim.requestedStorageBytes === undefined
+                  ? '<unknown>'
+                  : KubernetesQuantity.format(claim.requestedStorageBytes);
+              return `${claim.pvcReference.name.toString()}\t${claim.phase}\t${size}\t${claim.storageClassName ?? '<default>'}`;
+            });
+            const bound: number = claims.filter(
+              (claim: PvcDetail): boolean => claim.phase === constants.PVC_PHASE_BOUND,
+            ).length;
+
+            const contextDirectory: string = PathEx.join(targetDirectory, context);
+            if (!fs.existsSync(contextDirectory)) {
+              fs.mkdirSync(contextDirectory, {recursive: true});
+            }
+
+            const outputFile: string = PathEx.join(contextDirectory, 'persistent-volume-claims.txt');
+            fs.writeFileSync(
+              outputFile,
+              `namespace: ${namespace.name}\nbound: ${bound}/${claims.length}\n\n` +
+                `NAME\tPHASE\tREQUESTED\tSTORAGECLASS\n${lines.join('\n')}\n`,
+              'utf8',
+            );
+            this.logger.info(`Saved ${claims.length} persistent volume claim(s) state to ${outputFile}`);
+          } catch (error) {
+            // Best-effort collection: a failure here must not abort the rest of the diagnostics gathering.
+            this.logger.warn(`Failed to collect persistent volume claim state for context ${context}: ${error}`);
+          }
+        }
+      },
+    };
+  }
+
   private isDefaultFlagValue(flag: CommandFlag): boolean {
     const value: string | boolean | number = this.configManager.getFlag(flag);
     const defaultValue: string | boolean | number = flags.allFlagsMap.get(flag.name).definition.defaultValue;
@@ -3262,6 +3347,8 @@ export class NodeCommandTasks {
                     MINIMUM_SOLO_CHART_VERSION,
                   );
 
+                  // reuseValues=true keeps the release's stored values, including the StorageClass that
+                  // `network deploy` chose for volume claims (defaults.volumeClaims.storageClassName)
                   await this.chartManager.upgrade(
                     config.namespace,
                     constants.SOLO_DEPLOYMENT_CHART,
@@ -3478,16 +3565,16 @@ export class NodeCommandTasks {
     componentDisplayName: ComponentDisplayName,
     haProxyState?: HaProxyStateSchema,
   ): Promise<ComponentData> {
-    const metadata: ComponentStateMetadataSchema = haProxyState ? haProxyState.metadata : schema.metadata;
+    const component: BaseStateSchema = haProxyState ?? schema;
 
     const clusterSchema: Readonly<ClusterSchema> = this.remoteConfig.configuration.clusters.find(
-      (cluster: Readonly<ClusterSchema>): boolean => cluster.name === metadata.cluster,
+      (cluster: Readonly<ClusterSchema>): boolean => cluster.name === component.cluster,
     );
 
-    const namespace: NamespaceName = NamespaceName.of(metadata.namespace);
+    const namespace: NamespaceName = NamespaceName.of(component.namespace);
     const clusterReference: ClusterReferenceName = clusterSchema.name;
     const contextName: Context = this.localConfig.configuration.clusterRefs.get(clusterSchema.name)?.toString();
-    const componentId: ComponentId = metadata.id;
+    const componentId: ComponentId = component.id;
 
     return {
       clusterReference,
@@ -3495,7 +3582,7 @@ export class NodeCommandTasks {
       componentId,
       namespace,
       componentDisplayName,
-      portForwards: metadata.portForwardConfigs,
+      portForwards: component.portForwardConfigs,
     };
   }
 
@@ -3508,9 +3595,7 @@ export class NodeCommandTasks {
       this.getComponentData(
         state,
         componentDisplayName,
-        haProxyStates.find(
-          (haProxyState: HaProxyStateSchema): boolean => haProxyState.metadata.id === state.metadata.id,
-        ),
+        haProxyStates.find((haProxyState: HaProxyStateSchema): boolean => haProxyState.id === state.id),
       ),
     );
   }
@@ -3750,7 +3835,7 @@ export class NodeCommandTasks {
             ComponentTypes.ConsensusNode,
             Templates.renderComponentIdFromNodeAlias(nodeAlias),
           );
-          const deploymentPhase: DeploymentPhase = nodeComponent.metadata.phase;
+          const deploymentPhase: DeploymentPhase = nodeComponent.phase;
 
           if (![DeploymentPhase.FROZEN, DeploymentPhase.STOPPED].includes(deploymentPhase)) {
             throw new SoloErrors.validation.illegalArgument(
@@ -3964,8 +4049,10 @@ export class NodeCommandTasks {
         const config: NodeAddConfigClass = context_.config;
         const tlsCertFile: string = Templates.renderTLSPemPublicKeyFile(config.nodeAlias);
         const tlsCertFullPath: string = PathEx.joinWithRealPath(config.keysDir, tlsCertFile);
-        const tlsCertDer: Uint8Array<ArrayBuffer> = this.keyManager.getDerFromPemCertificate(tlsCertFullPath);
-        context_.tlsCertHash = crypto.createHash('sha384').update(tlsCertDer).digest();
+        context_.tlsCertHash = this.keyManager.getGrpcCertificateHash(
+          fs.readFileSync(tlsCertFullPath, 'utf8'),
+          tlsCertFullPath,
+        );
       },
     };
   }
@@ -4150,8 +4237,10 @@ export class NodeCommandTasks {
 
         if (config.tlsPublicKey && config.tlsPrivateKey) {
           this.logger.info(`config.tlsPublicKey: ${config.tlsPublicKey}`);
-          const tlsCertDer: Uint8Array<ArrayBuffer> = this.keyManager.getDerFromPemCertificate(config.tlsPublicKey);
-          updateOptions.certificateHash = crypto.createHash('sha384').update(tlsCertDer).digest();
+          updateOptions.certificateHash = this.keyManager.getGrpcCertificateHash(
+            fs.readFileSync(config.tlsPublicKey, 'utf8'),
+            config.tlsPublicKey,
+          );
 
           const publicKeyFile: string = Templates.renderTLSPemPublicKeyFile(config.nodeAlias);
           const privateKeyFile: string = Templates.renderTLSPemPrivateKeyFile(config.nodeAlias);
@@ -4342,13 +4431,13 @@ export class NodeCommandTasks {
 
     const clusterReferences: ClusterReferences = this.remoteConfig.getClusterRefs();
     for (const blockNode of this.remoteConfig.configuration.state.blockNodes) {
-      const context: Context | undefined = clusterReferences.get(blockNode.metadata.cluster);
+      const context: Context | undefined = clusterReferences.get(blockNode.cluster);
       if (!context) {
-        throw new SoloErrors.deployment.blockNodeClusterContextNotFound(String(blockNode.metadata.id));
+        throw new SoloErrors.deployment.blockNodeClusterContextNotFound(String(blockNode.id));
       }
 
-      const namespace: NamespaceName = NamespaceName.of(blockNode.metadata.namespace.toString());
-      const podName: string = `${Templates.renderBlockNodeName(blockNode.metadata.id)}-0`;
+      const namespace: NamespaceName = NamespaceName.of(blockNode.namespace.toString());
+      const podName: string = `${Templates.renderBlockNodeName(blockNode.id)}-0`;
       const k8: K8 = this.k8Factory.getK8(context);
       const containerReference: ContainerReference = ContainerReference.of(
         PodReference.of(namespace, PodName.of(podName)),
@@ -4754,6 +4843,8 @@ export class NodeCommandTasks {
               .clone()
               .add(valuesFilesMap[clusterReference]);
 
+            // reuseValues=true keeps the release's stored values, including the StorageClass that
+            // `network deploy` chose for volume claims (defaults.volumeClaims.storageClassName)
             await this.chartManager.upgrade(
               config.namespace,
               constants.SOLO_DEPLOYMENT_CHART,
