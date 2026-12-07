@@ -537,7 +537,14 @@ export class BackupRestoreCommand extends BaseCommand {
                 'blockNodeData',
               );
               await blockNodeContainer.execContainer(
-                ['tar', 'czf', blockDataArchiveInPod, '-C', '/opt/hiero/block-node', 'data/'],
+                [
+                  'sh',
+                  '-c',
+                  // GNU tar returns 1 for files changed during a live backup, but still writes the archive.
+                  'tar czf "$1" -C /opt/hiero/block-node data/ || { status=$?; [ "$status" -eq 1 ] || exit "$status"; }',
+                  'backup-block-data',
+                  blockDataArchiveInPod,
+                ],
                 undefined,
                 undefined,
                 0,

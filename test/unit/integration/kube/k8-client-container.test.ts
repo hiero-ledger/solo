@@ -4,6 +4,9 @@ import {expect} from 'chai';
 import {afterEach, beforeEach, describe, it} from 'mocha';
 import sinon, {type SinonStub} from 'sinon';
 import fs from 'node:fs';
+import {type ChildProcess, spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {setTimeout as delay} from 'node:timers/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {K8ClientContainer} from '../../../../src/integration/kube/k8-client/resources/container/k8-client-container.js';
@@ -186,6 +189,67 @@ describe('K8ClientContainer execContainer', (): void => {
     // the fake kubectl is a POSIX shell script
     const itPosix: typeof it | typeof it.skip = process.platform === 'win32' ? it.skip : it;
 
+    async function expectKubectlTreeGone(): Promise<void> {
+      const attempts: string[] = fs.readFileSync(path.join(fakeKubectlDirectory, 'pids'), 'utf8').trim().split('\n');
+      expect(attempts).to.have.lengthOf(1);
+      expect(attempts[0]).to.match(/^\d+ \d+$/);
+      for (const pid of attempts[0].split(' ').map(Number)) {
+        const deadline: number = Date.now() + 3000;
+        while (Date.now() < deadline) {
+          try {
+            process.kill(pid, 0);
+          } catch (error) {
+            expect((error as NodeJS.ErrnoException).code).to.equal('ESRCH');
+            break;
+          }
+          await delay(25);
+        }
+        expect((): void => {
+          process.kill(pid, 0);
+        })
+          .to.throw()
+          .with.property('code', 'ESRCH');
+      }
+    }
+
+    itPosix('kills the detached wrapper and its child when Solo receives SIGINT', async (): Promise<void> => {
+      // Use a separate Node process so SIGINT exercises the real exit path without interrupting Mocha.
+      const worker: ChildProcess = spawn(process.execPath, [
+        '--import=tsx',
+        '--input-type=module',
+        '--eval',
+        `import 'reflect-metadata';
+        import {container} from 'tsyringe-neo';
+        import {InjectTokens} from './src/core/dependency-injection/inject-tokens.ts';
+        import {K8ClientContainer} from './src/integration/kube/k8-client/resources/container/k8-client-container.ts';
+        container.registerInstance(InjectTokens.SoloLogger, {info() {}, debug() {}});
+        const client = new K8ClientContainer(
+          {getCurrentContext: () => 'test-context'},
+          {name: 'test-container', parentReference: {name: 'test-pod', namespace: {name: 'test-namespace'}}},
+          {waitForPodByReference: async () => {}},
+          process.argv[1]
+        );
+        await client.execContainer('true');`,
+        fakeKubectlDirectory,
+      ]);
+      const exited: Promise<unknown[]> = once(worker, 'exit');
+      try {
+        const deadline: number = Date.now() + 8000;
+        const pidFile: string = path.join(fakeKubectlDirectory, 'pids');
+        while (!fs.existsSync(pidFile) && worker.exitCode === null && Date.now() < deadline) {
+          await delay(25);
+        }
+        expect(fs.existsSync(pidFile), 'kubectl wrapper started').to.be.true;
+        worker.kill('SIGINT');
+        expect(await exited).to.deep.equal([null, 'SIGINT']);
+        await expectKubectlTreeGone();
+      } finally {
+        if (worker.exitCode === null && worker.signalCode === null) {
+          worker.kill('SIGKILL');
+        }
+      }
+    });
+
     itPosix('kills the wrapper and its child without retrying transient output', async (): Promise<void> => {
       const pods: Pods = {waitForPodByReference: sinon.stub().resolves({})} as unknown as Pods;
       const realClient: K8ClientContainer = new K8ClientContainer(
@@ -206,26 +270,7 @@ describe('K8ClientContainer execContainer', (): void => {
         expect((error as Error).message).to.include('dialing backend');
       }
       expect(Date.now() - started).to.be.lessThan(10_000);
-      const attempts: string[] = fs.readFileSync(path.join(fakeKubectlDirectory, 'pids'), 'utf8').trim().split('\n');
-      expect(attempts).to.have.lengthOf(1);
-      expect(attempts[0]).to.match(/^\d+ \d+$/);
-      for (const pid of attempts[0].split(' ').map(Number)) {
-        const deadline: number = Date.now() + 3000;
-        while (Date.now() < deadline) {
-          try {
-            process.kill(pid, 0);
-          } catch (error) {
-            expect((error as NodeJS.ErrnoException).code).to.equal('ESRCH');
-            break;
-          }
-          await new Promise<void>((resolve): NodeJS.Timeout => setTimeout(resolve, 25));
-        }
-        expect((): void => {
-          process.kill(pid, 0);
-        })
-          .to.throw()
-          .with.property('code', 'ESRCH');
-      }
+      await expectKubectlTreeGone();
     });
   });
 

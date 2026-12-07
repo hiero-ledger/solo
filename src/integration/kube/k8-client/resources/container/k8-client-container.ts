@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import {type ChildProcessByStdio, execFile, spawn} from 'node:child_process';
 import {promisify} from 'node:util';
+import {onExit} from 'signal-exit';
 import {v4 as uuid4} from 'uuid';
 import * as tar from 'tar';
 import {type SoloLogger} from '../../../../../core/logging/solo-logger.js';
@@ -78,6 +79,10 @@ export class K8ClientContainer implements Container {
       return;
     }
 
+    K8ClientContainer.killKubectlProcessGroup(pid);
+  }
+
+  private static killKubectlProcessGroup(pid: number): void {
     // Timed POSIX children lead their own process group, including wrapper descendants holding the pipes.
     try {
       process.kill(-pid, 'SIGKILL');
@@ -116,12 +121,13 @@ export class K8ClientContainer implements Container {
 
     return new Promise((resolve, reject): void => {
       const callMessage: string = `${constants.KUBECTL} ${fullArguments.join(' ')}`;
+      const detached: boolean = timeoutMs !== undefined && platform !== 'win32';
       const childProcess: ChildProcessByStdio<null, Stream.Readable, Stream.Readable> = spawn(
         constants.KUBECTL,
         fullArguments,
         {
           shell: false,
-          detached: timeoutMs !== undefined && platform !== 'win32',
+          detached,
           env: SubprocessEnvironment.forCommand(SubprocessCommandProfile.KUBECTL, {
             PATH: spawnPath,
           }),
@@ -129,6 +135,19 @@ export class K8ClientContainer implements Container {
           windowsHide: os.platform() === 'win32',
         },
       );
+
+      // A detached group cannot receive Solo's terminal signals. Reap it synchronously on exit.
+      const pid: number | undefined = childProcess.pid;
+      const removeExitHandler: (() => void) | undefined =
+        detached && pid !== undefined
+          ? onExit((): void => {
+              try {
+                K8ClientContainer.killKubectlProcessGroup(pid);
+              } catch (error) {
+                this.logger.warn(`Failed to terminate kubectl process group ${pid}: ${error}`);
+              }
+            })
+          : undefined;
 
       let stdout: string = '';
       let stderr: string = '';
@@ -190,6 +209,7 @@ export class K8ClientContainer implements Container {
       });
 
       childProcess.on('close', (code, signal): void => {
+        removeExitHandler?.();
         clearTimeout(timeoutHandle);
         if (settled) {
           return;
