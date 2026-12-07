@@ -22,7 +22,7 @@ import {
 } from '../types/index.js';
 import {type NodeAlias, type NodeAliases, type NodeId, type SdkNetworkEndpoint} from '../types/aliases.js';
 import {type PodName} from '../integration/kube/resources/pod/pod-name.js';
-import {entityId, resolveGossipFqdnRestricted, sleep} from './helpers.js';
+import {entityId, extractContextFromConsensusNodes, resolveGossipFqdnRestricted, sleep} from './helpers.js';
 import {Duration} from './time/duration.js';
 import {inject, injectable} from 'tsyringe-neo';
 import {patchInject} from './dependency-injection/container-helper.js';
@@ -41,6 +41,7 @@ import {NetworkNodeServicesBuilder} from './network-node-services-builder.js';
 import {LocalConfigRuntimeState} from '../business/runtime-state/config/local/local-config-runtime-state.js';
 import {type RemoteConfigRuntimeStateApi} from '../business/runtime-state/api/remote-config-runtime-state-api.js';
 import {Secret} from '../integration/kube/resources/secret/secret.js';
+import {ResourceNotFoundError} from '../integration/kube/errors/resource-operation-errors.js';
 import {Address} from '../business/address/address.js';
 import {Numbers} from '../business/utils/numbers.js';
 import {type NetworkNodes} from './network-nodes.js';
@@ -52,6 +53,9 @@ import {type FeatureFlags} from '../business/runtime-state/config/solo/feature-f
 import {proto} from '@hiero-ledger/proto';
 import * as crypto from 'node:crypto';
 import {X509Certificate} from 'node:crypto';
+
+const DEFAULT_TREASURY_ID_NUMBER: number = 2;
+const TREASURY_ACCOUNT: number = 2;
 
 const REASON_FAILED_TO_GET_KEYS: string = 'failed to get keys for accountId';
 const REASON_SKIPPED: string = 'skipped since it does not have a genesis key';
@@ -72,21 +76,12 @@ export class AccountManager {
   private _nextPortForwardScanStart: number = 0;
   private _hederaClient: Optional<HederaClient>;
 
-  /**
-   * The Hedera client for an SDK node client that a caller still holds in its configuration
-   * @deprecated transitional: returns the managed client when it wraps the given SDK client, otherwise a new wrapper
-   * @param sdkClient - the SDK node client
-   */
-  public hederaClientFor(sdkClient: Client): HederaClient {
-    return this._hederaClient?.sdkClient === sdkClient ? this._hederaClient : this.hederaClientFactory.wrap(sdkClient);
-  }
-
   /** the Hedera client of the loaded node client, undefined until {@link loadNodeClient} has run */
   public get hederaClient(): Optional<HederaClient> {
     return this._hederaClient;
   }
 
-  /** @deprecated the SDK client behind the Hedera client, for callers that still build SDK transactions themselves */
+  /** @deprecated the SDK client behind the Hedera client, only for E2E tests that still build SDK transactions themselves */
   public get _nodeClient(): Optional<Client> {
     return this._hederaClient?.sdkClient;
   }
@@ -156,6 +151,36 @@ export class AccountManager {
       privateKey: genesisKey.toString(),
       publicKey: genesisKey.publicKey.toString(),
     };
+  }
+
+  /**
+   * Gets a consensus node's admin key from its admin key secret, or the genesis key when the node has none
+   * @param nodeAlias - the node whose admin key we want
+   * @param namespace - the namespace storing the secret
+   * @param consensusNodes - the deployment's consensus nodes, used to find the node's cluster context
+   * @throws any error reading the secret other than it not existing
+   */
+  public async getNodeAdminKey(
+    nodeAlias: NodeAlias,
+    namespace: NamespaceName,
+    consensusNodes: ConsensusNode[],
+  ): Promise<PrivateKey> {
+    let keyFromK8: Secret;
+    try {
+      keyFromK8 = await this.k8Factory
+        .getK8(extractContextFromConsensusNodes(nodeAlias, consensusNodes))
+        .secrets()
+        .read(namespace, Templates.renderNodeAdminKeyName(nodeAlias));
+    } catch (error) {
+      // any failure other than a missing secret (API error, RBAC denial, wrong context) is real and must surface
+      if (!(error instanceof ResourceNotFoundError)) {
+        throw error;
+      }
+      // a node without an admin key secret still has the genesis key it was created with
+      this.logger.debug(`Node ${nodeAlias} has no admin key secret, using the genesis key`);
+      return await GenesisKeyResolver.resolve(this.k8Factory, this.remoteConfig.getContexts(), namespace);
+    }
+    return PrivateKey.fromStringED25519(Base64.decode(keyFromK8.data.privateKey));
   }
 
   /**
@@ -254,7 +279,7 @@ export class AccountManager {
       batchSets.push(currentBatch);
     }
 
-    batchSets.push([constants.TREASURY_ACCOUNT]);
+    batchSets.push([TREASURY_ACCOUNT]);
 
     return batchSets;
   }
@@ -307,7 +332,7 @@ export class AccountManager {
     clusterReferences: ClusterReferences,
     deployment: DeploymentName,
     forcePortForward?: boolean,
-  ): Promise<Client> {
+  ): Promise<HederaClient> {
     try {
       this.logger.debug(
         `loading node client: [!this._hederaClient=${!this._hederaClient}, this._hederaClient.isShutDown=${this._hederaClient?.isShutDown}]`,
@@ -328,7 +353,7 @@ export class AccountManager {
         }
       }
 
-      return this._nodeClient!;
+      return this._hederaClient!;
     } catch (error) {
       throw new SoloErrors.component.nodeClientLoadFailed(error);
     }
@@ -357,7 +382,7 @@ export class AccountManager {
     deployment: DeploymentName,
     forcePortForward?: boolean,
     selection: NodeClientSelection = DEFAULT_NODE_CLIENT_SELECTION,
-  ): Promise<Client> {
+  ): Promise<HederaClient> {
     try {
       await this.close();
       if (forcePortForward !== undefined) {
@@ -372,7 +397,7 @@ export class AccountManager {
       );
 
       const selectedNodeServicesMap: NodeServiceMapping = this.selectNodeServices(networkNodeServicesMap, selection);
-      const nodeClient: Client = await this._getNodeClient(
+      const nodeClient: HederaClient = await this._getNodeClient(
         namespace,
         selectedNodeServicesMap,
         treasuryAccountInfo.accountId,
@@ -419,7 +444,7 @@ export class AccountManager {
     operatorKey: string,
     skipNodeAlias?: NodeAlias,
     skipAssignment: boolean = false,
-  ): Promise<Client> {
+  ): Promise<HederaClient> {
     let nodes: Record<SdkNetworkEndpoint, AccountId> = {};
     const configureNodeAccessPromiseArray: Promise<Record<SdkNetworkEndpoint, AccountId>>[] = [];
 
@@ -491,7 +516,7 @@ export class AccountManager {
         await hederaClient.checkHealth();
       }
 
-      return hederaClient.sdkClient;
+      return hederaClient;
     } catch (error) {
       throw new SoloErrors.component.nodeClientSetupFailed(error);
     }
@@ -1312,7 +1337,7 @@ export class AccountManager {
   }
 
   public getTreasuryAccountId(deployment: DeploymentName): AccountId {
-    return this.getAccountIdByNumber(deployment, constants.DEFAULT_TREASURY_ID_NUMBER);
+    return this.getAccountIdByNumber(deployment, DEFAULT_TREASURY_ID_NUMBER);
   }
 
   public getStartAccountId(deployment: DeploymentName): AccountId {

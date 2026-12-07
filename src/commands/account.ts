@@ -8,11 +8,13 @@ import {BaseCommand} from './base.js';
 import {Flags as flags} from './flags.js';
 import {Listr, type ListrContext, type ListrRendererValue} from 'listr2';
 import * as constants from '../core/constants.js';
-import {entityId, parseNodeAliases, sleep} from '../core/helpers.js';
+import {SOLO_MIRROR_POSTGRES_NAME_LABEL, SOLO_MIRROR_REDIS_NAME_LABEL} from '../core/pod-label-selectors.js';
+import {entityId, extractContextFromConsensusNodes, parseNodeAliases, sleep} from '../core/helpers.js';
 import {type AccountManager} from '../core/account-manager.js';
-import {AccountId, AccountInfo, Hbar, HbarUnit, PrivateKey} from '@hiero-ledger/sdk';
+import {type ConsensusNode} from '../core/model/consensus-node.js';
+import {AccountId, AccountInfo, Hbar, HbarUnit, PrivateKey, ReceiptStatusError, Status} from '@hiero-ledger/sdk';
 import {type HederaTransactionStatus} from '../integration/hedera/hedera-transaction-status.js';
-import {type ArgvStruct, type NodeAliases, NodeId} from '../types/aliases.js';
+import {type ArgvStruct, type NodeAlias, type NodeAliases, NodeId} from '../types/aliases.js';
 import {resolveNamespaceFromDeployment} from '../core/resolvers.js';
 import {NamespaceName} from '../types/namespace/namespace-name.js';
 import {
@@ -27,7 +29,6 @@ import {
   type SoloListrTaskWrapper,
 } from '../types/index.js';
 import {Templates} from '../core/templates.js';
-import {GenesisKeyResolver} from '../core/genesis-key-resolver.js';
 import {SecretType} from '../integration/kube/resources/secret/secret-type.js';
 import {Base64} from 'js-base64';
 import {inject, injectable} from 'tsyringe-neo';
@@ -35,6 +36,8 @@ import {InjectTokens} from '../core/dependency-injection/inject-tokens.js';
 import {patchInject} from '../core/dependency-injection/container-helper.js';
 import {CommandFlags} from '../types/flag-types.js';
 import {Duration} from '../core/time/duration.js';
+import {PathEx} from '../business/utils/path-ex.js';
+import {FilePermissions} from '../business/utils/file-permissions.js';
 import {
   type CreatedPredefinedAccount,
   type PredefinedAccount,
@@ -56,7 +59,12 @@ import {NodeCommandTasks} from './node/tasks.js';
 import {ContainerName} from '../integration/kube/resources/container/container-name.js';
 import {ConsensusCommandDefinition} from './command-definitions/consensus-command-definition.js';
 import {OneShotCommandDefinition} from './command-definitions/one-shot-command-definition.js';
-import {ConsensusNodePathTemplates} from '../core/consensus-node-path-templates.js';
+import {NetworkNodeLifecycle} from '../core/network-node-lifecycle.js';
+
+const MIRROR_POSTGRES_TRUNCATE_SQL_FILE: string = PathEx.joinWithRealPath(
+  constants.RESOURCES_DIR,
+  'mirror-postgres-truncate.sql',
+);
 
 interface UpdateAccountConfig {
   accountId: string;
@@ -86,6 +94,16 @@ export class AccountCommand extends BaseCommand {
     '- privateKey: the hex-encoded private key which is used to sign transactions with in the Hiero SDKs\n' +
     '- privateKeyRaw: the Ethereum compatible private key, without the `0x` prefix\n' +
     '- for more information see: https://docs.hedera.com/hedera/core-concepts/keys-and-signatures';
+
+  private static readonly NODE_ADMIN_KEY_SAVE_MAX_ATTEMPTS: number = 5;
+
+  /** Base delay between attempts to save a rotated node admin key; attempt n waits n times this. */
+  private static readonly NODE_ADMIN_KEY_SAVE_RETRY_DELAY_MILLIS: number = 1000;
+
+  private static readonly NODE_ADMIN_KEY_LABELS: Record<string, string> = {'solo.hedera.com/node-admin-key': 'true'};
+
+  /** Where a rotated node admin key that could not be saved in its secret is written, for the user to recover. */
+  private readonly nodeAdminKeyRecoveryDirectory: string = PathEx.join(constants.SOLO_HOME_DIR, 'node-admin-keys');
 
   private accountInfo:
     | {
@@ -165,7 +183,7 @@ export class AccountCommand extends BaseCommand {
     shouldRetrievePrivateKey: boolean,
   ): Promise<{accountId: string; balance: number; publicKey: string; privateKey?: string; privateKeyRaw?: string}> {
     if (!accountInfo || !(accountInfo instanceof AccountInfo)) {
-      throw new SoloErrors.validation.illegalArgument('An instance of AccountInfo is required');
+      throw new SoloErrors.internal.argumentGuard('An instance of AccountInfo is required');
     }
 
     const newAccountInfo: {
@@ -275,6 +293,151 @@ export class AccountCommand extends BaseCommand {
   ): Promise<boolean> {
     const operatorAccountId: AccountId = this.accountManager.getOperatorAccountId(deploymentName);
     return await this.accountManager.transferAmount(operatorAccountId, toAccountId, amount);
+  }
+
+  /**
+   * Rotates each node's admin key, signing with the node's current admin key, and stores the new key in the node's
+   * admin key secret. A node whose current admin key Solo does not hold keeps its key, with a warning.
+   */
+  private async updateNodeAdminKeys(
+    namespace: NamespaceName,
+    deployment: DeploymentName,
+    nodeAliases: NodeAliases,
+  ): Promise<void> {
+    const consensusNodes: ConsensusNode[] = this.remoteConfig.getConsensusNodes();
+
+    for (const nodeAlias of nodeAliases) {
+      const nodeId: NodeId = Templates.nodeIdFromNodeAlias(nodeAlias);
+      const adminKey: PrivateKey = await this.accountManager.getNodeAdminKey(nodeAlias, namespace, consensusNodes);
+      await this.accountManager.refreshNodeClient(
+        namespace,
+        this.remoteConfig.getClusterRefs(),
+        deployment,
+        undefined,
+        {
+          type: 'all',
+          skipNodeAlias: nodeAlias,
+        },
+      );
+
+      const newPrivateKey: PrivateKey = PrivateKey.generateED25519();
+      try {
+        const nodeUpdateStatus: HederaTransactionStatus = await this.accountManager.hederaClient!.updateNodeAdminKey(
+          nodeId,
+          newPrivateKey,
+          adminKey,
+        );
+
+        this.logger.debug(`NodeUpdate status ${nodeUpdateStatus.status} for node ${nodeAlias}`);
+      } catch (error) {
+        if (error instanceof ReceiptStatusError && error.status === Status.InvalidSignature) {
+          // Solo holds no key that can sign for this node, so it keeps its current admin key
+          this.logger.showUser(
+            chalk.yellow(
+              `Warning: the admin key of ${nodeAlias} was not updated: its admin key is not one Solo ` +
+                'holds, so the network rejected the node update with INVALID_SIGNATURE.',
+            ),
+          );
+          continue;
+        }
+        throw new SoloErrors.component.nodeAccessConfigFailed(error);
+      }
+
+      // the network now requires the new key, so it is saved outside the try: a failure here is not a failed update
+      await this.saveNodeAdminKey(
+        namespace,
+        nodeAlias,
+        extractContextFromConsensusNodes(nodeAlias, consensusNodes),
+        newPrivateKey,
+      );
+    }
+  }
+
+  /**
+   * Saves a node's newly rotated admin key in the node's admin key secret, retrying on failure. The network already
+   * requires this key and the secret is the only place it is kept, so if every attempt fails the secret is written to a
+   * recovery file and the thrown error says how to apply it. The key itself never goes into the error, which is logged.
+   */
+  private async saveNodeAdminKey(
+    namespace: NamespaceName,
+    nodeAlias: NodeAlias,
+    context: string,
+    newPrivateKey: PrivateKey,
+  ): Promise<void> {
+    const secretName: string = Templates.renderNodeAdminKeyName(nodeAlias);
+    const data: {privateKey: string; publicKey: string} = {
+      privateKey: Base64.encode(newPrivateKey.toStringDer()),
+      publicKey: Base64.encode(newPrivateKey.publicKey.toStringDer()),
+    };
+
+    let lastError: Error;
+    for (let attempt: number = 1; attempt <= AccountCommand.NODE_ADMIN_KEY_SAVE_MAX_ATTEMPTS; attempt++) {
+      try {
+        // replace, not create: the node may already have an admin key secret holding the key just replaced
+        await this.k8Factory
+          .getK8(context)
+          .secrets()
+          .createOrReplace(namespace, secretName, SecretType.OPAQUE, data, AccountCommand.NODE_ADMIN_KEY_LABELS);
+        return;
+      } catch (error) {
+        lastError = error;
+        this.logger.debug(
+          `Saving the admin key of ${nodeAlias} in secret ${secretName} failed ` +
+            `(attempt ${attempt}/${AccountCommand.NODE_ADMIN_KEY_SAVE_MAX_ATTEMPTS}): ${error.message}`,
+        );
+        if (attempt < AccountCommand.NODE_ADMIN_KEY_SAVE_MAX_ATTEMPTS) {
+          await sleep(Duration.ofMillis(AccountCommand.NODE_ADMIN_KEY_SAVE_RETRY_DELAY_MILLIS * attempt));
+        }
+      }
+    }
+
+    throw new SoloErrors.component.nodeAdminKeySaveFailed(
+      nodeAlias,
+      secretName,
+      context,
+      this.writeNodeAdminKeyRecoveryFile(namespace, secretName, data),
+      lastError,
+    );
+  }
+
+  /**
+   * Writes a node admin key secret that could not be saved to the cluster as an owner-only Kubernetes manifest, so the
+   * key survives without passing through the logs and `kubectl apply -f` recreates the secret from it. If the file
+   * cannot be written either, the manifest is printed to standard error, which unlike the logger is not persisted.
+   * @returns the manifest file, or undefined when it was printed instead
+   */
+  private writeNodeAdminKeyRecoveryFile(
+    namespace: NamespaceName,
+    secretName: string,
+    data: Record<string, string>,
+  ): string | undefined {
+    const manifest: string = JSON.stringify(
+      {
+        apiVersion: 'v1',
+        kind: 'Secret',
+        type: SecretType.OPAQUE,
+        metadata: {name: secretName, namespace: namespace.name, labels: AccountCommand.NODE_ADMIN_KEY_LABELS},
+        data,
+      },
+      undefined,
+      2,
+    );
+    const recoveryFile: string = PathEx.join(
+      this.nodeAdminKeyRecoveryDirectory,
+      `${namespace.name}-${secretName}.json`,
+    );
+    try {
+      fs.mkdirSync(this.nodeAdminKeyRecoveryDirectory, {recursive: true, mode: 0o700});
+      fs.writeFileSync(recoveryFile, manifest, {mode: 0o600});
+      // the mode only applies to a new file; a recovery file left by an earlier failure is restricted here
+      FilePermissions.restrictToOwner(recoveryFile, false);
+      return recoveryFile;
+    } catch (error) {
+      // the key must not be lost, so the failure is reported and the manifest is printed instead of being rethrown
+      this.logger.debug(`Writing the node admin key recovery file ${recoveryFile} failed: ${error.message}`);
+      process.stderr.write(`\nSecret ${secretName}, holding the only copy of the node's new admin key:\n${manifest}\n`);
+      return undefined;
+    }
   }
 
   public async init(argv: ArgvStruct): Promise<boolean> {
@@ -413,49 +576,7 @@ export class AccountCommand extends BaseCommand {
                 {
                   title: 'Update node admin key',
                   task: async ({config}: Context): Promise<void> => {
-                    const adminKey: PrivateKey = await GenesisKeyResolver.resolve(
-                      this.k8Factory,
-                      this.remoteConfig.getContexts(),
-                      config.namespace,
-                    );
-
-                    for (const nodeAlias of config.nodeAliases) {
-                      const nodeId: NodeId = Templates.nodeIdFromNodeAlias(nodeAlias);
-                      await this.accountManager.refreshNodeClient(
-                        config.namespace,
-                        this.remoteConfig.getClusterRefs(),
-                        config.deployment,
-                        undefined,
-                        {type: 'all', skipNodeAlias: nodeAlias},
-                      );
-
-                      try {
-                        const newPrivateKey: PrivateKey = PrivateKey.generateED25519();
-
-                        const nodeUpdateStatus: HederaTransactionStatus =
-                          await this.accountManager.hederaClient!.updateNodeAdminKey(nodeId, newPrivateKey, adminKey);
-
-                        this.logger.debug(`NodeUpdate status ${nodeUpdateStatus.status} for node ${nodeAlias}`);
-
-                        // save new key in k8s secret
-                        const data: {privateKey: string; publicKey: string} = {
-                          privateKey: Base64.encode(newPrivateKey.toString()),
-                          publicKey: Base64.encode(newPrivateKey.publicKey.toString()),
-                        };
-                        await this.k8Factory
-                          .getK8(config.contextName)
-                          .secrets()
-                          .create(
-                            config.namespace,
-                            Templates.renderNodeAdminKeyName(nodeAlias),
-                            SecretType.OPAQUE,
-                            data,
-                            {'solo.hedera.com/node-admin-key': 'true'},
-                          );
-                      } catch (error) {
-                        throw new SoloErrors.component.nodeAccessConfigFailed(error);
-                      }
-                    }
+                    await this.updateNodeAdminKeys(config.namespace, config.deployment, config.nodeAliases);
                   },
                 },
                 {
@@ -601,13 +722,13 @@ export class AccountCommand extends BaseCommand {
           skip: (): boolean => this.remoteConfig.configuration.state.blockNodes.length === 0,
           task: async (): Promise<void> => {
             for (const blockNode of this.remoteConfig.configuration.state.blockNodes) {
-              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(blockNode.metadata.cluster);
+              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(blockNode.cluster);
               if (!context) {
-                throw new SoloErrors.deployment.blockNodeClusterContextNotFound(String(blockNode.metadata.id));
+                throw new SoloErrors.deployment.blockNodeClusterContextNotFound(String(blockNode.id));
               }
 
-              const namespace: string = blockNode.metadata.namespace.toString();
-              const statefulSetName: string = Templates.renderBlockNodeName(blockNode.metadata.id);
+              const namespace: string = blockNode.namespace.toString();
+              const statefulSetName: string = Templates.renderBlockNodeName(blockNode.id);
               const k8: K8 = this.k8Factory.getK8(context);
               await k8.manifests().scaleStatefulSet(namespace, statefulSetName, 0);
               await k8
@@ -624,12 +745,12 @@ export class AccountCommand extends BaseCommand {
           skip: (): boolean => this.remoteConfig.configuration.state.mirrorNodes.length === 0,
           task: async (): Promise<void> => {
             for (const mirrorNode of this.remoteConfig.configuration.state.mirrorNodes) {
-              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(mirrorNode.metadata.cluster);
+              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(mirrorNode.cluster);
               if (!context) {
-                throw new SoloErrors.deployment.mirrorNodeClusterContextNotFound(String(mirrorNode.metadata.id));
+                throw new SoloErrors.deployment.mirrorNodeClusterContextNotFound(String(mirrorNode.id));
               }
 
-              const namespaceName: NamespaceName = NamespaceName.of(mirrorNode.metadata.namespace);
+              const namespaceName: NamespaceName = NamespaceName.of(mirrorNode.namespace);
               const {mirrorNodeReleaseName} = await this.inferMirrorNodeData(namespaceName, context);
               const importerDeploymentName: string = `${mirrorNodeReleaseName}-importer`;
               const k8: K8 = this.k8Factory.getK8(context);
@@ -649,12 +770,12 @@ export class AccountCommand extends BaseCommand {
           skip: (): boolean => this.remoteConfig.configuration.state.mirrorNodes.length === 0,
           task: async (): Promise<void> => {
             for (const mirrorNode of this.remoteConfig.configuration.state.mirrorNodes) {
-              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(mirrorNode.metadata.cluster);
+              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(mirrorNode.cluster);
               if (!context) {
-                throw new SoloErrors.deployment.mirrorNodeClusterContextNotFound(String(mirrorNode.metadata.id));
+                throw new SoloErrors.deployment.mirrorNodeClusterContextNotFound(String(mirrorNode.id));
               }
 
-              const namespace: NamespaceName = NamespaceName.of(mirrorNode.metadata.namespace);
+              const namespace: NamespaceName = NamespaceName.of(mirrorNode.namespace);
               const k8: K8 = this.k8Factory.getK8(context);
               const minioPods: Pod[] = await k8.pods().list(namespace, ['v1.min.io/tenant=minio']);
 
@@ -671,16 +792,16 @@ export class AccountCommand extends BaseCommand {
           title: 'Truncate mirror postgres data',
           skip: (): boolean => this.remoteConfig.configuration.state.mirrorNodes.length === 0,
           task: async (): Promise<void> => {
-            const truncateSql: string = fs.readFileSync(constants.MIRROR_POSTGRES_TRUNCATE_SQL_FILE, 'utf8');
+            const truncateSql: string = fs.readFileSync(MIRROR_POSTGRES_TRUNCATE_SQL_FILE, 'utf8');
             for (const mirrorNode of this.remoteConfig.configuration.state.mirrorNodes) {
-              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(mirrorNode.metadata.cluster);
+              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(mirrorNode.cluster);
               if (!context) {
-                throw new SoloErrors.deployment.mirrorNodeClusterContextNotFound(String(mirrorNode.metadata.id));
+                throw new SoloErrors.deployment.mirrorNodeClusterContextNotFound(String(mirrorNode.id));
               }
 
-              const namespace: NamespaceName = NamespaceName.of(mirrorNode.metadata.namespace);
+              const namespace: NamespaceName = NamespaceName.of(mirrorNode.namespace);
               const k8: K8 = this.k8Factory.getK8(context);
-              const postgresPods: Pod[] = await k8.pods().list(namespace, [constants.SOLO_MIRROR_POSTGRES_NAME_LABEL]);
+              const postgresPods: Pod[] = await k8.pods().list(namespace, [SOLO_MIRROR_POSTGRES_NAME_LABEL]);
               if (postgresPods.length === 0) {
                 throw new SoloErrors.system.postgresPodNotFound(namespace.name ?? String(namespace));
               }
@@ -694,7 +815,7 @@ export class AccountCommand extends BaseCommand {
               const mirrorNodeNames: MirrorNodeResourceNames = await MirrorNodeResourceNames.resolveExisting(
                 k8,
                 namespace,
-                mirrorNode.metadata.id,
+                mirrorNode.id,
               );
               const mirrorPasswordsSecret: Secret = await k8
                 .secrets()
@@ -736,14 +857,14 @@ export class AccountCommand extends BaseCommand {
           skip: (): boolean => this.remoteConfig.configuration.state.mirrorNodes.length === 0,
           task: async (): Promise<void> => {
             for (const mirrorNode of this.remoteConfig.configuration.state.mirrorNodes) {
-              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(mirrorNode.metadata.cluster);
+              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(mirrorNode.cluster);
               if (!context) {
-                throw new SoloErrors.deployment.mirrorNodeClusterContextNotFound(String(mirrorNode.metadata.id));
+                throw new SoloErrors.deployment.mirrorNodeClusterContextNotFound(String(mirrorNode.id));
               }
 
-              const namespace: NamespaceName = NamespaceName.of(mirrorNode.metadata.namespace);
+              const namespace: NamespaceName = NamespaceName.of(mirrorNode.namespace);
               const k8: K8 = this.k8Factory.getK8(context);
-              const redisPods: Pod[] = await k8.pods().list(namespace, [constants.SOLO_MIRROR_REDIS_NAME_LABEL]);
+              const redisPods: Pod[] = await k8.pods().list(namespace, [SOLO_MIRROR_REDIS_NAME_LABEL]);
 
               for (const redisPod of redisPods) {
                 const redisContainerReference: ContainerReference = ContainerReference.of(
@@ -829,9 +950,7 @@ export class AccountCommand extends BaseCommand {
                           'rm -rf /opt/hgcapp/recordStreams/* /opt/hgcapp/recordStreams/.[!.]* /opt/hgcapp/recordStreams/..?*; ' +
                           'rm -rf /opt/hgcapp/eventsStreams/* /opt/hgcapp/eventsStreams/.[!.]* /opt/hgcapp/eventsStreams/..?*; ' +
                           'rm -rf /opt/hgcapp/blockStreams/* /opt/hgcapp/blockStreams/.[!.]* /opt/hgcapp/blockStreams/..?*; ' +
-                          `if [ -f ${ConsensusNodePathTemplates.ARCHIVE_GENESIS_NETWORK_JSON} ]; then ` +
-                          `cp ${ConsensusNodePathTemplates.ARCHIVE_GENESIS_NETWORK_JSON} ${ConsensusNodePathTemplates.GENESIS_NETWORK_JSON}; ` +
-                          `else echo "ERROR: missing ${ConsensusNodePathTemplates.ARCHIVE_GENESIS_NETWORK_JSON}" >&2; exit 1; fi`,
+                          NetworkNodeLifecycle.buildRestoreGenesisNetworkCommand(),
                       ]);
                   },
                 });
@@ -900,21 +1019,21 @@ export class AccountCommand extends BaseCommand {
           skip: (): boolean => this.remoteConfig.configuration.state.blockNodes.length === 0,
           task: async (): Promise<void> => {
             for (const blockNode of this.remoteConfig.configuration.state.blockNodes) {
-              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(blockNode.metadata.cluster);
+              const context: Context | undefined = this.remoteConfig.getClusterRefs().get(blockNode.cluster);
               if (!context) {
-                throw new SoloErrors.deployment.blockNodeClusterContextNotFound(String(blockNode.metadata.id));
+                throw new SoloErrors.deployment.blockNodeClusterContextNotFound(String(blockNode.id));
               }
-              const releaseName: string = Templates.renderBlockNodeName(blockNode.metadata.id);
+              const releaseName: string = Templates.renderBlockNodeName(blockNode.id);
               const pvcs: string[] = await this.k8Factory
                 .getK8(context)
                 .pvcs()
-                .list(NamespaceName.of(blockNode.metadata.namespace), [`app.kubernetes.io/instance=${releaseName}`]);
+                .list(NamespaceName.of(blockNode.namespace), [`app.kubernetes.io/instance=${releaseName}`]);
 
               for (const pvc of pvcs) {
                 await this.k8Factory
                   .getK8(context)
                   .pvcs()
-                  .delete(PvcReference.of(NamespaceName.of(blockNode.metadata.namespace), PvcName.of(pvc)));
+                  .delete(PvcReference.of(NamespaceName.of(blockNode.namespace), PvcName.of(pvc)));
               }
             }
           },
@@ -936,15 +1055,13 @@ export class AccountCommand extends BaseCommand {
                   skip: (): boolean => this.remoteConfig.configuration.state.blockNodes.length === 0,
                   task: async (): Promise<void> => {
                     for (const blockNode of this.remoteConfig.configuration.state.blockNodes) {
-                      const context: Context | undefined = this.remoteConfig
-                        .getClusterRefs()
-                        .get(blockNode.metadata.cluster);
+                      const context: Context | undefined = this.remoteConfig.getClusterRefs().get(blockNode.cluster);
                       if (!context) {
-                        throw new SoloErrors.deployment.blockNodeClusterContextNotFound(String(blockNode.metadata.id));
+                        throw new SoloErrors.deployment.blockNodeClusterContextNotFound(String(blockNode.id));
                       }
 
-                      const namespace: string = blockNode.metadata.namespace.toString();
-                      const statefulSetName: string = Templates.renderBlockNodeName(blockNode.metadata.id);
+                      const namespace: string = blockNode.namespace.toString();
+                      const statefulSetName: string = Templates.renderBlockNodeName(blockNode.id);
                       const k8: K8 = this.k8Factory.getK8(context);
                       await k8.manifests().scaleStatefulSet(namespace, statefulSetName, 1);
                       await k8
@@ -965,16 +1082,12 @@ export class AccountCommand extends BaseCommand {
                   skip: (): boolean => this.remoteConfig.configuration.state.mirrorNodes.length === 0,
                   task: async (): Promise<void> => {
                     for (const mirrorNode of this.remoteConfig.configuration.state.mirrorNodes) {
-                      const context: Context | undefined = this.remoteConfig
-                        .getClusterRefs()
-                        .get(mirrorNode.metadata.cluster);
+                      const context: Context | undefined = this.remoteConfig.getClusterRefs().get(mirrorNode.cluster);
                       if (!context) {
-                        throw new SoloErrors.deployment.mirrorNodeClusterContextNotFound(
-                          String(mirrorNode.metadata.id),
-                        );
+                        throw new SoloErrors.deployment.mirrorNodeClusterContextNotFound(String(mirrorNode.id));
                       }
 
-                      const namespaceName: NamespaceName = NamespaceName.of(mirrorNode.metadata.namespace);
+                      const namespaceName: NamespaceName = NamespaceName.of(mirrorNode.namespace);
                       const {mirrorNodeReleaseName} = await this.inferMirrorNodeData(namespaceName, context);
                       const importerDeploymentName: string = `${mirrorNodeReleaseName}-importer`;
                       const k8: K8 = this.k8Factory.getK8(context);

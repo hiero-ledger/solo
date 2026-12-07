@@ -32,7 +32,7 @@ export class ComponentsDataWrapper implements ComponentsDataWrapperApi {
     isReplace?: boolean,
     skipIncrement: boolean = false,
   ): boolean {
-    const componentId: ComponentId = component.metadata.id;
+    const componentId: ComponentId = component.id;
 
     if (typeof componentId !== 'number') {
       throw new SoloErrors.validation.componentIdRequired(componentId);
@@ -46,7 +46,7 @@ export class ComponentsDataWrapper implements ComponentsDataWrapperApi {
 
     const addComponentCallback: (components: BaseStateSchema[]) => void = (components): void => {
       const existingComponentIndex: number = components.findIndex(
-        (existingComponent): boolean => existingComponent.metadata.id === componentId,
+        (existingComponent): boolean => existingComponent.id === componentId,
       );
 
       if (existingComponentIndex !== -1) {
@@ -72,15 +72,15 @@ export class ComponentsDataWrapper implements ComponentsDataWrapperApi {
 
   // TODO: Remove once unified method is fully utilized
   public changeNodePhase(componentId: ComponentId, phase: DeploymentPhase): void {
-    if (!this.state.consensusNodes.some((component): boolean => +component.metadata.id === +componentId)) {
+    if (!this.state.consensusNodes.some((component): boolean => +component.id === +componentId)) {
       throw new SoloErrors.validation.componentNotFound(String(componentId), 'consensus-node', 'read');
     }
 
     const component: ConsensusNodeStateSchema = this.state.consensusNodes.find(
-      (component): boolean => +component.metadata.id === +componentId,
+      (component): boolean => +component.id === +componentId,
     );
 
-    component.metadata.phase = phase;
+    component.phase = phase;
   }
 
   public changeComponentPhase(componentId: ComponentId, type: ComponentTypes, phase: DeploymentPhase): void {
@@ -89,13 +89,13 @@ export class ComponentsDataWrapper implements ComponentsDataWrapperApi {
     }
 
     const updateComponentCallback: (components: BaseStateSchema[]) => void = (components): void => {
-      const component: BaseStateSchema = components.find((component): boolean => component.metadata.id === componentId);
+      const component: BaseStateSchema = components.find((component): boolean => component.id === componentId);
 
       if (!component) {
         throw new SoloErrors.validation.componentNotFound(String(componentId), type, 'update');
       }
 
-      component.metadata.phase = phase;
+      component.phase = phase;
     };
 
     this.applyCallbackToComponentGroup(type, updateComponentCallback, componentId);
@@ -112,7 +112,7 @@ export class ComponentsDataWrapper implements ComponentsDataWrapperApi {
     }
 
     const removeComponentCallback: (components: BaseStateSchema[]) => void = (components): void => {
-      const index: number = components.findIndex((component): boolean => component.metadata.id === componentId);
+      const index: number = components.findIndex((component): boolean => component.id === componentId);
       if (index === -1) {
         throw new SoloErrors.validation.componentNotFound(String(componentId), type, 'remove');
       }
@@ -129,7 +129,7 @@ export class ComponentsDataWrapper implements ComponentsDataWrapperApi {
     let component: T;
 
     const getComponentCallback: (components: BaseStateSchema[]) => void = (components): void => {
-      component = components.find((component): boolean => component.metadata.id === componentId) as T;
+      component = components.find((component): boolean => component.id === componentId) as T;
 
       if (!component) {
         throw new SoloErrors.validation.componentNotFound(String(componentId), type, 'read');
@@ -160,7 +160,7 @@ export class ComponentsDataWrapper implements ComponentsDataWrapperApi {
     let filteredComponents: T[] = [];
 
     const getComponentsByClusterReferenceCallback: (components: T[]) => void = (components): void => {
-      filteredComponents = components.filter((component): boolean => component.metadata.cluster === clusterReference);
+      filteredComponents = components.filter((component): boolean => component.cluster === clusterReference);
     };
 
     this.applyCallbackToComponentGroup(type, getComponentsByClusterReferenceCallback);
@@ -172,7 +172,7 @@ export class ComponentsDataWrapper implements ComponentsDataWrapperApi {
     let filteredComponent: T;
 
     const getComponentByIdCallback: (components: T[]) => void = (components): void => {
-      filteredComponent = components.find((component): boolean => +component.metadata.id === +id);
+      filteredComponent = components.find((component): boolean => +component.id === +id);
     };
 
     this.applyCallbackToComponentGroup(type, getComponentByIdCallback);
@@ -295,8 +295,8 @@ export class ComponentsDataWrapper implements ComponentsDataWrapperApi {
       // so we will not be able to find component by clusterReference
       reuse = true;
       logger.showUser(`Port forward config not found for previous installed ${label}, reusing existing port forward`);
-    } else if (component.metadata.portForwardConfigs) {
-      for (const portForwardConfig of component.metadata.portForwardConfigs) {
+    } else if (component.portForwardConfigs) {
+      for (const portForwardConfig of component.portForwardConfigs) {
         if (reuse === true && portForwardConfig.podPort === podPort) {
           if (portForwardConfig.localPort === localPort) {
             logger.showUser(`${label} Port forward already enabled at ${portForwardConfig.localPort}`);
@@ -307,7 +307,7 @@ export class ComponentsDataWrapper implements ComponentsDataWrapperApi {
           logger.showUser(`${label} Port forward migrating from ${portForwardConfig.localPort} to ${localPort}`);
           // eslint-disable-next-line unicorn/no-null
           await k8Client.pods().readByReference(null).stopPortForward(portForwardConfig.localPort);
-          component.metadata.portForwardConfigs = component.metadata.portForwardConfigs.filter(
+          component.portForwardConfigs = component.portForwardConfigs.filter(
             (c): boolean => !(c.podPort === podPort && c.localPort === portForwardConfig.localPort),
           );
           break;
@@ -328,10 +328,10 @@ export class ComponentsDataWrapper implements ComponentsDataWrapperApi {
     );
 
     if (component !== undefined) {
-      component.metadata.portForwardConfigs ||= [];
+      component.portForwardConfigs ||= [];
 
       // Check if this exact podPort and localPort pair already exists
-      const existingConfig: PortForwardConfig | undefined = component.metadata.portForwardConfigs.find(
+      const existingConfig: PortForwardConfig | undefined = component.portForwardConfigs.find(
         (config): boolean => config.podPort === podPort && config.localPort === portForwardPortNumber,
       );
 
@@ -340,7 +340,7 @@ export class ComponentsDataWrapper implements ComponentsDataWrapperApi {
       } else {
         logger.info(`add port localPort=${portForwardPortNumber}, podPort=${podPort}`);
         // Save port forward config to component
-        component.metadata.portForwardConfigs.push({
+        component.portForwardConfigs.push({
           podPort: podPort,
           localPort: portForwardPortNumber,
         });
@@ -386,13 +386,13 @@ export class ComponentsDataWrapper implements ComponentsDataWrapperApi {
       component = this.getComponentById<BaseStateSchema>(componentType, componentId);
     }
 
-    if (component === undefined || !component.metadata.portForwardConfigs) {
+    if (component === undefined || !component.portForwardConfigs) {
       logger.showUserUnlessOneShot(`No port forward config found for ${label}`);
       return;
     }
 
     // Find the matching port forward config
-    const configIndex: number = component.metadata.portForwardConfigs.findIndex(
+    const configIndex: number = component.portForwardConfigs.findIndex(
       (config): boolean => config.podPort === podPort && config.localPort === localPort,
     );
 
@@ -411,7 +411,7 @@ export class ComponentsDataWrapper implements ComponentsDataWrapperApi {
       `${label} port forward stopped on localhost:${localPort}`,
     );
 
-    // Remove the config from component metadata
-    component.metadata.portForwardConfigs.splice(configIndex, 1);
+    // Remove the port-forward configuration from the component
+    component.portForwardConfigs.splice(configIndex, 1);
   }
 }

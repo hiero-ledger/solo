@@ -7,7 +7,6 @@ import {type PackageDownloader} from '../package-downloader.js';
 import {Templates} from '../templates.js';
 import {ShellRunner} from '../shell-runner.js';
 import {PathEx} from '../../business/utils/path-ex.js';
-import {OperatingSystem} from '../../business/utils/operating-system.js';
 import path from 'node:path';
 import {SemanticVersion} from '../../business/utils/semantic-version.js';
 import {SubprocessEnvironment} from '../subprocess-environment.js';
@@ -36,11 +35,11 @@ export abstract class BaseDependencyManager extends ShellRunner {
     super();
 
     if (!installationDirectory) {
-      throw new SoloErrors.validation.missingArgument('installation directory is required');
+      throw new SoloErrors.internal.argumentGuard('installation directory is required');
     }
 
     if (!downloader) {
-      throw new SoloErrors.validation.missingArgument('package downloader is required');
+      throw new SoloErrors.internal.argumentGuard('package downloader is required');
     }
 
     // Normalize architecture naming - many tools use 'amd64' instead of 'x64'
@@ -122,7 +121,11 @@ export abstract class BaseDependencyManager extends ShellRunner {
     const pathDirectories: string[] = SubprocessEnvironment.currentPath().split(path.delimiter).filter(Boolean);
     this.logger.debug(`Searching PATH for ${this.executableName}: [${pathDirectories.join(', ')}]`);
 
-    const [firstCandidate]: string[] = this.findExecutablesOnPath(pathDirectories, true);
+    const [firstCandidate]: string[] = SubprocessEnvironment.findExecutablesOnPath(
+      this.executableName,
+      pathDirectories,
+      true,
+    );
     if (firstCandidate) {
       this.logger.debug(`Found ${this.executableName} at ${firstCandidate}`);
       this.globalExecutablePath = firstCandidate;
@@ -134,43 +137,13 @@ export abstract class BaseDependencyManager extends ShellRunner {
   }
 
   /**
-   * Lists the executables named like this dependency in the given PATH directories, in PATH order.
-   * @param pathDirectories - the directories to scan
-   * @param stopAtFirst - return as soon as one is found
-   */
-  private findExecutablesOnPath(pathDirectories: string[], stopAtFirst: boolean = false): string[] {
-    const executableNames: string[] = OperatingSystem.isWin32()
-      ? [`${this.executableName}.exe`, `${this.executableName}.cmd`, this.executableName]
-      : [this.executableName];
-
-    const found: string[] = [];
-    for (const directory of pathDirectories) {
-      for (const name of executableNames) {
-        const candidate: string = path.join(directory, name);
-        try {
-          // On Windows X_OK is not supported and silently degrades to F_OK;
-          // executability is determined by file extension (.exe/.cmd) already.
-          fs.accessSync(candidate, OperatingSystem.isWin32() ? fs.constants.F_OK : fs.constants.X_OK);
-          found.push(candidate);
-          if (stopAtFirst) {
-            return found;
-          }
-        } catch {
-          // not found or not executable in this directory — continue
-        }
-      }
-    }
-    return found;
-  }
-
-  /**
    * Explains a rejected PATH candidate: solo only considers the first match on PATH (that is what the
    * bare command name resolves to), so a later, newer install is shadowed. Logs those shadowed installs
    * with their versions so the cause is visible. Purely informational; never changes which binary is used.
    */
   private async logShadowedPathCandidates(rejectedCandidate: string): Promise<void> {
     const pathDirectories: string[] = SubprocessEnvironment.currentPath().split(path.delimiter).filter(Boolean);
-    const shadowed: string[] = this.findExecutablesOnPath(pathDirectories).filter(
+    const shadowed: string[] = SubprocessEnvironment.findExecutablesOnPath(this.executableName, pathDirectories).filter(
       (candidate: string): boolean => candidate !== rejectedCandidate,
     );
     if (shadowed.length === 0) {

@@ -85,16 +85,16 @@ export class BlockNodesJsonWrapper implements ToJSON {
 
     for (const [id, priority] of this.blockNodeMap) {
       const blockNodeComponent: BlockNodeStateSchema = this.blockNodes.find(
-        (component): boolean => component.metadata.id === id,
+        (component): boolean => component.id === id,
       );
 
       const cluster: ClusterSchema = this.remoteConfig.configuration.clusters.find(
-        (cluster): boolean => cluster.name === blockNodeComponent.metadata.cluster,
+        (cluster): boolean => cluster.name === blockNodeComponent.cluster,
       );
 
       const address: string = Templates.renderSvcFullyQualifiedDomainName(
-        Templates.renderBlockNodeName(blockNodeComponent.metadata.id),
-        blockNodeComponent.metadata.namespace,
+        Templates.renderBlockNodeName(blockNodeComponent.id),
+        blockNodeComponent.namespace,
         cluster.dnsBaseDomain,
       );
 

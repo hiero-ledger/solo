@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {KubeContainerOperationFailedError} from '../../../errors/kube-container-operation-failed-error.js';
+import {KubeContainerExecTimeoutError} from '../../../errors/kube-container-exec-timeout-error.js';
 import {KubeContainerInvalidPathError} from '../../../errors/kube-container-invalid-path-error.js';
-import {KubeIllegalArgumentError} from '../../../errors/kube-illegal-argument-error.js';
 import {KubeMissingArgumentError} from '../../../errors/kube-missing-argument-error.js';
 import {container} from 'tsyringe-neo';
 import {type Container} from '../../../resources/container/container.js';
@@ -47,27 +47,6 @@ export class K8ClientContainer implements Container {
     this.logger = container.resolve(InjectTokens.SoloLogger);
   }
 
-  /**
-   * Finds the first directory on `searchPath` holding `executableName`, mirroring how the OS resolves the
-   * bare command that `spawn` is given. Used only for diagnostic logging.
-   */
-  private static resolveExecutable(executableName: string, searchPath: string): string {
-    const names: string[] =
-      platform === 'win32' ? [`${executableName}.exe`, `${executableName}.cmd`] : [executableName];
-    for (const directory of searchPath.split(path.delimiter).filter(Boolean)) {
-      for (const name of names) {
-        const candidate: string = path.join(directory, name);
-        try {
-          fs.accessSync(candidate, platform === 'win32' ? fs.constants.F_OK : fs.constants.X_OK);
-          return candidate;
-        } catch {
-          // not present or not executable in this directory, so keep looking down PATH
-        }
-      }
-    }
-    return `${executableName} (not found in PATH)`;
-  }
-
   private async getContext(): Promise<string> {
     return this.kubeConfig.getCurrentContext();
   }
@@ -76,19 +55,13 @@ export class K8ClientContainer implements Container {
    * Waits until the pod for this container reference is visible in the API before
    * `copyTo`, `copyFrom`, or `execContainer`.
    *
-   * Uses {@link Pods.waitForPodByReference} and maps failures to
-   * {@link IllegalArgumentError} with the pod name.
+   * Uses {@link Pods.waitForPodByReference}, whose `KubePodNotFoundError` names the pod that never appeared.
    *
    * @param maxAttempts - forwarded to {@link Pods.waitForPodByReference} (default 20)
    * @param delayMs - forwarded to {@link Pods.waitForPodByReference} (default 3000 ms)
    */
   private async waitForPod(maxAttempts: number = 20, delayMs: number = 3000): Promise<void> {
-    const podName: string = this.containerReference.parentReference.name.toString();
-    try {
-      await this.pods.waitForPodByReference(this.containerReference.parentReference, maxAttempts, delayMs);
-    } catch {
-      throw new KubeIllegalArgumentError(`Invalid pod ${podName}`);
-    }
+    await this.pods.waitForPodByReference(this.containerReference.parentReference, maxAttempts, delayMs);
   }
 
   private async execKubectl(
@@ -100,7 +73,12 @@ export class K8ClientContainer implements Container {
     const context: Context = await this.getContext();
     const fullArguments: string[] = ['--context', context, ...arguments_];
     const spawnPath: string = `${this.kubectlInstallationDirectory}${path.delimiter}${SubprocessEnvironment.currentPath()}`;
-    const resolvedBinary: string = K8ClientContainer.resolveExecutable(constants.KUBECTL, spawnPath);
+    const resolvedBinary: string =
+      SubprocessEnvironment.findExecutablesOnPath(
+        constants.KUBECTL,
+        spawnPath.split(path.delimiter).filter(Boolean),
+        true,
+      )[0] ?? 'kubectl (not found in PATH)';
     if (!K8ClientContainer.reportedKubectlBinaries.has(resolvedBinary)) {
       // once per distinct binary at info, so the log shows which kubectl solo runs without one line per exec
       K8ClientContainer.reportedKubectlBinaries.add(resolvedBinary);
@@ -143,7 +121,7 @@ export class K8ClientContainer implements Container {
               childProcess.kill('SIGKILL');
               const lastOutput: string = (stderr || stdout).trim();
               reject(
-                new KubeContainerOperationFailedError(
+                new KubeContainerExecTimeoutError(
                   `container call: ${callMessage}, timed out`,
                   new Error(
                     `kubectl (pid ${childProcess.pid}) did not exit within ${timeoutMs}ms and was killed` +
@@ -517,6 +495,7 @@ export class K8ClientContainer implements Container {
     cmd: string | string[],
     outputPassThroughStream?: stream.PassThrough,
     errorPassThroughStream?: stream.PassThrough,
+    timeoutMs: number = constants.KUBECTL_EXEC_TIMEOUT_MS,
   ): Promise<string> {
     const namespace: NamespaceName = this.containerReference.parentReference.namespace;
     const podName: string = this.containerReference.parentReference.name.toString();
@@ -547,12 +526,16 @@ export class K8ClientContainer implements Container {
           arguments_,
           outputPassThroughStream,
           errorPassThroughStream,
-          constants.KUBECTL_EXEC_TIMEOUT_MS,
+          timeoutMs === 0 ? undefined : timeoutMs,
         );
       } catch (error) {
         const message: string = error instanceof Error ? error.message : `${error}`;
 
-        if (!retryableTransientFailure.test(message) || attempt === maxAttempts) {
+        if (
+          error instanceof KubeContainerExecTimeoutError ||
+          !retryableTransientFailure.test(message) ||
+          attempt === maxAttempts
+        ) {
           throw error;
         }
 

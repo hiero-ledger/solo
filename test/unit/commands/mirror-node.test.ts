@@ -10,6 +10,7 @@ import {PathEx} from '../../../src/business/utils/path-ex.js';
 import {MirrorNodeCommand} from '../../../src/commands/mirror-node.js';
 import * as constants from '../../../src/core/constants.js';
 import {NamespaceName} from '../../../src/types/namespace/namespace-name.js';
+import {SecretType} from '../../../src/integration/kube/resources/secret/secret-type.js';
 import {KubePodNotFoundError} from '../../../src/integration/kube/errors/kube-pod-not-found-error.js';
 import {KubePodNotReadyError} from '../../../src/integration/kube/errors/kube-pod-not-ready-error.js';
 import {KubePodReadinessFailedError} from '../../../src/integration/kube/errors/kube-pod-readiness-failed-error.js';
@@ -38,7 +39,7 @@ interface MirrorNodeRemoteConfigTestState {
   clusters: {name: string; dnsBaseDomain: string}[];
   components: {
     state: {
-      blockNodes: {metadata: {id: number; cluster: string; namespace: string}}[];
+      blockNodes: {id: number; cluster: string; namespace: string}[];
     };
   };
   versions?: {
@@ -56,6 +57,7 @@ interface MirrorNodeCommandInternal {
     _remoteConfig?: MirrorNodeRemoteConfigTestState;
     phase?: 'loaded' | 'not_loaded';
     getContexts?: () => string[];
+    getConsensusNodes?: () => {cluster: string}[];
   };
   addMirrorNodeMemoryOverrides: (
     hasMirrorNodeMemoryImprovements: boolean,
@@ -66,6 +68,7 @@ interface MirrorNodeCommandInternal {
   configManager: {wasFlagProvidedByUser: sinon.SinonStub};
   initializeSharedPostgresDatabaseTask: () => SoloListrTask<MirrorNodeDatabaseTaskContext>;
   primePostgresSecretTask: () => SoloListrTask<MirrorNodeDatabaseTaskContext>;
+  ensureUploaderSecretTask: () => SoloListrTask<MirrorNodeUploaderSecretTaskContext>;
   waitForMirrorNodeSchemaTask: () => SoloListrTask<MirrorNodeSchemaWaitTaskContext>;
   enableDebuggerPortForwardingTask: () => SoloListrTask<MirrorNodeDebuggerTaskContext>;
   k8Factory: {getK8: (context: string) => Record<string, unknown>};
@@ -83,6 +86,7 @@ interface MirrorNodeCommandInternal {
   ) => boolean;
   prepareHelmChartValues: (config: Record<string, unknown>) => Promise<HelmChartValues>;
   prepareResourceNameChartValues: (config: Record<string, unknown>) => Promise<HelmChartValues>;
+  prepareIngressControllerChartValues: (config: Record<string, unknown>) => HelmChartValues;
   hasOtherMirrorNodes: (id: number, clusterReference: string, namespace: NamespaceName) => boolean;
   disableSharedResourceComponents: () => SoloListrTask<MirrorNodeDestroyTaskContext>;
   destroySharedResourcesTask: () => SoloListrTask<MirrorNodeSharedResourcesDestroyTaskContext>;
@@ -110,6 +114,14 @@ interface MirrorNodeDatabaseTaskContext {
   config: {
     useExternalDatabase: boolean;
     installSharedResources: boolean;
+  };
+}
+
+interface MirrorNodeUploaderSecretTaskContext {
+  config: {
+    namespace: NamespaceName;
+    clusterContext: string;
+    clusterReference: string;
   };
 }
 
@@ -251,7 +263,7 @@ interface MirrorNodeIntegrationValues {
 
 function withMirrorNodes(
   mirrorNodeCommandInternal: MirrorNodeCommandInternal,
-  mirrorNodes: {metadata: {id: number; cluster: string; namespace: string}}[],
+  mirrorNodes: {id: number; cluster: string; namespace: string}[],
   isLoaded: boolean = true,
 ): void {
   (mirrorNodeCommandInternal as unknown as Record<string, unknown>).remoteConfig = {
@@ -262,9 +274,12 @@ function withMirrorNodes(
 
 function withBlockNodes(
   mirrorNodeCommandInternal: MirrorNodeCommandInternal,
-  blockNodes: {metadata: {cluster: string; id: number; namespace: string}}[],
+  blockNodes: {cluster: string; id: number; namespace: string}[],
+  consensusNodeClusters: string[] = ['cluster-a'],
 ): void {
   mirrorNodeCommandInternal.remoteConfig = {
+    getConsensusNodes: (): {cluster: string}[] =>
+      consensusNodeClusters.map((cluster: string): {cluster: string} => ({cluster})),
     configuration: {
       components: {state: {blockNodes}},
       clusters: [{name: 'cluster-a', dnsBaseDomain: 'cluster.local'}],
@@ -287,6 +302,37 @@ function integrationValues(
     mirrorNodeSource,
     mirrorNodeVersion: '0.163.0',
   });
+}
+
+interface SharedResourcesInstallContext {
+  config: {
+    useExternalDatabase: boolean;
+    chartValues: HelmChartValues;
+    namespace: NamespaceName;
+    clusterContext: string;
+    chartDirectory: string;
+    soloChartVersion: string;
+    pvcStorageClass: string;
+    installSharedResources?: boolean;
+  };
+}
+
+interface SharedResourcesTaskWrapper {
+  newListr: (
+    subTasks: SoloListrTask<SharedResourcesInstallContext>[],
+  ) => SoloListrTask<SharedResourcesInstallContext>[];
+}
+
+interface MirrorNodeSharedResourcesInstallInternal {
+  chartManager: {isChartInstalled: sinon.SinonStub};
+  storageClassHelper: {resolveStorageClass: sinon.SinonStub};
+  sharedResourceManager: {
+    enablePostgres: sinon.SinonStub;
+    enableRedis: sinon.SinonStub;
+    setSchedulingChartValues: sinon.SinonStub;
+    installChart: sinon.SinonStub;
+  };
+  enableSharedResourcesTask: () => SoloListrTask<SharedResourcesInstallContext>;
 }
 
 describe('MirrorNodeCommand unit tests', (): void => {
@@ -596,13 +642,39 @@ describe('MirrorNodeCommand unit tests', (): void => {
     });
   });
 
+  describe('prepareIngressControllerChartValues', (): void => {
+    const prepare: (resourceNames: MirrorNodeResourceNames) => string[] = (
+      resourceNames: MirrorNodeResourceNames,
+    ): string[] =>
+      (mirrorNodeCommand as unknown as MirrorNodeCommandInternal)
+        .prepareIngressControllerChartValues({
+          chartValues: new HelmChartValues(),
+          mirrorStaticIp: '',
+          namespace: NamespaceName.of('solo-two'),
+          resourceNames,
+          ingressControllerValueFile: '',
+        })
+        .toArguments();
+
+    it('restricts the controller to its own namespace so it ignores the mirror ingresses of other deployments', (): void => {
+      for (const resourceNames of [MirrorNodeResourceNames.primary(), MirrorNodeResourceNames.forId(2)]) {
+        const valueArguments: string[] = prepare(resourceNames);
+        expect(valueArguments).to.include('controller.extraArgs.watch-namespace=solo-two');
+        expect(valueArguments).to.include(`controller.ingressClass=${resourceNames.ingressClassName}`);
+        expect(valueArguments).to.include(
+          `controller.extraArgs.controller-class=${resourceNames.ingressControllerClass}`,
+        );
+      }
+    });
+  });
+
   describe('hasOtherMirrorNodes', (): void => {
     const namespace: NamespaceName = NamespaceName.of('solo');
 
     it('is false when the mirror node is the only one registered', (): void => {
       const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
         mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
-      withMirrorNodes(mirrorNodeCommandInternal, [{metadata: {id: 1, cluster: 'cluster-a', namespace: 'solo'}}]);
+      withMirrorNodes(mirrorNodeCommandInternal, [{id: 1, cluster: 'cluster-a', namespace: 'solo'}]);
 
       expect(mirrorNodeCommandInternal.hasOtherMirrorNodes(1, 'cluster-a', namespace)).to.be.false;
     });
@@ -611,8 +683,8 @@ describe('MirrorNodeCommand unit tests', (): void => {
       const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
         mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
       withMirrorNodes(mirrorNodeCommandInternal, [
-        {metadata: {id: 1, cluster: 'cluster-a', namespace: 'solo'}},
-        {metadata: {id: 2, cluster: 'cluster-a', namespace: 'solo'}},
+        {id: 1, cluster: 'cluster-a', namespace: 'solo'},
+        {id: 2, cluster: 'cluster-a', namespace: 'solo'},
       ]);
 
       expect(mirrorNodeCommandInternal.hasOtherMirrorNodes(1, 'cluster-a', namespace)).to.be.true;
@@ -623,8 +695,8 @@ describe('MirrorNodeCommand unit tests', (): void => {
       const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
         mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
       withMirrorNodes(mirrorNodeCommandInternal, [
-        {metadata: {id: 1, cluster: 'cluster-a', namespace: 'solo'}},
-        {metadata: {id: 2, cluster: 'cluster-b', namespace: 'solo'}},
+        {id: 1, cluster: 'cluster-a', namespace: 'solo'},
+        {id: 2, cluster: 'cluster-b', namespace: 'solo'},
       ]);
 
       expect(mirrorNodeCommandInternal.hasOtherMirrorNodes(1, 'cluster-a', namespace)).to.be.false;
@@ -642,8 +714,8 @@ describe('MirrorNodeCommand unit tests', (): void => {
       const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
         mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
       withMirrorNodes(mirrorNodeCommandInternal, [
-        {metadata: {id: 1, cluster: 'cluster-a', namespace: 'solo'}},
-        {metadata: {id: 2, cluster: 'cluster-a', namespace: 'solo'}},
+        {id: 1, cluster: 'cluster-a', namespace: 'solo'},
+        {id: 2, cluster: 'cluster-a', namespace: 'solo'},
       ]);
       const skip: (context: MirrorNodeDestroyTaskContext) => boolean =
         mirrorNodeCommandInternal.disableSharedResourceComponents().skip as (
@@ -652,8 +724,90 @@ describe('MirrorNodeCommand unit tests', (): void => {
 
       expect(skip({config: {id: 2, clusterReference: 'cluster-a', namespace}})).to.be.true;
 
-      withMirrorNodes(mirrorNodeCommandInternal, [{metadata: {id: 1, cluster: 'cluster-a', namespace: 'solo'}}]);
+      withMirrorNodes(mirrorNodeCommandInternal, [{id: 1, cluster: 'cluster-a', namespace: 'solo'}]);
       expect(skip({config: {id: 1, clusterReference: 'cluster-a', namespace}})).to.be.false;
+    });
+  });
+
+  describe('--pvc-storage-class', (): void => {
+    const namespace: NamespaceName = NamespaceName.of('solo');
+
+    function configWith(pvcStorageClass: string): SharedResourcesInstallContext['config'] {
+      return {
+        useExternalDatabase: false,
+        chartValues: new HelmChartValues(),
+        namespace,
+        clusterContext: 'kind-a',
+        chartDirectory: '',
+        soloChartVersion: '0.0.0',
+        pvcStorageClass,
+      };
+    }
+
+    function stubInternal(isAlreadyInstalled: boolean): MirrorNodeSharedResourcesInstallInternal {
+      const internal: MirrorNodeSharedResourcesInstallInternal =
+        mirrorNodeCommand as unknown as MirrorNodeSharedResourcesInstallInternal;
+      internal.chartManager = {isChartInstalled: sinon.stub().resolves(isAlreadyInstalled)};
+      internal.storageClassHelper = {resolveStorageClass: sinon.stub().resolves('fast-ssd')};
+      internal.sharedResourceManager = {
+        enablePostgres: sinon.stub(),
+        enableRedis: sinon.stub(),
+        setSchedulingChartValues: sinon.stub(),
+        installChart: sinon.stub().resolves(!isAlreadyInstalled),
+      };
+      return internal;
+    }
+
+    async function runInstallSubtask(
+      internal: MirrorNodeSharedResourcesInstallInternal,
+      config: SharedResourcesInstallContext['config'],
+    ): Promise<void> {
+      const wrapper: SharedResourcesTaskWrapper = {
+        newListr: (
+          subTasks: SoloListrTask<SharedResourcesInstallContext>[],
+        ): SoloListrTask<SharedResourcesInstallContext>[] => subTasks,
+      };
+      const subTasks: SoloListrTask<SharedResourcesInstallContext>[] = await (
+        internal.enableSharedResourcesTask().task as unknown as (
+          context: unknown,
+          task: SharedResourcesTaskWrapper,
+        ) => Promise<SoloListrTask<SharedResourcesInstallContext>[]>
+      )({}, wrapper);
+      const install: SoloListrTask<SharedResourcesInstallContext> = subTasks.find(
+        (subTask: SoloListrTask<SharedResourcesInstallContext>): boolean =>
+          subTask.title === 'Install Shared Resources chart',
+      );
+      await (install.task as (context: SharedResourcesInstallContext) => Promise<void>)({config});
+    }
+
+    it('is accepted by mirror node add and upgrade', (): void => {
+      expect(MirrorNodeCommand.DEPLOY_FLAGS_LIST.optional).to.include(Flags.pvcStorageClass);
+      expect(MirrorNodeCommand.UPGRADE_FLAGS_LIST.optional).to.include(Flags.pvcStorageClass);
+    });
+
+    it('selects the StorageClass for the shared resources chart that is installed', async (): Promise<void> => {
+      const internal: MirrorNodeSharedResourcesInstallInternal = stubInternal(false);
+      const config: SharedResourcesInstallContext['config'] = configWith('fast-ssd');
+
+      await runInstallSubtask(internal, config);
+
+      expect(internal.storageClassHelper.resolveStorageClass.calledOnceWithExactly('kind-a', 'fast-ssd')).to.equal(
+        true,
+      );
+      const chartValues: Record<string, unknown> = internal.sharedResourceManager.installChart.firstCall
+        .args[4] as Record<string, unknown>;
+      expect(chartValues['global.storageClass']).to.equal('fast-ssd');
+      expect(config.installSharedResources).to.equal(true);
+    });
+
+    it('does not resolve a StorageClass when the shared resources chart is already installed', async (): Promise<void> => {
+      const internal: MirrorNodeSharedResourcesInstallInternal = stubInternal(true);
+      const config: SharedResourcesInstallContext['config'] = configWith('fast-ssd');
+
+      await runInstallSubtask(internal, config);
+
+      expect(internal.storageClassHelper.resolveStorageClass.called).to.equal(false);
+      expect(config.installSharedResources).to.equal(false);
     });
   });
 
@@ -691,8 +845,10 @@ describe('MirrorNodeCommand unit tests', (): void => {
   });
 
   describe('--mirror-node-source', (): void => {
-    const blockNode: {metadata: {cluster: string; id: number; namespace: string}} = {
-      metadata: {cluster: 'cluster-a', id: 1, namespace: 'solo'},
+    const blockNode: {cluster: string; id: number; namespace: string} = {
+      cluster: 'cluster-a',
+      id: 1,
+      namespace: 'solo',
     };
 
     it('imports from the block node with auto and with block-node when a block node is deployed', (): void => {
@@ -719,6 +875,26 @@ describe('MirrorNodeCommand unit tests', (): void => {
       withBlockNodes(mirrorNodeCommandInternal, []);
 
       expect(integrationValues(mirrorNodeCommandInternal, 'auto').isEmpty()).to.be.true;
+    });
+
+    it('fails fast with bucket and with auto in a cluster that has no consensus nodes', (): void => {
+      const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
+        mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
+      withBlockNodes(mirrorNodeCommandInternal, [], ['cluster-b']);
+
+      for (const source of ['bucket', 'auto']) {
+        expect((): HelmChartValues => integrationValues(mirrorNodeCommandInternal, source)).to.throw(
+          'cannot import from the bucket in cluster cluster-a',
+        );
+      }
+    });
+
+    it('imports from the block node in a cluster that has no consensus nodes', (): void => {
+      const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
+        mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
+      withBlockNodes(mirrorNodeCommandInternal, [blockNode], ['cluster-b']);
+
+      expect(integrationValues(mirrorNodeCommandInternal, 'block-node').isEmpty()).to.be.false;
     });
 
     it('fails with block-node instead of silently falling back to the bucket', (): void => {
@@ -886,7 +1062,7 @@ describe('MirrorNodeCommand unit tests', (): void => {
       configuration: {
         components: {
           state: {
-            blockNodes: [{metadata: {cluster: 'cluster-a', id: 1, namespace: 'solo'}}],
+            blockNodes: [{cluster: 'cluster-a', id: 1, namespace: 'solo'}],
           },
         },
         clusters: [{name: 'cluster-a', dnsBaseDomain: 'cluster.local'}],
@@ -931,7 +1107,7 @@ describe('MirrorNodeCommand unit tests', (): void => {
       configuration: {
         components: {
           state: {
-            blockNodes: [{metadata: {cluster: 'cluster-a', id: 1, namespace: 'solo'}}],
+            blockNodes: [{cluster: 'cluster-a', id: 1, namespace: 'solo'}],
           },
         },
         clusters: [{name: 'cluster-a', dnsBaseDomain: 'cluster.local'}],
@@ -1030,6 +1206,72 @@ describe('MirrorNodeCommand unit tests', (): void => {
     expect(getSkipFunction(mirrorNodeCommandInternal.primePostgresSecretTask())(context)).to.equal(true);
   });
 
+  describe('ensureUploaderSecretTask', (): void => {
+    const context: MirrorNodeUploaderSecretTaskContext = {
+      config: {
+        namespace: NamespaceName.of('test-namespace'),
+        clusterContext: 'test-context',
+        clusterReference: 'test-cluster',
+      },
+    };
+
+    const runTask = async (secretExists: boolean): Promise<{createOrReplace: sinon.SinonStub}> => {
+      const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
+        mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
+      const secrets: {exists: sinon.SinonStub; createOrReplace: sinon.SinonStub} = {
+        exists: sinon.stub().resolves(secretExists),
+        createOrReplace: sinon.stub().resolves(true),
+      };
+      sinon.stub(mirrorNodeCommandInternal.k8Factory, 'getK8').returns({secrets: (): typeof secrets => secrets});
+
+      await mirrorNodeCommandInternal.ensureUploaderSecretTask().task(context, {} as never);
+      return secrets;
+    };
+
+    it('should create an empty uploader secret when the cluster has none', async (): Promise<void> => {
+      const secrets: {createOrReplace: sinon.SinonStub} = await runTask(false);
+
+      expect(secrets.createOrReplace).to.have.been.calledOnceWith(
+        context.config.namespace,
+        constants.UPLOADER_SECRET_NAME,
+        SecretType.OPAQUE,
+        {},
+      );
+    });
+
+    it('should skip a cluster that hosts consensus nodes because the network chart creates the secret', (): void => {
+      const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
+        mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
+      sinon.stub(mirrorNodeCommandInternal.remoteConfig, 'getConsensusNodes').returns([{cluster: 'test-cluster'}]);
+
+      const skip: (context: MirrorNodeUploaderSecretTaskContext) => boolean =
+        mirrorNodeCommandInternal.ensureUploaderSecretTask().skip as (
+          context: MirrorNodeUploaderSecretTaskContext,
+        ) => boolean;
+
+      expect(skip(context)).to.equal(true);
+    });
+
+    it('should not skip a cluster without consensus nodes', (): void => {
+      const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
+        mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
+      sinon.stub(mirrorNodeCommandInternal.remoteConfig, 'getConsensusNodes').returns([{cluster: 'other-cluster'}]);
+
+      const skip: (context: MirrorNodeUploaderSecretTaskContext) => boolean =
+        mirrorNodeCommandInternal.ensureUploaderSecretTask().skip as (
+          context: MirrorNodeUploaderSecretTaskContext,
+        ) => boolean;
+
+      expect(skip(context)).to.equal(false);
+    });
+
+    it('should leave an existing uploader secret untouched', async (): Promise<void> => {
+      const secrets: {createOrReplace: sinon.SinonStub} = await runTask(true);
+
+      expect(secrets.createOrReplace).to.not.have.been.called;
+    });
+  });
+
   it('should disable record and balance downloaders when block node integration is enabled', (): void => {
     const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
       mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
@@ -1041,7 +1283,7 @@ describe('MirrorNodeCommand unit tests', (): void => {
           clusters: [{name: 'kind-a', dnsBaseDomain: 'cluster.local'}],
           components: {
             state: {
-              blockNodes: [{metadata: {id: 1, cluster: 'kind-a', namespace: 'solo'}}],
+              blockNodes: [{id: 1, cluster: 'kind-a', namespace: 'solo'}],
             },
           },
           versions: {
@@ -1090,12 +1332,14 @@ describe('MirrorNodeCommand unit tests', (): void => {
       mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
     const cacheDirection: string = fs.mkdtempSync(path.join(os.tmpdir(), 'mirror-bn-values-'));
 
+    sinon.stub(mirrorNodeCommandInternal.remoteConfig, 'getConsensusNodes').returns([{cluster: 'kind-a'}]);
+
     try {
       mirrorNodeCommandInternal.remoteConfig._remoteConfig = {
         clusters: [{name: 'kind-a', dnsBaseDomain: 'cluster.local'}],
         components: {
           state: {
-            blockNodes: [{metadata: {id: 1, cluster: 'kind-a', namespace: 'solo'}}],
+            blockNodes: [{id: 1, cluster: 'kind-a', namespace: 'solo'}],
           },
         },
         versions: {
@@ -1128,11 +1372,12 @@ describe('MirrorNodeCommand unit tests', (): void => {
 
     try {
       mirrorNodeCommandInternal.remoteConfig = {
+        getConsensusNodes: (): {cluster: string}[] => [{cluster: 'kind-a'}],
         configuration: {
           clusters: [{name: 'kind-a', dnsBaseDomain: 'cluster.local'}],
           components: {
             state: {
-              blockNodes: [{metadata: {id: 1, cluster: 'kind-a', namespace: 'solo'}}],
+              blockNodes: [{id: 1, cluster: 'kind-a', namespace: 'solo'}],
             },
           },
           versions: {

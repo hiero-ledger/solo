@@ -35,19 +35,19 @@ export abstract class LayeredModelConfigSource<T extends object>
     super(backend, mapper, prefix);
 
     if (!key) {
-      throw new SoloErrors.validation.illegalArgument('key must not be null or undefined');
+      throw new SoloErrors.internal.argumentGuard('key must not be null or undefined');
     }
 
     if (!ReflectAssist.isObjectStorageBackend(this.backend)) {
-      throw new SoloErrors.validation.illegalArgument('backend must be an object storage backend');
+      throw new SoloErrors.internal.argumentGuard('backend must be an object storage backend');
     }
 
     if (!schema) {
-      throw new SoloErrors.validation.illegalArgument('schema must not be null or undefined');
+      throw new SoloErrors.internal.argumentGuard('schema must not be null or undefined');
     }
 
     if (!mapper) {
-      throw new SoloErrors.validation.illegalArgument('mapper must not be null or undefined');
+      throw new SoloErrors.internal.argumentGuard('mapper must not be null or undefined');
     }
   }
 
@@ -65,6 +65,7 @@ export abstract class LayeredModelConfigSource<T extends object>
     // the parser reads YAML 1.2, where `off`, `no` and `yes` are strings, so `skipNodePing: off` would
     // otherwise reach the schema as the truthy string `"off"` and switch the flag *on*.
     const flattened: Map<string, string> = this.mapper.toFlatKeyMap(this.modelData);
+    this.removeExcludedKeys(flattened);
     DeclaredTypeCoercer.coerce(flattened, (): string => `Config file '${this.key}'`);
 
     this.forest = Forest.from(flattened);

@@ -924,6 +924,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.getNodeLogsAndConfigs(undefined, outputDirectory),
         this.tasks.getHelmChartValues(outputDirectory, scopeToSelectedDeployment),
         GetSoloRemoteConfigMapTask.getTask(this.k8Factory, this.logger, outputDirectory, scopeToSelectedDeployment),
+        this.tasks.collectPvcState(outputDirectory),
         this.tasks.downloadHieroComponentLogs(outputDirectory, scopeToSelectedDeployment),
         ResourceSnapshotCollector.collect(this.k8Factory, this.logger, outputDirectory, scopeToSelectedDeployment),
         this.tasks.analyzeCollectedDiagnostics(outputDirectory),
@@ -1041,6 +1042,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.getNodeLogsAndConfigs(excludeSensitiveData, outputDirectory),
         ...(excludeSensitiveData ? [] : [this.tasks.getHelmChartValues(outputDirectory, scopeToSelectedDeployment)]),
         GetSoloRemoteConfigMapTask.getTask(this.k8Factory, this.logger, outputDirectory, scopeToSelectedDeployment),
+        this.tasks.collectPvcState(outputDirectory),
         this.tasks.downloadHieroComponentLogs(outputDirectory, scopeToSelectedDeployment),
         ResourceSnapshotCollector.collect(
           this.k8Factory,
@@ -1538,7 +1540,7 @@ export class NodeCommandHandlers extends CommandHandler {
     //     `excluded states: ${excludedPhases.join(', ')}, ` + `current state: ${nodeComponent.state}`;
     //   throw new SoloError(`${nodeAlias} has invalid state - ` + errorMessageData);
     // }
-    return nodeComponent.metadata.phase;
+    return nodeComponent.phase;
   }
 
   public async collectJavaFlightRecorderLogs(argv: ArgvStruct): Promise<boolean> {
