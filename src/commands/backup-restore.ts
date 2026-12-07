@@ -26,6 +26,7 @@ import {
 } from '../types/index.js';
 import {Listr} from 'listr2';
 import * as constants from '../core/constants.js';
+import {LISTR_DEFAULT_OPTIONS, LISTR_DEFAULT_RENDERER_TIMER_OPTION} from '../core/task-list/listr-options.js';
 import {
   SOLO_MIRROR_GRPC_NAME_LABEL,
   SOLO_MIRROR_IMPORTER_NAME_LABEL,
@@ -612,7 +613,7 @@ export class BackupRestoreCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     try {
@@ -1379,7 +1380,7 @@ export class BackupRestoreCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     try {
@@ -2188,7 +2189,7 @@ export class BackupRestoreCommand extends BaseCommand {
                   },
                 },
               ],
-              constants.LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY,
+              LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY,
             ),
         },
         // Phase 3: three independent branches run in parallel after imports complete.
@@ -2287,11 +2288,11 @@ export class BackupRestoreCommand extends BaseCommand {
                           },
                         },
                       ],
-                      constants.LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY,
+                      LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY,
                     ),
                 },
               ],
-              constants.LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY,
+              LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY,
             ),
         },
         {
@@ -2302,7 +2303,7 @@ export class BackupRestoreCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     try {
@@ -3792,7 +3793,7 @@ export class BackupRestoreCommand extends BaseCommand {
         concurrent: false,
         rendererOptions: {
           collapseSubtasks: false,
-          timer: constants.LISTR_DEFAULT_RENDERER_TIMER_OPTION,
+          timer: LISTR_DEFAULT_RENDERER_TIMER_OPTION,
         },
       },
     );
@@ -3895,7 +3896,7 @@ export class BackupRestoreCommand extends BaseCommand {
         concurrent: false,
         rendererOptions: {
           collapseSubtasks: false,
-          timer: constants.LISTR_DEFAULT_RENDERER_TIMER_OPTION,
+          timer: LISTR_DEFAULT_RENDERER_TIMER_OPTION,
         },
       },
     );

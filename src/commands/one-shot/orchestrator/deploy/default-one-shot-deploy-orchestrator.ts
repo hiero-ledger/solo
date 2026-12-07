@@ -56,6 +56,7 @@ import {type InvokedSoloCommand, invokeSoloCommand} from '../../../command-helpe
 import {Flags as flags} from '../../../flags.js';
 import {FlagValidation} from '../../../validation/flag-validation.js';
 import * as constants from '../../../../core/constants.js';
+import {LISTR_DEFAULT_OPTIONS} from '../../../../core/task-list/listr-options.js';
 import {createDirectoryIfNotExists, entityId, Helpers, sleep} from '../../../../core/helpers.js';
 import {Duration} from '../../../../core/time/duration.js';
 import {BlockNodeDeployedEvent} from '../../../../core/events/event-types/block-node-deployed-event.js';
@@ -771,7 +772,7 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
       ),
       parallel
         ? (SpinnerListrOptions.build() as ListrBaseClassOptions<OneShotSingleDeployContext>)
-        : (constants.LISTR_DEFAULT_OPTIONS.DEFAULT as ListrBaseClassOptions<OneShotSingleDeployContext>),
+        : (LISTR_DEFAULT_OPTIONS.DEFAULT as ListrBaseClassOptions<OneShotSingleDeployContext>),
     );
   }
 

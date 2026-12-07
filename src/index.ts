@@ -7,6 +7,7 @@ import {container} from 'tsyringe-neo';
 import {ListrLogger} from 'listr2';
 
 import * as constants from './core/constants.js';
+import {LISTR_DEFAULT_RENDERER_OPTION} from './core/task-list/listr-options.js';
 import {type AnyObject} from './types/aliases.js';
 import {CustomProcessOutput} from './core/process-output.js';
 import {type SoloLogger} from './core/logging/solo-logger.js';
@@ -119,7 +120,7 @@ export async function main(argv: string[], context?: {logger: SoloLogger}): Prom
   registerFatalErrorHandlers(logger);
 
   logger.debug('Initializing Solo CLI');
-  constants.LISTR_DEFAULT_RENDERER_OPTION.logger = new ListrLogger({processOutput: new CustomProcessOutput(logger)});
+  LISTR_DEFAULT_RENDERER_OPTION.logger = new ListrLogger({processOutput: new CustomProcessOutput(logger)});
   const result: AnyObject = await ArgumentProcessor.process(argv);
   await ImageCacheWarmUp.offerIfFirstRun(argv, logger, async (): Promise<void> => {
     const programArguments: string[] = argv.slice(0, argv.length - hideBin(argv).length);

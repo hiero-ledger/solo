@@ -16,6 +16,11 @@ import {ReleaseItem} from '../../integration/helm/model/release/release-item.js'
 import {Zippy} from '../../core/zippy.js';
 import * as constants from '../../core/constants.js';
 import {
+  LISTR_DEFAULT_RENDERER_OPTION,
+  LISTR_DEFAULT_RENDERER_TIMER_OPTION,
+  LISTR_DEFAULT_OPTIONS,
+} from '../../core/task-list/listr-options.js';
+import {
   NETWORK_LOAD_GENERATOR_POD_LABELS,
   SOLO_BLOCK_NODE_NAME_LABEL,
   SOLO_EXPLORER_LABEL,
@@ -688,9 +693,9 @@ export class NodeCommandTasks {
     // set up the sub-tasks
     return task.newListr(subTasks, {
       concurrent: constants.NODE_COPY_CONCURRENT,
-      rendererOptions: constants.LISTR_DEFAULT_RENDERER_OPTION,
+      rendererOptions: LISTR_DEFAULT_RENDERER_OPTION,
       fallbackRendererOptions: {
-        timer: constants.LISTR_DEFAULT_RENDERER_TIMER_OPTION,
+        timer: LISTR_DEFAULT_RENDERER_TIMER_OPTION,
       },
     });
   }
@@ -1083,7 +1088,7 @@ export class NodeCommandTasks {
           config.curDate,
         );
         // set up the sub-tasks
-        return task.newListr(subTasks, constants.LISTR_DEFAULT_OPTIONS.DEFAULT);
+        return task.newListr(subTasks, LISTR_DEFAULT_OPTIONS.DEFAULT);
       },
       skip: (context_): boolean => !context_.config.generateGossipKeys,
     };
@@ -1107,7 +1112,7 @@ export class NodeCommandTasks {
           config.curDate,
         );
         // set up the sub-tasks
-        return task.newListr(subTasks, constants.LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY);
+        return task.newListr(subTasks, LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY);
       },
       skip: (context_): boolean => !context_.config.generateTlsKeys,
     };
@@ -2105,7 +2110,7 @@ export class NodeCommandTasks {
           });
         }
 
-        return task.newListr(subTasks, constants.LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY);
+        return task.newListr(subTasks, LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY);
       },
     };
   }
@@ -2461,7 +2466,7 @@ export class NodeCommandTasks {
             },
           },
         ];
-        return task.newListr(subTasks, constants.LISTR_DEFAULT_OPTIONS.DEFAULT);
+        return task.newListr(subTasks, LISTR_DEFAULT_OPTIONS.DEFAULT);
       },
     };
   }
@@ -2480,7 +2485,7 @@ export class NodeCommandTasks {
         );
 
         // set up the sub-tasks
-        return task.newListr(subTasks, constants.LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY);
+        return task.newListr(subTasks, LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY);
       },
     };
   }
@@ -2812,7 +2817,7 @@ export class NodeCommandTasks {
           },
         ];
 
-        return task.newListr(subTasks, constants.LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY);
+        return task.newListr(subTasks, LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY);
       },
     };
   }
@@ -2983,7 +2988,7 @@ export class NodeCommandTasks {
         }
 
         // setup the sub-tasks
-        return task.newListr(subTasks, constants.LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY);
+        return task.newListr(subTasks, LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY);
       },
     };
   }
@@ -4344,7 +4349,7 @@ export class NodeCommandTasks {
             {
               title: 'Copy keys',
               task: (_subContext, subTask): SoloListr<any> => {
-                return subTask.newListr(subTasks, constants.LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY);
+                return subTask.newListr(subTasks, LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY);
               },
             },
             {
@@ -4357,7 +4362,7 @@ export class NodeCommandTasks {
               },
             },
           ],
-          constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+          LISTR_DEFAULT_OPTIONS.DEFAULT,
         );
       },
     };
@@ -5186,7 +5191,7 @@ export class NodeCommandTasks {
           }),
         );
 
-        return task.newListr(subTasks, constants.LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY);
+        return task.newListr(subTasks, LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY);
       },
     };
   }
@@ -5236,7 +5241,7 @@ export class NodeCommandTasks {
           }),
         );
 
-        return task.newListr(subTasks, constants.LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY);
+        return task.newListr(subTasks, LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY);
       },
     };
   }
