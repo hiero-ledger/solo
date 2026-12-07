@@ -51,7 +51,7 @@ export class FeatureFlagsSchema {
    * <p>Apply this at the merged top level only. Pushing {@code exposeDefaultValues} down into
    * {@link ClassToObjectMapper} would make each source return defaults instead of {@code undefined}, and
    * {@code ReflectAssist.merge} skips only {@code undefined}/{@code null} — so the highest-ordinal source
-   * would clobber every value set in {@code helm-chart-config.yaml} and {@code tss-config.yaml}.
+   * would clobber values from the bundled Helm chart and TSS config sources.
    */
   public static withDefaults(configured?: Partial<FeatureFlagsSchema>): FeatureFlagsSchema {
     return plainToInstance(FeatureFlagsSchema, configured ?? {}, {exposeDefaultValues: true});

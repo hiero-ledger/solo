@@ -6,8 +6,6 @@ import {type ObjectMapper} from '../../mapper/api/object-mapper.js';
 import {type SchemaDefinition} from '../../schema/migration/api/schema-definition.js';
 import {ReflectAssist} from '../../../business/utils/reflect-assist.js';
 import {ConfigurationError} from '../api/configuration-error.js';
-import {Forest} from '../../key/lexer/forest.js';
-import {DeclaredTypeCoercer} from '../../key/declared-type-coercer.js';
 import {type ObjectStorageBackend} from '../../backend/api/object-storage-backend.js';
 import {type ModelConfigSource} from '../spi/model-config-source.js';
 
@@ -64,10 +62,6 @@ export abstract class LayeredModelConfigSource<T extends object>
     // without converting it, so the declared type has to be enforced here. It matters most for YAML:
     // the parser reads YAML 1.2, where `off`, `no` and `yes` are strings, so `skipNodePing: off` would
     // otherwise reach the schema as the truthy string `"off"` and switch the flag *on*.
-    const flattened: Map<string, string> = this.mapper.toFlatKeyMap(this.modelData);
-    this.removeExcludedKeys(flattened);
-    DeclaredTypeCoercer.coerce(flattened, (): string => `Config file '${this.key}'`);
-
-    this.forest = Forest.from(flattened);
+    this.loadProperties(this.modelData, (): string => `Config file '${this.key}'`);
   }
 }
