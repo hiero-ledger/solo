@@ -15,10 +15,15 @@ export class DnfPackageManager extends LinuxPackageManager {
     `--setopt=retries=${DnfPackageManager.NETWORK_RETRY_COUNT}`,
   ];
 
-  // On Fedora/RHEL 8+ there is no package literally named `iptables`; `iptables-nft` carries
-  // `Provides: iptables`. Install it explicitly rather than relying on that provides-resolution.
+  public constructor(private readonly useLegacyIptablesPackage: boolean = false) {
+    super();
+  }
+
+  // EL8 ships iptables by that name. On Fedora and newer EL releases, request the nft package explicitly.
   protected override resolveDependencies(dependencies: string[]): string[] {
-    return dependencies.map((dependency: string): string => (dependency === 'iptables' ? 'iptables-nft' : dependency));
+    return this.useLegacyIptablesPackage
+      ? dependencies
+      : dependencies.map((dependency: string): string => (dependency === 'iptables' ? 'iptables-nft' : dependency));
   }
 
   protected installCommand(dependencies: string[]): string[] {

@@ -112,7 +112,7 @@ const createDeployConfig: (namespaceName: string) => Record<string, unknown> = (
   domainName: 'explorer.example.test',
   releaseName: createReleaseName(1),
   ingressReleaseName: createIngressReleaseName(namespaceName, 1),
-  newExplorerComponent: {metadata: {id: 1, phase: DeploymentPhase.REQUESTED}},
+  newExplorerComponent: {id: 1, phase: DeploymentPhase.REQUESTED},
   id: 1,
   forcePortForward: false,
   isChartInstalled: false,
@@ -362,7 +362,8 @@ const createHarness: (sandbox: SinonSandbox) => Promise<ExplorerHarness> = async
   });
 
   sandbox.stub(componentFactory, 'createNewExplorerComponent').callsFake((): Record<string, unknown> => ({
-    metadata: {id: 1, phase: DeploymentPhase.REQUESTED},
+    id: 1,
+    phase: DeploymentPhase.REQUESTED,
   }));
 
   // @ts-expect-error: Sinon stub typing requires unsafe cast for mocking private methods

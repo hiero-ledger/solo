@@ -585,11 +585,11 @@ export abstract class BaseCommand extends ShellRunner {
       this.remoteConfig.configuration.components.state.mirrorNodes[0];
 
     if (!mirrorNodeId) {
-      mirrorNodeId = mirrorNodeComponent?.metadata.id ?? 1;
+      mirrorNodeId = mirrorNodeComponent?.id ?? 1;
     }
 
     if (!mirrorNamespace) {
-      mirrorNamespace = mirrorNodeComponent?.metadata.namespace ?? namespace.name;
+      mirrorNamespace = mirrorNodeComponent?.namespace ?? namespace.name;
     }
 
     return {mirrorNodeId, mirrorNamespace};
@@ -631,7 +631,7 @@ export abstract class BaseCommand extends ShellRunner {
       );
 
       if (mirrorNodeComponent) {
-        return this.getClusterContext(mirrorNodeComponent.metadata.cluster);
+        return this.getClusterContext(mirrorNodeComponent.cluster);
       }
     } catch {
       // best-effort: the mirror node may not be in remote config, so keep the given context

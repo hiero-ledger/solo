@@ -85,24 +85,23 @@ function prepareComponentsData(namespace: NamespaceName): ComponentsData {
   };
 
   const labelRecord: LabelRecord = {
-    relayNodes: Templates.renderRelayLabels(components.relayNodes.metadata.id),
-    haProxies: Templates.renderHaProxyLabels(components.haProxies.metadata.id),
-    mirrorNodes: Templates.renderMirrorNodeLabels(components.mirrorNodes.metadata.id),
-    envoyProxies: Templates.renderEnvoyProxyLabels(components.envoyProxies.metadata.id),
-    explorers: Templates.renderExplorerLabels(components.explorers.metadata.id),
-    consensusNodes: Templates.renderConsensusNodeLabels(components.consensusNodes.metadata.id),
-    blockNodes: Templates.renderBlockNodeLabels(components.blockNodes.metadata.id),
+    relayNodes: Templates.renderRelayLabels(components.relayNodes.id),
+    haProxies: Templates.renderHaProxyLabels(components.haProxies.id),
+    mirrorNodes: Templates.renderMirrorNodeLabels(components.mirrorNodes.id),
+    envoyProxies: Templates.renderEnvoyProxyLabels(components.envoyProxies.id),
+    explorers: Templates.renderExplorerLabels(components.explorers.id),
+    consensusNodes: Templates.renderConsensusNodeLabels(components.consensusNodes.id),
+    blockNodes: Templates.renderBlockNodeLabels(components.blockNodes.id),
   };
 
   const podNames: Record<string, string> = {
-    explorers: `hedera-explorer-${components.explorers.metadata.id}`,
-    mirrorNodes: `mirror-importer-${components.mirrorNodes.metadata.id}`,
-    relayNodes: `relay-${components.relayNodes.metadata.id}`,
-    consensusNodes: Templates.renderNetworkPodName(
-      Templates.renderNodeAliasFromNumber(components.consensusNodes.metadata.id),
-    ).name,
-    haProxies: `haproxy-node1-${Templates.renderNodeAliasFromNumber(components.haProxies.metadata.id)}`,
-    envoyProxies: `envoy-proxy-${Templates.renderNodeAliasFromNumber(components.envoyProxies.metadata.id)}`,
+    explorers: `hedera-explorer-${components.explorers.id}`,
+    mirrorNodes: `mirror-importer-${components.mirrorNodes.id}`,
+    relayNodes: `relay-${components.relayNodes.id}`,
+    consensusNodes: Templates.renderNetworkPodName(Templates.renderNodeAliasFromNumber(components.consensusNodes.id))
+      .name,
+    haProxies: `haproxy-node1-${Templates.renderNodeAliasFromNumber(components.haProxies.id)}`,
+    envoyProxies: `envoy-proxy-${Templates.renderNodeAliasFromNumber(components.envoyProxies.id)}`,
   };
 
   const state: DeploymentStateSchema = new DeploymentStateSchema();
