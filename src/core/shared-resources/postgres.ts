@@ -128,6 +128,11 @@ export class PostgresSharedResource {
         // never cached under a release tag: a local build may share its version with a published release
         return {path: checkoutScript, reusableDirectory: PathEx.join(SOLO_CACHE_DIR, 'mirror-node', 'local-chart')};
       }
+      this.logger!.debug(
+        `No Mirror Node Postgres init script at ${checkoutScript}; the chart directory ${mirrorNodeChartDirectory} ` +
+          "is not a mirror node checkout's charts folder, so the script of release tag " +
+          `${PostgresSharedResource.getMirrorNodeReleaseTag(mirrorNodeVersion)} is downloaded instead`,
+      );
     }
 
     const tag: string = PostgresSharedResource.getMirrorNodeReleaseTag(mirrorNodeVersion);

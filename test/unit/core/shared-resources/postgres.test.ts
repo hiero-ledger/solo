@@ -48,6 +48,7 @@ describe('PostgresSharedResource', (): void => {
 
     loggerStub = sinon.stub() as any;
     loggerStub.info = sinon.stub();
+    loggerStub.debug = sinon.stub();
     loggerStub.error = sinon.stub();
     loggerStub.warn = sinon.stub();
 
@@ -450,9 +451,19 @@ describe('PostgresSharedResource', (): void => {
         PathEx.join('workspace', 'pulled-chart'),
       );
 
-      expect(existsSyncStub).to.have.been.calledWith(
-        PathEx.join('workspace', 'importer', 'src', 'main', 'resources', 'db', 'scripts', 'init.sh'),
+      const checkoutScript: string = PathEx.join(
+        'workspace',
+        'importer',
+        'src',
+        'main',
+        'resources',
+        'db',
+        'scripts',
+        'init.sh',
       );
+      expect(existsSyncStub).to.have.been.calledWith(checkoutScript);
+      // the miss names the path tried, so a chart directory that is not the checkout's charts folder is diagnosable
+      expect(loggerStub.debug).to.have.been.calledWithMatch(checkoutScript);
       expect(downloaderStub.fetchFile.firstCall.args[0]).to.include('/refs/tags/v0.170.0/');
     });
 
