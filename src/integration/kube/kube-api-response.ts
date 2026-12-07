@@ -87,6 +87,14 @@ export class KubeApiResponse {
     return errorResponse?.code === StatusCodes.NOT_FOUND || errorResponse?.statusCode === StatusCodes.NOT_FOUND;
   }
 
+  /**
+   * Checks if the error response has a status code indicating a "Forbidden" error (403).
+   * @param errorResponse
+   */
+  public static isForbidden(errorResponse: ApiError): boolean {
+    return errorResponse?.code === StatusCodes.FORBIDDEN || errorResponse?.statusCode === StatusCodes.FORBIDDEN;
+  }
+
   private static readonly TRANSIENT_STATUS_CODES: number[] = [
     StatusCodes.TOO_MANY_REQUESTS,
     StatusCodes.INTERNAL_SERVER_ERROR,
@@ -104,6 +112,23 @@ export class KubeApiResponse {
   public static isTransientServerError(errorResponse: ApiError): boolean {
     const code: number = errorResponse?.code || errorResponse?.statusCode;
     return KubeApiResponse.TRANSIENT_STATUS_CODES.includes(code);
+  }
+
+  private static readonly TRANSIENT_CONNECTION_ERROR: RegExp =
+    /ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|socket disconnected|socket hang up/i;
+
+  /**
+   * Checks if the error is a dropped or refused connection to the API server (e.g. `read ECONNRESET` while the API
+   * server restarts, or a flaky port-forward to it) rather than a response from it. Safe to retry for idempotent
+   * operations and reads.
+   * @param error
+   */
+  public static isTransientConnectionError(error: unknown): boolean {
+    if (!(error instanceof Error)) {
+      return false;
+    }
+    const code: unknown = (error as {code?: unknown}).code;
+    return KubeApiResponse.TRANSIENT_CONNECTION_ERROR.test(`${error.message} ${typeof code === 'string' ? code : ''}`);
   }
 
   /**

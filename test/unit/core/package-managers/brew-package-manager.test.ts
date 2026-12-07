@@ -44,21 +44,40 @@ describe('BrewPackageManager', (): void => {
     expect(process.env.HOMEBREW_PREFIX).to.equal(previousHomebrewPrefix);
   });
 
-  it('installPinnedPackage extracts the exact version into a local tap and installs it', async (): Promise<void> => {
+  it('installs the regular formula when it supplies the pin', async (): Promise<void> => {
     const runStub: SinonStub = sinon.stub(ShellRunner.prototype, 'run').resolves([]);
+    runStub.onFirstCall().resolves(['{"formulae":[{"versions":{"stable":"6.2.0"}}]}']);
+
+    await new BrewPackageManager().installPinnedPackage('podman', '6.2.0');
+
+    expect(runStub.callCount).to.equal(2);
+    expect(runStub.secondCall.args[1]).to.deep.equal(['install', 'podman']);
+    expect(runStub.secondCall.args[2].environmentVariablesToAppend.HOMEBREW_NO_AUTO_UPDATE).to.equal('1');
+  });
+
+  it('replaces an extracted formula on retry and links the historical keg', async (): Promise<void> => {
+    const runStub: SinonStub = sinon.stub(ShellRunner.prototype, 'run').resolves([]);
+    runStub.onFirstCall().resolves(['{"formulae":[{"versions":{"stable":"6.3.0"}}]}']);
+    runStub.withArgs('brew', ['tap']).resolves(['solo/pinned']);
 
     await new BrewPackageManager().installPinnedPackage('podman', '6.2.0');
 
     const calls: string[] = runStub.getCalls().map((call: sinon.SinonSpyCall): string => call.args[1].join(' '));
-    expect(calls).to.include('extract --version=6.2.0 podman solo/pinned');
-    expect(calls.at(-1)).to.equal('install solo/pinned/podman@6.2.0');
+    expect(calls).to.include('extract --force --version=6.2.0 podman solo/pinned');
+    expect(calls.slice(-2)).to.deep.equal([
+      'install solo/pinned/podman@6.2.0',
+      'link --force solo/pinned/podman@6.2.0',
+    ]);
   });
 
-  it('installPinnedPackage is a no-op when the exact version is already installed', async (): Promise<void> => {
-    const runStub: SinonStub = sinon.stub(ShellRunner.prototype, 'run').resolves(['podman@6.2.0 6.2.0']);
+  it('links an already installed versioned keg without extracting again', async (): Promise<void> => {
+    const runStub: SinonStub = sinon.stub(ShellRunner.prototype, 'run').resolves([]);
+    runStub.onFirstCall().resolves(['{"formulae":[{"versions":{"stable":"6.3.0"}}]}']);
+    runStub.onSecondCall().resolves(['podman@6.2.0 6.2.0']);
 
     await new BrewPackageManager().installPinnedPackage('podman', '6.2.0');
 
-    expect(runStub.callCount).to.equal(1);
+    expect(runStub.callCount).to.equal(3);
+    expect(runStub.thirdCall.args[1]).to.deep.equal(['link', '--force', 'solo/pinned/podman@6.2.0']);
   });
 });

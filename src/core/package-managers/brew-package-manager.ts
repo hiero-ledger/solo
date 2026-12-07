@@ -34,28 +34,41 @@ export class BrewPackageManager extends ShellRunner implements PackageManager {
   }
 
   /**
-   * Installs an exact version of a homebrew-core formula. Homebrew publishes no versioned formula for
-   * most packages, so the formula at that version is extracted from homebrew-core's history into a
-   * solo-owned local tap and installed from there. A no-op when that exact version is already installed.
+   * Uses the regular Homebrew formula while it supplies the pinned version. Older pins
+   * require a versioned formula in the Solo tap, which Homebrew builds from source.
    */
   public async installPinnedPackage(formula: string, version: string): Promise<void> {
-    const versionedName: string = `${formula}@${version}`;
     const profile: {commandProfile: SubprocessCommandProfile} = {commandProfile: SubprocessCommandProfile.BREW};
-    const tapFormula: string = `${BrewPackageManager.PINNED_TAP}/${versionedName}`;
-
-    const installed: string[] = await this.run('brew', ['list', '--formula', '--versions'], profile);
-    if (installed.some((line: string): boolean => line.trim() === `${versionedName} ${version}`)) {
+    const information: string[] = await this.run('brew', ['info', '--json=v2', formula], profile);
+    const {formulae}: {formulae: {versions: {stable: string}}[]} = JSON.parse(information.join('\n'));
+    if (formulae[0].versions.stable === version) {
+      // Install using the same metadata we just checked.
+      await this.run('brew', ['install', formula], {
+        ...profile,
+        environmentVariablesToAppend: {HOMEBREW_NO_AUTO_UPDATE: '1'},
+      });
       return;
     }
 
-    // brew extract reads homebrew-core's git history, which API-mode Homebrew does not clone.
-    await this.run('brew', ['tap', '--force', 'homebrew/core'], profile);
-    const taps: string[] = await this.run('brew', ['tap'], profile);
-    if (!taps.includes(BrewPackageManager.PINNED_TAP)) {
-      await this.run('brew', ['tap-new', '--no-git', BrewPackageManager.PINNED_TAP], profile);
+    const versionedName: string = `${formula}@${version}`;
+    const tapFormula: string = `${BrewPackageManager.PINNED_TAP}/${versionedName}`;
+    const installed: string[] = await this.run('brew', ['list', '--formula', '--versions'], profile);
+    if (!installed.some((line: string): boolean => line.split(/\s+/, 1)[0] === versionedName)) {
+      // API-mode Homebrew needs the core Git history for extraction.
+      await this.run('brew', ['tap', '--force', 'homebrew/core'], profile);
+      const taps: string[] = await this.run('brew', ['tap'], profile);
+      if (!taps.includes(BrewPackageManager.PINNED_TAP)) {
+        await this.run('brew', ['tap-new', '--no-git', BrewPackageManager.PINNED_TAP], profile);
+      }
+      await this.run(
+        'brew',
+        ['extract', '--force', `--version=${version}`, formula, BrewPackageManager.PINNED_TAP],
+        profile,
+      );
+      await this.run('brew', ['install', tapFormula], profile);
     }
-    await this.run('brew', ['extract', `--version=${version}`, formula, BrewPackageManager.PINNED_TAP], profile);
-    await this.run('brew', ['install', tapFormula], profile);
+    // A versioned keg can be installed but unlinked, including after an interrupted run.
+    await this.run('brew', ['link', '--force', tapFormula], profile);
   }
 
   public async uninstallPackages(dependencies: string[]): Promise<void> {

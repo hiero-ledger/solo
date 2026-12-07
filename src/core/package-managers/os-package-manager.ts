@@ -68,20 +68,21 @@ export class OsPackageManager {
 
   /** Resolves the package manager for the current Linux distribution via /etc/os-release, with a binary probe fallback. */
   private static resolveLinuxPackageManager(): PackageManager {
-    const osRelease: {id: string; idLike: string[]} = OsPackageManager.readOsRelease();
+    const osRelease: {id: string; idLike: string[]; platformId: string} = OsPackageManager.readOsRelease();
     const candidates: string[] = [osRelease.id, ...osRelease.idLike].filter(Boolean);
 
     for (const candidate of candidates) {
       const type: LinuxPackageManagerType | undefined = OsPackageManager.DISTRIBUTION_PACKAGE_MANAGERS[candidate];
-      if (type) {
-        return OsPackageManager.createManagerByType(type);
+      // Older RPM distributions match the dnf entries even when they ship only yum.
+      if (type && OsPackageManager.isCommandAvailable(type)) {
+        return OsPackageManager.createManagerByType(type, osRelease.platformId);
       }
     }
 
-    // os-release did not identify a known distribution; fall back to probing for an installed binary.
+    // os-release matched nothing (or the mapped manager is not installed); probe for an installed binary.
     for (const type of OsPackageManager.FALLBACK_PROBE_ORDER) {
       if (OsPackageManager.isCommandAvailable(type)) {
-        return OsPackageManager.createManagerByType(type);
+        return OsPackageManager.createManagerByType(type, osRelease.platformId);
       }
     }
 
@@ -89,10 +90,10 @@ export class OsPackageManager {
   }
 
   /** Instantiates only the package manager matching the resolved distribution type. */
-  private static createManagerByType(type: LinuxPackageManagerType): PackageManager {
+  private static createManagerByType(type: LinuxPackageManagerType, platformId: string): PackageManager {
     const factories: Record<LinuxPackageManagerType, () => PackageManager> = {
       [LinuxPackageManagerType.APT_GET]: (): PackageManager => new AptGetPackageManager(),
-      [LinuxPackageManagerType.DNF]: (): PackageManager => new DnfPackageManager(),
+      [LinuxPackageManagerType.DNF]: (): PackageManager => new DnfPackageManager(platformId === 'platform:el8'),
       [LinuxPackageManagerType.YUM]: (): PackageManager => new YumPackageManager(),
       [LinuxPackageManagerType.ZYPPER]: (): PackageManager => new ZypperPackageManager(),
       [LinuxPackageManagerType.PACMAN]: (): PackageManager => new PacmanPackageManager(),
@@ -101,23 +102,26 @@ export class OsPackageManager {
     return factories[type]();
   }
 
-  /** Reads and parses `ID` and `ID_LIKE` from `/etc/os-release`; returns empty values when unavailable. */
-  private static readOsRelease(): {id: string; idLike: string[]} {
+  /** Reads the distribution and platform identifiers from `/etc/os-release`. */
+  private static readOsRelease(): {id: string; idLike: string[]; platformId: string} {
     try {
       const content: string = fs.readFileSync('/etc/os-release', 'utf8');
       let id: string = '';
       let idLike: string[] = [];
+      let platformId: string = '';
       for (const rawLine of content.split('\n')) {
         const line: string = rawLine.trim();
         if (line.startsWith('ID=')) {
           id = OsPackageManager.unquote(line.slice('ID='.length));
         } else if (line.startsWith('ID_LIKE=')) {
           idLike = OsPackageManager.unquote(line.slice('ID_LIKE='.length)).split(/\s+/).filter(Boolean);
+        } else if (line.startsWith('PLATFORM_ID=')) {
+          platformId = OsPackageManager.unquote(line.slice('PLATFORM_ID='.length));
         }
       }
-      return {id, idLike};
+      return {id, idLike, platformId};
     } catch {
-      return {id: '', idLike: []};
+      return {id: '', idLike: [], platformId: ''};
     }
   }
 

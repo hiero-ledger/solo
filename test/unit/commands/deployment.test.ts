@@ -27,6 +27,8 @@ import {PodReference} from '../../../src/integration/kube/resources/pod/pod-refe
 import {PodName} from '../../../src/integration/kube/resources/pod/pod-name.js';
 import * as constants from '../../../src/core/constants.js';
 import {PathEx} from '../../../src/business/utils/path-ex.js';
+import {type ConfigManager} from '../../../src/core/config-manager.js';
+import {LedgerPhase} from '../../../src/data/schema/model/remote/ledger-phase.js';
 
 describe('DeploymentCommand unit tests', (): void => {
   type K8StubbedMethods = Pick<
@@ -516,43 +518,35 @@ describe('DeploymentCommand unit tests', (): void => {
             consensusNodes: [],
             haProxies: [
               {
-                metadata: {
-                  id: 1,
-                  cluster: 'cluster-1',
-                  namespace: namespace.name,
-                  portForwardConfigs: [],
-                },
+                id: 1,
+                cluster: 'cluster-1',
+                namespace: namespace.name,
+                portForwardConfigs: [],
               },
             ],
             mirrorNodes: [
               {
-                metadata: {
-                  id: 1,
-                  cluster: 'cluster-1',
-                  namespace: namespace.name,
-                  portForwardConfigs: [],
-                },
+                id: 1,
+                cluster: 'cluster-1',
+                namespace: namespace.name,
+                portForwardConfigs: [],
               },
             ],
             blockNodes: [],
             relayNodes: [
               {
-                metadata: {
-                  id: 1,
-                  cluster: 'cluster-1',
-                  namespace: namespace.name,
-                  portForwardConfigs: [],
-                },
+                id: 1,
+                cluster: 'cluster-1',
+                namespace: namespace.name,
+                portForwardConfigs: [],
               },
             ],
             explorers: [
               {
-                metadata: {
-                  id: 1,
-                  cluster: 'cluster-1',
-                  namespace: namespace.name,
-                  portForwardConfigs: [],
-                },
+                id: 1,
+                cluster: 'cluster-1',
+                namespace: namespace.name,
+                portForwardConfigs: [],
               },
             ],
           },
@@ -637,12 +631,10 @@ describe('DeploymentCommand unit tests', (): void => {
 
   describe('stopPortForwards()', (): void => {
     interface FakeComponent {
-      metadata: {
-        id: number;
-        cluster: string;
-        namespace: string;
-        portForwardConfigs: {localPort: number; podPort: number}[];
-      };
+      id: number;
+      cluster: string;
+      namespace: string;
+      portForwardConfigs: {localPort: number; podPort: number}[];
     }
 
     function buildRemoteConfigStub(components: {mirrorNodes?: FakeComponent[]; explorers?: FakeComponent[]}): {
@@ -673,12 +665,10 @@ describe('DeploymentCommand unit tests', (): void => {
       }) as unknown as K8['pods'];
 
       const mirrorComponent: FakeComponent = {
-        metadata: {
-          id: 1,
-          cluster: 'cluster-1',
-          namespace: namespace.name,
-          portForwardConfigs: [{localPort: 5551, podPort: 5600}],
-        },
+        id: 1,
+        cluster: 'cluster-1',
+        namespace: namespace.name,
+        portForwardConfigs: [{localPort: 5551, podPort: 5600}],
       };
       const remoteConfigStub: ReturnType<typeof buildRemoteConfigStub> = buildRemoteConfigStub({
         mirrorNodes: [mirrorComponent],
@@ -694,7 +684,7 @@ describe('DeploymentCommand unit tests', (): void => {
 
       expect(stopPortForwardStub.calledOnceWith(5551)).to.be.true;
       expect(remoteConfigStub.persist.calledOnce).to.be.true;
-      expect(mirrorComponent.metadata.portForwardConfigs).to.have.lengthOf(0);
+      expect(mirrorComponent.portForwardConfigs).to.have.lengthOf(0);
     });
 
     it('should not persist when no port-forwards are configured', async (): Promise<void> => {
@@ -724,12 +714,10 @@ describe('DeploymentCommand unit tests', (): void => {
       }) as unknown as K8['pods'];
 
       const explorerComponent: FakeComponent = {
-        metadata: {
-          id: 2,
-          cluster: 'cluster-1',
-          namespace: namespace.name,
-          portForwardConfigs: [{localPort: 8080, podPort: 8080}],
-        },
+        id: 2,
+        cluster: 'cluster-1',
+        namespace: namespace.name,
+        portForwardConfigs: [{localPort: 8080, podPort: 8080}],
       };
       const remoteConfigStub: ReturnType<typeof buildRemoteConfigStub> = buildRemoteConfigStub({
         explorers: [explorerComponent],
@@ -745,7 +733,7 @@ describe('DeploymentCommand unit tests', (): void => {
 
       // Nothing stopped successfully, so the config is preserved and no persist happens.
       expect(remoteConfigStub.persist.called).to.be.false;
-      expect(explorerComponent.metadata.portForwardConfigs).to.have.lengthOf(1);
+      expect(explorerComponent.portForwardConfigs).to.have.lengthOf(1);
     });
   });
 
@@ -826,6 +814,89 @@ describe('DeploymentCommand unit tests', (): void => {
 
       expect(thrownError).to.be.instanceof(SoloErrors.deployment.clusterAddFailed);
       expect((thrownError as SoloError).cause).to.equal(expectedCause);
+    });
+  });
+
+  describe('checkNetworkState() - consensus node count for an additional cluster', (): void => {
+    type NetworkStateTask = ReturnType<DeploymentCommand['checkNetworkState']>;
+    type NetworkStateContext = Parameters<NetworkStateTask['task']>[0];
+    type NetworkStateTaskWrapper = Parameters<NetworkStateTask['task']>[1];
+
+    const runCheckNetworkState = async (
+      numberOfConsensusNodes?: number,
+      isFirstCluster: boolean = false,
+      quiet: boolean = true,
+    ): Promise<NetworkStateContext> => {
+      const localConfig: LocalConfigRuntimeState = container.resolve(InjectTokens.LocalConfigRuntimeState);
+      await localConfig.load();
+      if (isFirstCluster) {
+        // a deployment with no attached cluster has no remote config to read
+        sinon.stub(localConfig, 'configuration').get(() => ({deploymentByName: () => ({clusters: []})}));
+      }
+      const remoteConfig: RemoteConfigRuntimeStateApi = container.resolve(InjectTokens.RemoteConfigRuntimeState);
+      sinon.stub(remoteConfig, 'populateFromExisting').resolves();
+      sinon.stub(remoteConfig, 'configuration').get(() => ({
+        ledger: {phase: LedgerPhase.UNINITIALIZED},
+        state: {consensusNodes: {node1: {}}},
+      }));
+
+      const deploymentCommand: DeploymentCommand = container.resolve(InjectTokens.DeploymentCommand);
+      const context: NetworkStateContext = {
+        config: {deployment: deploymentName, numberOfConsensusNodes, quiet, namespace},
+      } as unknown as NetworkStateContext;
+
+      await deploymentCommand.checkNetworkState().task(context, {} as NetworkStateTaskWrapper);
+      return context;
+    };
+
+    it('should default to zero consensus nodes when --num-consensus-nodes is omitted in quiet mode', async (): Promise<void> => {
+      const context: NetworkStateContext = await runCheckNetworkState();
+
+      expect(context.config.numberOfConsensusNodes).to.equal(0);
+      expect(context.config.nodeAliases).to.deep.equal([]);
+    });
+
+    it('should prompt for --num-consensus-nodes instead of defaulting to zero when not in quiet mode', async (): Promise<void> => {
+      const configManager: ConfigManager = container.resolve(InjectTokens.ConfigManager);
+      const executePrompt: SinonStub = sinon.stub(configManager, 'executePrompt').resolves();
+      const getFlag: SinonStub = sinon.stub(configManager, 'getFlag').callThrough();
+      getFlag.withArgs(flags.numberOfConsensusNodes).returns(2);
+
+      const context: NetworkStateContext = await runCheckNetworkState(undefined, false, false);
+
+      expect(executePrompt).to.have.been.calledOnce;
+      expect(context.config.numberOfConsensusNodes).to.equal(2);
+      expect(context.config.nodeAliases).to.deep.equal(['node2', 'node3']);
+    });
+
+    it('should accept an explicit --num-consensus-nodes 0 in quiet mode', async (): Promise<void> => {
+      const context: NetworkStateContext = await runCheckNetworkState(0);
+
+      expect(context.config.numberOfConsensusNodes).to.equal(0);
+      expect(context.config.nodeAliases).to.deep.equal([]);
+    });
+
+    it('should still require --num-consensus-nodes for the first cluster in quiet mode', async (): Promise<void> => {
+      let thrown: unknown;
+      try {
+        await runCheckNetworkState(undefined, true);
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect((thrown as SoloError)?.constructor.name).to.equal('ConsensusNodeCountRequiredError');
+    });
+
+    it('should accept an explicit --num-consensus-nodes 0 for the first cluster in quiet mode', async (): Promise<void> => {
+      const context: NetworkStateContext = await runCheckNetworkState(0, true);
+
+      expect(context.config.nodeAliases).to.deep.equal([]);
+    });
+
+    it('should number new consensus nodes after the existing ones', async (): Promise<void> => {
+      const context: NetworkStateContext = await runCheckNetworkState(2);
+
+      expect(context.config.nodeAliases).to.deep.equal(['node2', 'node3']);
     });
   });
 });

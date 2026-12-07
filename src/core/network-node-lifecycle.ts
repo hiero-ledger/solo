@@ -8,6 +8,7 @@ import {type Container} from '../integration/kube/resources/container/container.
 import {type Context} from '../types/index.js';
 import {type NodeAlias} from '../types/aliases.js';
 import {SoloErrors} from './errors/solo-errors.js';
+import {ConsensusNodePathTemplates} from './consensus-node-path-templates.js';
 
 /**
  * Builds the shell commands Solo runs in the root container to control the consensus node process.
@@ -222,5 +223,20 @@ export class NetworkNodeLifecycle {
    */
   public static buildChangeOwnerCommand(path: string): string {
     return `if [ "$(id -u)" = "0" ]; then chown -R hedera:hedera ${path}; fi`;
+  }
+
+  /**
+   * Restores genesis-network.json from the archive the consensus node moves it into once it has started. The copy runs
+   * as root, so the new file is owned by root and the node, running as hedera, is denied access to it; ownership is
+   * handed back so the node can read the genesis network on its next start.
+   */
+  public static buildRestoreGenesisNetworkCommand(): string {
+    const archive: string = ConsensusNodePathTemplates.ARCHIVE_GENESIS_NETWORK_JSON;
+    const genesis: string = ConsensusNodePathTemplates.GENESIS_NETWORK_JSON;
+    return (
+      `if [ -f ${archive} ]; then ` +
+      `cp ${archive} ${genesis}; ${NetworkNodeLifecycle.buildChangeOwnerCommand(genesis)}; ` +
+      `else echo "ERROR: missing ${archive}" >&2; exit 1; fi`
+    );
   }
 }
