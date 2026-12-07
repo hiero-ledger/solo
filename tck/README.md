@@ -93,10 +93,12 @@ while observing is `environment`. There is no release fallback.
 
 ## Action interface
 
-`tck/action.yml` exposes `component`, `candidate-packages`, `solo-version`, the two companion overrides above and
-`companion-builds`.
-It selects Node 22, runs the lane, and uploads its evidence even when the run fails. It needs only `contents: read`
-and no secrets. The caller builds its candidate and owns its 30-minute job deadline, build included.
+`tck/action.yml` exposes `component`, `candidate-packages`, `solo-version`, the two companion overrides above,
+`companion-builds` and `artifact-name`.
+It selects Node 22, runs the lane, and uploads its evidence even when the run fails, as `solo-tck-<component>-<run
+attempt>` unless `artifact-name` names it. A workflow run that calls the kit more than once, such as a matrix, needs a
+unique `artifact-name` per call. The action needs only `contents: read` and no secrets. The caller builds its
+candidate and owns its 30-minute job deadline, build included.
 
 The action's shared release identifies its source. `solo-versions.json` independently records the qualified default
 and supported CLI releases, which can differ from the action version. Only Solo's release workflow writes it, from
@@ -128,6 +130,14 @@ design §6.3 and §6.4). `src/release.mjs` holds each step:
    assets and `releases/latest`.
 
 Run the workflow by hand (`workflow_dispatch` with the version being released) to verify without releasing.
+
+## Kit development check
+
+A pull request that changes `tck/` runs `.github/workflows/tck-kit-development.yaml` (design §13). It calls the kit
+through `uses: ./tck`, as a caller would, once for each release in `supported`. Solo comes from npm, and the
+candidate is the released SDK that Solo release ships, so a red run points at the kit change, not at an unreleased
+Solo or SDK. An empty `supported` list fails the check rather than skipping every lane. Release verification runs
+`src/run.mjs` directly, so this is also the only check that exercises `action.yml` before the kit ships.
 
 ## Contract and reports
 

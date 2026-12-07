@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Solo TCK kit development
+# Runs a kit change through the composite action, as callers will, before it ships (design §13, "Kit development").
+# Each Solo release in tck/solo-versions.json `supported` is installed from npm, with the released SDK that release
+# ships as the js-sdk candidate, so a red run names the kit change rather than an unreleased Solo or SDK.
+on:
+  pull_request:
+    paths:
+      - tck/**
+      - .github/workflows/tck-kit-development.yaml
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  plan:
+    name: Plan
+    runs-on: hiero-solo-linux-medium
+    timeout-minutes: 5
+    outputs:
+      supported: ${{ steps.plan.outputs.supported }}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: List supported Solo releases
+        id: plan
+        # An empty list would skip every lane and leave a green check that tested nothing.
+        run: |
+          supported=$(jq -c '.supported' tck/solo-versions.json)
+          if [[ "${supported}" == '[]' ]]; then
+            echo '::error::tck/solo-versions.json lists no supported Solo release to test the kit against'
+            exit 1
+          fi
+          echo "supported=${supported}" >> "${GITHUB_OUTPUT}"
+  lane:
+    name: js-sdk lane (Solo ${{ matrix.solo }})
+    needs: plan
+    runs-on: hiero-solo-linux-large
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        solo: ${{ fromJSON(needs.plan.outputs.supported) }}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Use Node 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Setup Kind
+        uses: $/.github/actions/setup-kind
+        with:
+          version: 'v0.29.0'
+          kubectl-version: 'v1.32.2'
+      - name: Pack the released SDK candidate
+        env:
+          SOLO: ${{ matrix.solo }}
+        run: node tck/src/release.mjs sdk --solo "${SOLO}" --out "${RUNNER_TEMP}/sdk-candidate"
+      - name: Run the kit
+        uses: ./tck
+        with:
+          component: js-sdk
+          candidate-packages: ${{ runner.temp }}/sdk-candidate
+          solo-version: ${{ matrix.solo }}
+          artifact-name: solo-tck-js-sdk-solo-${{ matrix.solo }}-${{ github.run_attempt }}
