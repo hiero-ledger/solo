@@ -16,9 +16,9 @@ import * as constants from './src/core/constants.js';
 export const HELM_VERSION: string = 'v4.3.1';
 export const KIND_VERSION: string = 'v0.29.0';
 export const PODMAN_VERSION: string = 'v5.6.0';
-// Podman release installed through Homebrew on Linux (rootful path); use the regular formula while it matches,
-// then extract the historical formula until the pin is updated.
+// Update the Linux Homebrew pin together with the homebrew-core commit publishing that version's bottles.
 export const PODMAN_BREW_VERSION: string = '6.2.0';
+export const PODMAN_BREW_CORE_REVISION: string = '8b28fce56793fa23dd10b4cc9422bb5698319445';
 export const VFKIT_VERSION: string = 'v0.6.1';
 export const GVPROXY_VERSION: string = 'v0.8.7';
 // netavark/aardvark-dns pair with the podman Homebrew installs on Linux (PODMAN_BREW_VERSION, not

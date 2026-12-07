@@ -149,7 +149,11 @@ export class ClusterTaskManager extends ShellRunner {
             this.logger.info(`Podman already installed: ${podmanVersion}`);
           } catch {
             this.logger.info('Podman not found, installing Podman...');
-            await this.brewPackageManager.installPinnedPackage(constants.PODMAN, version.PODMAN_BREW_VERSION);
+            await this.brewPackageManager.installPinnedPackage(
+              constants.PODMAN,
+              version.PODMAN_BREW_VERSION,
+              version.PODMAN_BREW_CORE_REVISION,
+            );
           }
         },
       } as SoloListrTask<AnyObject>,

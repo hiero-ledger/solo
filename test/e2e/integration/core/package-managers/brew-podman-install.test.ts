@@ -6,7 +6,7 @@ import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {resetForTest} from '../../../../test-container.js';
-import {PODMAN_BREW_VERSION} from '../../../../../version.js';
+import {PODMAN_BREW_CORE_REVISION, PODMAN_BREW_VERSION} from '../../../../../version.js';
 import {BrewPackageManager} from '../../../../../src/core/package-managers/brew-package-manager.js';
 
 /**
@@ -95,7 +95,7 @@ describe('BrewPackageManager podman runtime validation', function (this: Mocha.S
 
     // ── Step 2: podman via brew ─────────────────────────────────────────────────
     console.log(`[podman-validation] installing Podman ${PODMAN_BREW_VERSION}`);
-    await brewPackageManager.installPinnedPackage('podman', PODMAN_BREW_VERSION);
+    await brewPackageManager.installPinnedPackage('podman', PODMAN_BREW_VERSION, PODMAN_BREW_CORE_REVISION);
     console.log('[podman-validation] brew install podman complete');
 
     // ── Step 3: verify binary ───────────────────────────────────────────────────

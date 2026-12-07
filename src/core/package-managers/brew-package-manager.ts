@@ -34,41 +34,26 @@ export class BrewPackageManager extends ShellRunner implements PackageManager {
   }
 
   /**
-   * Uses the regular Homebrew formula while it supplies the pinned version. Older pins
-   * require a versioned formula in the Solo tap, which Homebrew builds from source.
+   * Installs a bottled formula from an immutable homebrew-core revision. A Solo tap keeps the
+   * original formula name and checksums so brew can fetch the published bottle and its dependencies.
    */
-  public async installPinnedPackage(formula: string, version: string): Promise<void> {
+  public async installPinnedPackage(formula: string, version: string, coreRevision: string): Promise<void> {
+    const tap: string = `${BrewPackageManager.PINNED_TAP}-${formula}-${version.replaceAll('.', '-')}`;
     const profile: {commandProfile: SubprocessCommandProfile} = {commandProfile: SubprocessCommandProfile.BREW};
-    const information: string[] = await this.run('brew', ['info', '--json=v2', formula], profile);
-    const {formulae}: {formulae: {versions: {stable: string}}[]} = JSON.parse(information.join('\n'));
-    if (formulae[0].versions.stable === version) {
-      // Install using the same metadata we just checked.
-      await this.run('brew', ['install', formula], {
-        ...profile,
-        environmentVariablesToAppend: {HOMEBREW_NO_AUTO_UPDATE: '1'},
-      });
-      return;
+    const [tapDirectory]: string[] = await this.run('brew', ['--repository', tap], profile);
+    const formulaDirectory: string = PathEx.join(tapDirectory, 'Formula');
+    fs.mkdirSync(formulaDirectory, {recursive: true});
+    const temporaryDirectory: string = fs.mkdtempSync(PathEx.join(tapDirectory, '.download-'));
+    const formulaFileName: string = `${formula}.rb`;
+    const temporaryFile: string = PathEx.join(temporaryDirectory, formulaFileName);
+    try {
+      const url: string = `https://raw.githubusercontent.com/Homebrew/homebrew-core/${coreRevision}/Formula/${formula[0]}/${formulaFileName}`;
+      await this.run('curl', ['-fsSL', '--retry', '3', '--output', temporaryFile, url]);
+      fs.renameSync(temporaryFile, PathEx.join(formulaDirectory, formulaFileName));
+      await this.run('brew', ['install', '--force-bottle', `${tap}/${formula}`], profile);
+    } finally {
+      fs.rmSync(temporaryDirectory, {recursive: true, force: true});
     }
-
-    const versionedName: string = `${formula}@${version}`;
-    const tapFormula: string = `${BrewPackageManager.PINNED_TAP}/${versionedName}`;
-    const installed: string[] = await this.run('brew', ['list', '--formula', '--versions'], profile);
-    if (!installed.some((line: string): boolean => line.split(/\s+/, 1)[0] === versionedName)) {
-      // API-mode Homebrew needs the core Git history for extraction.
-      await this.run('brew', ['tap', '--force', 'homebrew/core'], profile);
-      const taps: string[] = await this.run('brew', ['tap'], profile);
-      if (!taps.includes(BrewPackageManager.PINNED_TAP)) {
-        await this.run('brew', ['tap-new', '--no-git', BrewPackageManager.PINNED_TAP], profile);
-      }
-      await this.run(
-        'brew',
-        ['extract', '--force', `--version=${version}`, formula, BrewPackageManager.PINNED_TAP],
-        profile,
-      );
-      await this.run('brew', ['install', tapFormula], profile);
-    }
-    // A versioned keg can be installed but unlinked, including after an interrupted run.
-    await this.run('brew', ['link', '--force', tapFormula], profile);
   }
 
   public async uninstallPackages(dependencies: string[]): Promise<void> {
