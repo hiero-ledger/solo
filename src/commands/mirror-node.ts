@@ -459,7 +459,7 @@ export class MirrorNodeCommand extends BaseCommand {
     const configuration: RemoteConfig = this.remoteConfig.configuration;
     const blockNodeSchemas: ReadonlyArray<Readonly<BlockNodeStateSchema>> = configuration.components.state.blockNodes;
     const sameClusterBlockNodeSchemas: ReadonlyArray<Readonly<BlockNodeStateSchema>> = blockNodeSchemas.filter(
-      (blockNode): boolean => blockNode.metadata.cluster === config.clusterReference,
+      (blockNode): boolean => blockNode.cluster === config.clusterReference,
     );
 
     if (blockNodeSchemas.length === 0) {
@@ -518,8 +518,8 @@ export class MirrorNodeCommand extends BaseCommand {
     const blockNodeFqdnList: {host: string; port: number}[] = [];
 
     for (const blockNode of sameClusterBlockNodeSchemas) {
-      const id: ComponentId = blockNode.metadata.id;
-      const clusterReference: ClusterReferenceName = blockNode.metadata.cluster;
+      const id: ComponentId = blockNode.id;
+      const clusterReference: ClusterReferenceName = blockNode.cluster;
 
       const cluster: Readonly<ClusterSchema> = clusterSchemas.find(
         (cluster): boolean => cluster.name === clusterReference,
@@ -530,7 +530,7 @@ export class MirrorNodeCommand extends BaseCommand {
       }
 
       const serviceName: string = Templates.renderBlockNodeName(id);
-      const namespace: NamespaceNameAsString = blockNode.metadata.namespace;
+      const namespace: NamespaceNameAsString = blockNode.namespace;
       const dnsBaseDomain: string = cluster.dnsBaseDomain;
 
       const fqdn: string = Templates.renderSvcFullyQualifiedDomainName(serviceName, namespace, dnsBaseDomain);
@@ -1053,7 +1053,7 @@ export class MirrorNodeCommand extends BaseCommand {
 
     if (commandType === MirrorNodeCommandType.ADD) {
       this.remoteConfig.configuration.components.changeComponentPhase(
-        (config as MirrorNodeDeployConfigClass).newMirrorNodeComponent.metadata.id,
+        (config as MirrorNodeDeployConfigClass).newMirrorNodeComponent.id,
         ComponentTypes.MirrorNode,
         DeploymentPhase.DEPLOYED,
       );
@@ -1982,9 +1982,9 @@ export class MirrorNodeCommand extends BaseCommand {
               config.namespace,
             );
 
-            config.newMirrorNodeComponent.metadata.phase = DeploymentPhase.REQUESTED;
+            config.newMirrorNodeComponent.phase = DeploymentPhase.REQUESTED;
 
-            config.id = config.newMirrorNodeComponent.metadata.id;
+            config.id = config.newMirrorNodeComponent.id;
             config.installSharedResources = false;
 
             const useMirrorNodeLegacyReleaseName: boolean = process.env.USE_MIRROR_NODE_LEGACY_RELEASE_NAME === 'true';
@@ -2960,13 +2960,13 @@ export class MirrorNodeCommand extends BaseCommand {
         const postgresComponents: PostgresStateSchema[] =
           this.remoteConfig.configuration.components.getComponentByType<PostgresStateSchema>(ComponentTypes.Postgres);
         for (const component of postgresComponents) {
-          this.remoteConfig.configuration.components.removeComponent(component.metadata.id, ComponentTypes.Postgres);
+          this.remoteConfig.configuration.components.removeComponent(component.id, ComponentTypes.Postgres);
         }
 
         const redisComponents: RedisStateSchema[] =
           this.remoteConfig.configuration.components.getComponentByType<RedisStateSchema>(ComponentTypes.Redis);
         for (const component of redisComponents) {
-          this.remoteConfig.configuration.components.removeComponent(component.metadata.id, ComponentTypes.Redis);
+          this.remoteConfig.configuration.components.removeComponent(component.id, ComponentTypes.Redis);
         }
 
         await this.remoteConfig.persist();
@@ -3025,9 +3025,7 @@ export class MirrorNodeCommand extends BaseCommand {
       this.remoteConfig.isLoaded() &&
       this.remoteConfig.configuration.components.state.mirrorNodes.some(
         (mirrorNode: MirrorNodeStateSchema): boolean =>
-          mirrorNode.metadata.id !== id &&
-          mirrorNode.metadata.cluster === clusterReference &&
-          mirrorNode.metadata.namespace === namespace.name,
+          mirrorNode.id !== id && mirrorNode.cluster === clusterReference && mirrorNode.namespace === namespace.name,
       )
     );
   }
@@ -3043,7 +3041,7 @@ export class MirrorNodeCommand extends BaseCommand {
       throw new SoloErrors.system.mirrorNodeNotInRemoteConfig();
     }
 
-    return this.remoteConfig.configuration.components.state.mirrorNodes[0].metadata.id;
+    return this.remoteConfig.configuration.components.state.mirrorNodes[0].id;
   }
 
   private async inferDestroyData(namespace: NamespaceName, context: Context): Promise<InferredData> {
