@@ -84,21 +84,6 @@ export const UPGRADE_FLAGS: CommandFlags = {
   ],
 };
 
-export const UPGRADE_PREPARE_FLAGS: CommandFlags = {
-  required: [...COMMON_UPGRADE_FLAGS_REQUIRED_FLAGS, flags.outputDir],
-  optional: [...COMMON_UPGRADE_FLAGS_OPTIONAL_FLAGS, ...UPGRADE_CONFIG_FILE_FLAGS],
-};
-
-export const UPGRADE_SUBMIT_TRANSACTIONS_FLAGS: CommandFlags = {
-  required: [...COMMON_UPGRADE_FLAGS_REQUIRED_FLAGS, flags.inputDir],
-  optional: [...COMMON_UPGRADE_FLAGS_OPTIONAL_FLAGS],
-};
-
-export const UPGRADE_EXECUTE_FLAGS: CommandFlags = {
-  required: [...COMMON_UPGRADE_FLAGS_REQUIRED_FLAGS, flags.inputDir],
-  optional: [...COMMON_UPGRADE_FLAGS_OPTIONAL_FLAGS, ...UPGRADE_CONFIG_FILE_FLAGS],
-};
-
 export const UPDATE_FLAGS: CommandFlags = {
   required: [...COMMON_UPDATE_FLAGS_REQUIRED_FLAGS, flags.nodeAlias],
   optional: [
@@ -110,29 +95,6 @@ export const UPDATE_FLAGS: CommandFlags = {
     flags.gossipPublicKey,
     flags.tlsPrivateKey,
   ],
-};
-
-export const UPDATE_PREPARE_FLAGS: CommandFlags = {
-  required: [...COMMON_UPDATE_FLAGS_REQUIRED_FLAGS, flags.outputDir, flags.nodeAlias],
-  optional: [
-    ...COMMON_UPDATE_FLAGS_OPTIONAL_FLAGS,
-    flags.newAdminKey,
-    flags.newAccountNumber,
-    flags.tlsPublicKey,
-    flags.gossipPrivateKey,
-    flags.gossipPublicKey,
-    flags.tlsPrivateKey,
-  ],
-};
-
-export const UPDATE_SUBMIT_TRANSACTIONS_FLAGS: CommandFlags = {
-  required: [...COMMON_UPDATE_FLAGS_REQUIRED_FLAGS, flags.inputDir],
-  optional: [...COMMON_UPDATE_FLAGS_OPTIONAL_FLAGS],
-};
-
-export const UPDATE_EXECUTE_FLAGS: CommandFlags = {
-  required: [...COMMON_UPDATE_FLAGS_REQUIRED_FLAGS, flags.inputDir],
-  optional: [...COMMON_UPDATE_FLAGS_OPTIONAL_FLAGS, flags.adminKey, flags.newAdminKey, flags.newAccountNumber],
 };
 
 const COMMON_DESTROY_REQUIRED_FLAGS: CommandFlag[] = [flags.nodeAlias];
@@ -200,38 +162,8 @@ export const DESTROY_FLAGS: CommandFlags = {
   optional: [...COMMON_DESTROY_OPTIONAL_FLAGS],
 };
 
-export const DESTROY_PREPARE_FLAGS: CommandFlags = {
-  required: [...COMMON_DESTROY_REQUIRED_FLAGS, flags.outputDir],
-  optional: [...COMMON_DESTROY_OPTIONAL_FLAGS],
-};
-
-export const DESTROY_SUBMIT_TRANSACTIONS_FLAGS: CommandFlags = {
-  required: [...COMMON_DESTROY_REQUIRED_FLAGS, flags.inputDir],
-  optional: [...COMMON_DESTROY_OPTIONAL_FLAGS],
-};
-
-export const DESTROY_EXECUTE_FLAGS: CommandFlags = {
-  required: [...COMMON_DESTROY_REQUIRED_FLAGS, flags.inputDir],
-  optional: [...COMMON_DESTROY_OPTIONAL_FLAGS],
-};
-
 export const ADD_FLAGS: CommandFlags = {
   required: [...COMMON_ADD_REQUIRED_FLAGS],
-  optional: [...COMMON_ADD_OPTIONAL_FLAGS, flags.adminKey, flags.haproxyIps, flags.envoyIps],
-};
-
-export const ADD_PREPARE_FLAGS: CommandFlags = {
-  required: [...COMMON_ADD_REQUIRED_FLAGS, flags.outputDir],
-  optional: [...COMMON_ADD_OPTIONAL_FLAGS, flags.adminKey],
-};
-
-export const ADD_SUBMIT_TRANSACTIONS_FLAGS: CommandFlags = {
-  required: [...COMMON_ADD_REQUIRED_FLAGS, flags.inputDir],
-  optional: [...COMMON_ADD_OPTIONAL_FLAGS],
-};
-
-export const ADD_EXECUTE_FLAGS: CommandFlags = {
-  required: [...COMMON_ADD_REQUIRED_FLAGS, flags.inputDir],
   optional: [...COMMON_ADD_OPTIONAL_FLAGS, flags.adminKey, flags.haproxyIps, flags.envoyIps],
 };
 

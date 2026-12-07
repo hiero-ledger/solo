@@ -6,9 +6,8 @@ import {Flags} from '../../../../src/commands/flags.js';
 import {type NodeAlias} from '../../../../src/types/aliases.js';
 
 export class NodeUpdateTest extends BaseCommandTest {
-  public static soloNodeUpdatePrepareArgv(
+  public static soloNodeUpdateArgv(
     deployment: string,
-    outputDirectory: string,
     cacheDirectory: string,
     options: {
       nodeAlias: NodeAlias;
@@ -25,10 +24,8 @@ export class NodeUpdateTest extends BaseCommandTest {
     const argv: string[] = newArgv();
     argv.push(
       ConsensusCommandDefinition.COMMAND_NAME,
-      ConsensusCommandDefinition.DEV_NODE_UPDATE_SUBCOMMAND_NAME,
-      ConsensusCommandDefinition.DEV_NODE_PREPARE,
-      optionFromFlag(Flags.outputDir),
-      outputDirectory,
+      ConsensusCommandDefinition.NODE_SUBCOMMAND_NAME,
+      ConsensusCommandDefinition.NODE_UPDATE,
       optionFromFlag(Flags.deployment),
       deployment,
       optionFromFlag(Flags.nodeAlias),
@@ -45,48 +42,6 @@ export class NodeUpdateTest extends BaseCommandTest {
       options.gossipPublicKey,
       optionFromFlag(Flags.gossipPrivateKey),
       options.gossipPrivateKey,
-      optionFromFlag(Flags.cacheDir),
-      cacheDirectory,
-    );
-
-    return argv;
-  }
-
-  public static soloNodeUpdateSubmitArgv(deployment: string, inputDirectory: string, cacheDirectory: string): string[] {
-    const {newArgv, optionFromFlag} = NodeUpdateTest;
-
-    const argv: string[] = newArgv();
-    argv.push(
-      ConsensusCommandDefinition.COMMAND_NAME,
-      ConsensusCommandDefinition.DEV_NODE_UPDATE_SUBCOMMAND_NAME,
-      ConsensusCommandDefinition.DEV_NODE_SUBMIT_TRANSACTION,
-      optionFromFlag(Flags.inputDir),
-      inputDirectory,
-      optionFromFlag(Flags.deployment),
-      deployment,
-      optionFromFlag(Flags.cacheDir),
-      cacheDirectory,
-    );
-
-    return argv;
-  }
-
-  public static soloNodeUpdateExecuteArgv(
-    deployment: string,
-    inputDirectory: string,
-    cacheDirectory: string,
-  ): string[] {
-    const {newArgv, optionFromFlag} = NodeUpdateTest;
-
-    const argv: string[] = newArgv();
-    argv.push(
-      ConsensusCommandDefinition.COMMAND_NAME,
-      ConsensusCommandDefinition.DEV_NODE_UPDATE_SUBCOMMAND_NAME,
-      ConsensusCommandDefinition.DEV_NODE_EXECUTE,
-      optionFromFlag(Flags.inputDir),
-      inputDirectory,
-      optionFromFlag(Flags.deployment),
-      deployment,
       optionFromFlag(Flags.cacheDir),
       cacheDirectory,
     );

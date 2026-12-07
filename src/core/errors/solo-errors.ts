@@ -75,14 +75,12 @@ import {NodeCreateTransactionErrorSoloError} from './classes/component/node-crea
 import {AccountBalanceQueryFailedSoloError} from './classes/component/account-balance-query-failed-solo-error.js';
 import {ConfigFileNotFoundSoloError} from './classes/validation/config-file-not-found-solo-error.js';
 import {GrpcEndpointsRequiredSoloError} from './classes/validation/grpc-endpoints-required-solo-error.js';
-import {InputDirectoryNotSpecifiedSoloError} from './classes/validation/input-directory-not-specified-solo-error.js';
 import {LocalBuildMissingSubdirectoriesSoloError} from './classes/validation/local-build-missing-subdirectories-solo-error.js';
 import {LocalBuildNoJarFilesSoloError} from './classes/validation/local-build-no-jar-files-solo-error.js';
 import {LocalBuildPathNotFoundSoloError} from './classes/validation/local-build-path-not-found-solo-error.js';
 import {NodeJarFilesNotInContainerSoloError} from './classes/validation/node-jar-files-not-in-container-solo-error.js';
 import {NodeVersionMismatchSoloError} from './classes/validation/node-version-mismatch-solo-error.js';
 import {NonInteractivePromptSoloError} from './classes/validation/non-interactive-prompt-solo-error.js';
-import {OutputDirectoryNotSpecifiedSoloError} from './classes/validation/output-directory-not-specified-solo-error.js';
 import {PvcFlagNotEnabledSoloError} from './classes/validation/pvc-flag-not-enabled-solo-error.js';
 import {UpgradeVersionNotFoundSoloError} from './classes/validation/upgrade-version-not-found-solo-error.js';
 import {UpgradeSystemFileWithZipFileSoloError} from './classes/validation/upgrade-system-file-with-zip-file-solo-error.js';
@@ -667,8 +665,6 @@ export class SoloErrors {
     readonly localBuildNoJarFiles: typeof LocalBuildNoJarFilesSoloError;
     readonly nodeJarFilesNotInContainer: typeof NodeJarFilesNotInContainerSoloError;
     readonly grpcEndpointsRequired: typeof GrpcEndpointsRequiredSoloError;
-    readonly outputDirectoryNotSpecified: typeof OutputDirectoryNotSpecifiedSoloError;
-    readonly inputDirectoryNotSpecified: typeof InputDirectoryNotSpecifiedSoloError;
     readonly wrapsKeyPathNotFound: typeof WrapsKeyPathNotFoundSoloError;
     readonly configFileNotFound: typeof ConfigFileNotFoundSoloError;
     readonly nodeVersionMismatch: typeof NodeVersionMismatchSoloError;
@@ -764,8 +760,6 @@ export class SoloErrors {
     localBuildNoJarFiles: LocalBuildNoJarFilesSoloError,
     nodeJarFilesNotInContainer: NodeJarFilesNotInContainerSoloError,
     grpcEndpointsRequired: GrpcEndpointsRequiredSoloError,
-    outputDirectoryNotSpecified: OutputDirectoryNotSpecifiedSoloError,
-    inputDirectoryNotSpecified: InputDirectoryNotSpecifiedSoloError,
     wrapsKeyPathNotFound: WrapsKeyPathNotFoundSoloError,
     configFileNotFound: ConfigFileNotFoundSoloError,
     nodeVersionMismatch: NodeVersionMismatchSoloError,

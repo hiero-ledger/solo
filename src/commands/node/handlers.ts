@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import {addFlagsToArgv, Helpers} from '../../core/helpers.js';
+import {addFlagsToArgv} from '../../core/helpers.js';
 import * as NodeFlags from './flags.js';
 import {type NodeCommandConfigs} from './configs.js';
 import * as constants from '../../core/constants.js';
@@ -10,7 +10,6 @@ import {type Lock} from '../../core/lock/lock.js';
 import {type LeaseWrapper} from './lease-wrapper.js';
 import {type NodeCommandTasks} from './tasks.js';
 import {NodeSubcommandType} from '../../core/enumerations.js';
-import {NodeHelper} from './helper.js';
 import {AnyListrContext, type ArgvStruct, type NodeAlias, type NodeAliases} from '../../types/aliases.js';
 import chalk from 'chalk';
 import {type ComponentId, type Optional, type SoloListr, type SoloListrTask} from '../../types/index.js';
@@ -88,10 +87,6 @@ export class NodeCommandHandlers extends CommandHandler {
     this.zippy = patchInject(zippy, InjectTokens.Zippy, this.constructor.name);
   }
 
-  private static readonly ADD_CONTEXT_FILE: string = 'node-add.json';
-  private static readonly DESTROY_CONTEXT_FILE: string = 'node-destroy.json';
-  private static readonly UPDATE_CONTEXT_FILE: string = 'node-update.json';
-  private static readonly UPGRADE_CONTEXT_FILE: string = 'node-upgrade.json';
   // CN does not signal when the final block has been flushed to the block node after a freeze.
   // Without this delay, stopNodes races the in-flight blocks and the block node may miss the
   // last block before the freeze boundary, causing a gap in mirror node ingestion.
@@ -596,133 +591,6 @@ export class NodeCommandHandlers extends CommandHandler {
     return true;
   }
 
-  public async updatePrepare(argv: ArgvStruct): Promise<boolean> {
-    argv = addFlagsToArgv(argv, NodeFlags.UPDATE_PREPARE_FLAGS);
-    const leaseWrapper: LeaseWrapper = {lease: undefined};
-
-    await this.commandAction(
-      argv,
-      [
-        this.tasks.loadConfiguration(argv, leaseWrapper, this.leaseManager),
-        ...this.updatePrepareTasks(argv, leaseWrapper.lease),
-        this.tasks.saveContextData(argv, NodeCommandHandlers.UPDATE_CONTEXT_FILE, NodeHelper.updateSaveContextParser),
-      ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
-      'Error in preparing consensus node update',
-      leaseWrapper.lease,
-    );
-
-    return true;
-  }
-
-  public async updateSubmitTransactions(argv: ArgvStruct): Promise<boolean> {
-    const leaseWrapper: LeaseWrapper = {lease: undefined};
-    argv = addFlagsToArgv(argv, NodeFlags.UPDATE_SUBMIT_TRANSACTIONS_FLAGS);
-
-    await this.commandAction(
-      argv,
-      [
-        this.tasks.loadConfiguration(argv, leaseWrapper, this.leaseManager),
-        this.tasks.initialize(argv, this.configs.updateConfigBuilder.bind(this.configs), leaseWrapper.lease),
-        this.tasks.loadContextData(argv, NodeCommandHandlers.UPDATE_CONTEXT_FILE, NodeHelper.updateLoadContextParser),
-        ...this.updateSubmitTransactionsTasks(),
-      ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
-      'Error in submitting transactions for consensus node update',
-      leaseWrapper.lease,
-    );
-
-    return true;
-  }
-
-  public async updateExecute(argv: ArgvStruct): Promise<boolean> {
-    const leaseWrapper: LeaseWrapper = {lease: undefined};
-    argv = addFlagsToArgv(argv, NodeFlags.UPDATE_EXECUTE_FLAGS);
-
-    await this.commandAction(
-      argv,
-      [
-        this.tasks.loadConfiguration(argv, leaseWrapper, this.leaseManager),
-        this.tasks.initialize(
-          argv,
-          this.configs.updateConfigBuilder.bind(this.configs),
-          leaseWrapper.lease,
-
-          false,
-        ),
-        this.tasks.loadContextData(argv, NodeCommandHandlers.UPDATE_CONTEXT_FILE, NodeHelper.updateLoadContextParser),
-        ...this.updateExecuteTasks(),
-      ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
-      'Error in executing network upgrade',
-      leaseWrapper.lease,
-    );
-
-    return true;
-  }
-
-  public async upgradePrepare(argv: ArgvStruct): Promise<boolean> {
-    argv = addFlagsToArgv(argv, NodeFlags.UPGRADE_PREPARE_FLAGS);
-    const leaseWrapper: LeaseWrapper = {lease: undefined};
-    await this.commandAction(
-      argv,
-      [
-        this.tasks.loadConfiguration(argv, leaseWrapper, this.leaseManager),
-        ...this.upgradePrepareTasks(argv, leaseWrapper.lease),
-        this.tasks.saveContextData(argv, NodeCommandHandlers.UPGRADE_CONTEXT_FILE, NodeHelper.upgradeSaveContextParser),
-      ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
-      'Error in preparing node upgrade',
-      leaseWrapper.lease,
-    );
-    return true;
-  }
-
-  public async upgradeSubmitTransactions(argv: ArgvStruct): Promise<boolean> {
-    const leaseWrapper: LeaseWrapper = {lease: undefined};
-    argv = addFlagsToArgv(argv, NodeFlags.UPGRADE_SUBMIT_TRANSACTIONS_FLAGS);
-
-    await this.commandAction(
-      argv,
-      [
-        this.tasks.loadConfiguration(argv, leaseWrapper, this.leaseManager),
-        this.tasks.initialize(argv, this.configs.upgradeConfigBuilder.bind(this.configs), leaseWrapper.lease),
-        this.tasks.loadContextData(argv, NodeCommandHandlers.UPGRADE_CONTEXT_FILE, NodeHelper.upgradeLoadContextParser),
-        ...this.upgradeSubmitTransactionsTasks(),
-      ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
-      'Error in submitting transactions for node upgrade',
-      leaseWrapper.lease,
-    );
-
-    return true;
-  }
-
-  public async upgradeExecute(argv: ArgvStruct): Promise<boolean> {
-    const leaseWrapper: LeaseWrapper = {lease: undefined};
-    argv = addFlagsToArgv(argv, NodeFlags.UPGRADE_EXECUTE_FLAGS);
-    await this.commandAction(
-      argv,
-      [
-        this.tasks.loadConfiguration(argv, leaseWrapper, this.leaseManager),
-        this.tasks.initialize(
-          argv,
-          this.configs.upgradeConfigBuilder.bind(this.configs),
-          leaseWrapper.lease,
-
-          false,
-        ),
-        this.tasks.loadContextData(argv, NodeCommandHandlers.UPGRADE_CONTEXT_FILE, NodeHelper.upgradeLoadContextParser),
-        ...this.upgradeExecuteTasks(),
-      ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
-      'Error in executing network upgrade',
-      leaseWrapper.lease,
-    );
-
-    return true;
-  }
-
   public async upgrade(argv: ArgvStruct): Promise<boolean> {
     argv = addFlagsToArgv(argv, NodeFlags.UPGRADE_FLAGS);
     const leaseWrapper: LeaseWrapper = {lease: undefined};
@@ -761,65 +629,6 @@ export class NodeCommandHandlers extends CommandHandler {
     return true;
   }
 
-  public async destroyPrepare(argv: ArgvStruct): Promise<boolean> {
-    argv = addFlagsToArgv(argv, NodeFlags.DESTROY_PREPARE_FLAGS);
-    const leaseWrapper: LeaseWrapper = {lease: undefined};
-
-    await this.commandAction(
-      argv,
-      [
-        this.tasks.loadConfiguration(argv, leaseWrapper, this.leaseManager),
-        ...this.destroyPrepareTaskList(argv, leaseWrapper.lease),
-        this.tasks.saveContextData(argv, NodeCommandHandlers.DESTROY_CONTEXT_FILE, NodeHelper.deleteSaveContextParser),
-      ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
-      'Error in preparing to destroy a node',
-      leaseWrapper.lease,
-    );
-
-    return true;
-  }
-
-  public async destroySubmitTransactions(argv: ArgvStruct): Promise<boolean> {
-    argv = addFlagsToArgv(argv, NodeFlags.DESTROY_SUBMIT_TRANSACTIONS_FLAGS);
-    const leaseWrapper: LeaseWrapper = {lease: undefined};
-
-    await this.commandAction(
-      argv,
-      [
-        this.tasks.loadConfiguration(argv, leaseWrapper, this.leaseManager),
-        this.tasks.initialize(argv, this.configs.destroyConfigBuilder.bind(this.configs), leaseWrapper.lease),
-        this.tasks.loadContextData(argv, NodeCommandHandlers.DESTROY_CONTEXT_FILE, NodeHelper.deleteLoadContextParser),
-        ...this.destroySubmitTransactionsTaskList(),
-      ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
-      'Error in deleting a node',
-      leaseWrapper.lease,
-    );
-
-    return true;
-  }
-
-  public async destroyExecute(argv: ArgvStruct): Promise<boolean> {
-    argv = addFlagsToArgv(argv, NodeFlags.DESTROY_EXECUTE_FLAGS);
-    const leaseWrapper: LeaseWrapper = {lease: undefined};
-
-    await this.commandAction(
-      argv,
-      [
-        this.tasks.loadConfiguration(argv, leaseWrapper, this.leaseManager),
-        this.tasks.initialize(argv, this.configs.destroyConfigBuilder.bind(this.configs), leaseWrapper.lease, false),
-        this.tasks.loadContextData(argv, NodeCommandHandlers.DESTROY_CONTEXT_FILE, NodeHelper.deleteLoadContextParser),
-        ...this.destroyExecuteTaskList(),
-      ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
-      'Error in deleting a node',
-      leaseWrapper.lease,
-    );
-
-    return true;
-  }
-
   public async add(argv: ArgvStruct): Promise<boolean> {
     argv = addFlagsToArgv(argv, NodeFlags.ADD_FLAGS);
     const leaseWrapper: LeaseWrapper = {lease: undefined};
@@ -834,72 +643,6 @@ export class NodeCommandHandlers extends CommandHandler {
       ],
       constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in adding consensus node',
-      leaseWrapper.lease,
-    );
-
-    return true;
-  }
-
-  public async addPrepare(argv: ArgvStruct): Promise<boolean> {
-    argv = addFlagsToArgv(argv, NodeFlags.ADD_PREPARE_FLAGS);
-    const leaseWrapper: LeaseWrapper = {lease: undefined};
-
-    await this.commandAction(
-      argv,
-      [
-        this.tasks.loadConfiguration(argv, leaseWrapper, this.leaseManager),
-        ...this.addPrepareTasks(argv, leaseWrapper.lease),
-        this.tasks.saveContextData(argv, NodeCommandHandlers.ADD_CONTEXT_FILE, Helpers.addSaveContextParser),
-      ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
-      'Error in preparing node',
-      leaseWrapper.lease,
-    );
-
-    return true;
-  }
-
-  public async addSubmitTransactions(argv: ArgvStruct): Promise<boolean> {
-    argv = addFlagsToArgv(argv, NodeFlags.ADD_SUBMIT_TRANSACTIONS_FLAGS);
-    const leaseWrapper: LeaseWrapper = {lease: undefined};
-
-    await this.commandAction(
-      argv,
-      [
-        this.tasks.loadConfiguration(argv, leaseWrapper, this.leaseManager),
-        this.tasks.initialize(argv, this.configs.addConfigBuilder.bind(this.configs), leaseWrapper.lease),
-        this.tasks.loadContextData(argv, NodeCommandHandlers.ADD_CONTEXT_FILE, Helpers.addLoadContextParser),
-        ...this.addSubmitTransactionsTasks(),
-      ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
-      '`Error in submitting transactions to node',
-      leaseWrapper.lease,
-    );
-
-    return true;
-  }
-
-  public async addExecute(argv: ArgvStruct): Promise<boolean> {
-    argv = addFlagsToArgv(argv, NodeFlags.ADD_EXECUTE_FLAGS);
-    const leaseWrapper: LeaseWrapper = {lease: undefined};
-
-    await this.commandAction(
-      argv,
-      [
-        this.tasks.loadConfiguration(argv, leaseWrapper, this.leaseManager),
-        this.tasks.initialize(
-          argv,
-          this.configs.addConfigBuilder.bind(this.configs),
-          leaseWrapper.lease,
-
-          false,
-        ),
-        this.tasks.identifyExistingNodes(),
-        this.tasks.loadContextData(argv, NodeCommandHandlers.ADD_CONTEXT_FILE, Helpers.addLoadContextParser),
-        ...this.addExecuteTasks(),
-      ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
-      'Error in adding node',
       leaseWrapper.lease,
     );
 

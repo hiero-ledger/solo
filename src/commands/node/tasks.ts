@@ -5078,49 +5078,6 @@ export class NodeCommandTasks {
     serviceMap.delete(nodeAlias);
   }
 
-  public saveContextData(
-    argv: ArgvStruct,
-    targetFile: string,
-    parser: (context_: AnyListrContext) => AnyObject,
-  ): SoloListrTask<NodeUpdateContext | NodeAddContext | NodeDestroyContext> {
-    return {
-      title: 'Save context data',
-      task: (context_): void => {
-        const outputDirectory: string = argv[flags.outputDir.name];
-        if (!outputDirectory) {
-          throw new SoloErrors.validation.outputDirectoryNotSpecified();
-        }
-
-        if (!fs.existsSync(outputDirectory)) {
-          fs.mkdirSync(outputDirectory, {recursive: true});
-        }
-        const exportedContext: AnyObject = parser(context_);
-        fs.writeFileSync(PathEx.join(outputDirectory, targetFile), JSON.stringify(exportedContext));
-      },
-    };
-  }
-
-  public loadContextData(
-    argv: ArgvStruct,
-    targetFile: string,
-    parser: (context_: AnyListrContext, contextData: AnyObject) => void,
-  ): SoloListrTask<AnyListrContext> {
-    return {
-      title: 'Load context data',
-      task: (context_): void => {
-        const inputDirectory: string = argv[flags.inputDir.name];
-        if (!inputDirectory) {
-          throw new SoloErrors.validation.inputDirectoryNotSpecified();
-        }
-
-        const contextData: any = JSON.parse(
-          fs.readFileSync(PathEx.joinWithRealPath(inputDirectory, targetFile), 'utf8'),
-        );
-        parser(context_, contextData);
-      },
-    };
-  }
-
   public killNodes(nodeAliasesProperty: string): SoloListrTask<NodeAddContext> {
     return {
       title: 'Restart nodes',

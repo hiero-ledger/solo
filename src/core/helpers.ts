@@ -11,12 +11,11 @@ import {SubprocessEnvironment} from './subprocess-environment.js';
 import {SubprocessCommandProfile} from './subprocess-command-profile.js';
 import * as constants from './constants.js';
 import {PathEx} from '../business/utils/path-ex.js';
-import {PrivateKey, ServiceEndpoint, type Long} from '@hiero-ledger/sdk';
-import {type AnyYargs, type AnyListrContext, type NodeAlias, type NodeAliases} from '../types/aliases.js';
+import {ServiceEndpoint, type Long} from '@hiero-ledger/sdk';
+import {type AnyYargs, type NodeAlias, type NodeAliases} from '../types/aliases.js';
 import {type CommandFlag} from '../types/flag-types.js';
 import {type SoloLogger} from './logging/solo-logger.js';
 import {type Duration} from './time/duration.js';
-import {type NodeAddConfigClass} from '../commands/node/config-interfaces/node-add-config-class.js';
 import {type ConsensusNode} from './model/consensus-node.js';
 import {type Optional} from '../types/index.js';
 import {NamespaceName} from '../types/namespace/namespace-name.js';
@@ -35,28 +34,6 @@ import {type Container} from '../integration/kube/resources/container/container.
 import {SemanticVersion} from '../business/utils/semantic-version.js';
 import * as versions from '../../version.js';
 import {type ResolveGossipFqdnRestrictedOptions} from './resolve-gossip-fqdn-restricted-options.js';
-
-type AddLoadContext = AnyListrContext & {
-  config: NodeAddConfigClass;
-  signingCertDer: Uint8Array;
-  gossipEndpoints: ServiceEndpoint[];
-  grpcServiceEndpoints: ServiceEndpoint[];
-  adminKey: PrivateKey;
-  tlsCertHash: unknown;
-  upgradeZipHash: unknown;
-  newNode: unknown;
-};
-
-type AddLoadContextData = {
-  signingCertDer: string;
-  gossipEndpoints: string[];
-  grpcServiceEndpoints: string[];
-  adminKey: string;
-  newNode: {name: NodeAlias};
-  existingNodeAliases: NodeAliases;
-  tlsCertHash: unknown;
-  upgradeZipHash: unknown;
-};
 
 export class Helpers {
   public static readonly KIND_CONTEXT_PREFIX: string = 'kind-';
@@ -440,76 +417,6 @@ export class Helpers {
         }
       },
     );
-  }
-
-  /**
-   * Returns an object that can be written to a file without data loss.
-   * Contains fields needed for adding a new node through separate commands
-   * @param ctx
-   * @returns file writable object
-   */
-  public static addSaveContextParser(context_: AnyListrContext): Record<string, string> {
-    const exportedContext: Record<string, string> = {} as Record<string, string>;
-
-    const config: NodeAddConfigClass = context_.config as NodeAddConfigClass;
-    const exportedFields: string[] = ['tlsCertHash', 'upgradeZipHash', 'newNode'];
-
-    exportedContext.signingCertDer = context_.signingCertDer.toString();
-    exportedContext.gossipEndpoints = context_.gossipEndpoints.map(
-      (endpoint: unknown): `${string}:${string}` =>
-        `${(endpoint as ServiceEndpoint)._domainName}:${(endpoint as ServiceEndpoint)._port}`,
-    );
-    exportedContext.grpcServiceEndpoints = context_.grpcServiceEndpoints.map(
-      (endpoint: unknown): `${string}:${string}` =>
-        `${(endpoint as ServiceEndpoint)._domainName}:${(endpoint as ServiceEndpoint)._port}`,
-    );
-    exportedContext.adminKey = context_.adminKey.toString();
-    // @ts-expect-error - existingNodeAliases may not be defined on config
-    exportedContext.existingNodeAliases = config.existingNodeAliases;
-
-    for (const property of exportedFields) {
-      exportedContext[property] = context_[property];
-    }
-    return exportedContext;
-  }
-
-  /**
-   * Initializes objects in the context from a provided string
-   * Contains fields needed for adding a new node through separate commands
-   * @param ctx - accumulator object
-   * @param ctxData - data in string format
-   * @returns file writable object
-   */
-  public static addLoadContextParser(context_: AddLoadContext, contextData: AddLoadContextData): void {
-    const config: NodeAddConfigClass = context_.config;
-    context_.signingCertDer = new Uint8Array(
-      contextData.signingCertDer.split(',').map((value: string): number => Number.parseInt(value, 10)),
-    );
-    context_.gossipEndpoints = prepareEndpoints(
-      context_.config.endpointType,
-      contextData.gossipEndpoints,
-      constants.HEDERA_NODE_INTERNAL_GOSSIP_PORT,
-    );
-    context_.grpcServiceEndpoints = prepareEndpoints(
-      context_.config.endpointType,
-      contextData.grpcServiceEndpoints,
-      constants.HEDERA_NODE_EXTERNAL_GOSSIP_PORT,
-    );
-    context_.adminKey = PrivateKey.fromStringED25519(contextData.adminKey);
-    config.nodeAlias = contextData.newNode.name;
-    config.existingNodeAliases = contextData.existingNodeAliases;
-    config.allNodeAliases = [...config.existingNodeAliases, contextData.newNode.name];
-    config.newNodeAliases = [contextData.newNode.name];
-
-    const fieldsToImport: Array<'tlsCertHash' | 'upgradeZipHash' | 'newNode'> = [
-      'tlsCertHash',
-      'upgradeZipHash',
-      'newNode',
-    ];
-
-    for (const property of fieldsToImport) {
-      context_[property] = contextData[property];
-    }
   }
 
   public static prepareEndpoints(
@@ -1006,8 +913,6 @@ export const backupOldPemKeys: typeof Helpers.backupOldPemKeys = Helpers.backupO
 export const getEnvironmentValue: typeof Helpers.getEnvironmentValue = Helpers.getEnvironmentValue;
 export const parseIpAddressToUint8Array: typeof Helpers.parseIpAddressToUint8Array = Helpers.parseIpAddressToUint8Array;
 export const renameAndCopyFile: typeof Helpers.renameAndCopyFile = Helpers.renameAndCopyFile;
-export const addSaveContextParser: typeof Helpers.addSaveContextParser = Helpers.addSaveContextParser;
-export const addLoadContextParser: typeof Helpers.addLoadContextParser = Helpers.addLoadContextParser;
 export const prepareEndpoints: typeof Helpers.prepareEndpoints = Helpers.prepareEndpoints;
 export const addFlagsToArgv: typeof Helpers.addFlagsToArgv = Helpers.addFlagsToArgv;
 export const resolveValidJsonFilePath: typeof Helpers.resolveValidJsonFilePath = Helpers.resolveValidJsonFilePath;
