@@ -49,7 +49,11 @@ export const COMPANIONS = {
   },
 };
 // Components each lane deploys; a companion outside its lane's topology could never run.
-export const LANE_COMPONENTS = {'js-sdk': ['consensus-node', 'mirror-node'], 'mirror-node': ['consensus-node']};
+export const LANE_COMPONENTS = {
+  'js-sdk': ['consensus-node', 'mirror-node'],
+  'mirror-node': ['consensus-node'],
+  solo: ['consensus-node', 'mirror-node'],
+};
 // The candidate inputs that carry each image-built candidate's artifacts, by manifest field.
 const CANDIDATE_FIELDS = {image: 'candidate-image', archive: 'candidate-archive', chartDir: 'candidate-chart-dir'};
 // Where Solo installs a local consensus node build inside each node pod's root container.

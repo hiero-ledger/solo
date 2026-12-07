@@ -1,6 +1,6 @@
 # Solo TCK
 
-Development implementation of the Solo Technology Compatibility Kit. Two lanes are implemented:
+Development implementation of the Solo Technology Compatibility Kit. Three lanes are implemented:
 
 * `js-sdk` installs the candidate SDK inside Solo, deploys CN and MN with Falcon, and uses the same SDK as a client.
   It reuses the package-identity and account/transaction scenarios from
@@ -8,6 +8,9 @@ Development implementation of the Solo Technology Compatibility Kit. Two lanes a
 * `mirror-node` deploys the candidate's six module images and chart beside a CN and Explorer, proves every module runs
   the candidate, and reads the run's data back through REST, gRPC, rest-java, web3 and Explorer's proxied route. See
   [the lane spec](specs/mirror-node.md) and [what Solo assumes about the Mirror Node](specs/mirror-node-assumptions.md).
+* `solo` installs a packed Solo build as the candidate, with no Solo release selected, and runs the `js-sdk` lane's
+  topology and probes through the SDK that build ships. It is how Solo checks that a change still works with the kit
+  callers pin. See [the lane spec](specs/solo.md) and [the Solo CLI surface every lane relies on](specs/solo-assumptions.md).
 
 This is separate from the SDK conformance TCK. No qualified kit release, supported Solo release, Linux acceptance,
 or caller migration is claimed.
@@ -118,9 +121,9 @@ while observing is `environment`. There is no release fallback.
 ## Action interface
 
 `tck/action.yml` exposes `component`; the `js-sdk` candidate input `candidate-packages`; the `mirror-node` candidate
-inputs `candidate-version`, `candidate-image`, `candidate-archive` and `candidate-chart-dir`; `solo-version`; the two
-companion overrides above; and `companion-builds`. Each lane requires its own candidate inputs and rejects the
-others'. The evidence artifact is named `solo-tck-<component>-<run attempt>`.
+inputs `candidate-version`, `candidate-image`, `candidate-archive` and `candidate-chart-dir`; the `solo` candidate
+input `candidate-solo`; `solo-version`, which the `solo` lane rejects; the two companion overrides above; and
+`companion-builds`. Each lane requires its own candidate inputs and rejects the others'. The evidence artifact is named `solo-tck-<component>-<run attempt>`.
 It selects Node 22, runs the lane, and uploads its evidence even when the run fails. It needs only `contents: read`
 and no secrets. The caller builds its candidate and owns its 30-minute job deadline, build included.
 
@@ -159,7 +162,9 @@ Run the workflow by hand (`workflow_dispatch` with the version being released) t
 
 The `js-sdk` lane is below; see [its spec](specs/js-sdk.md) and [the SDK assumptions exercised](specs/js-sdk-assumptions.md).
 The `mirror-node` lane shares P1, P2, P4, P5, P6 and P8 with the probe SDK as the client, proves P3 on the deployed
-module images, and runs its module probes as P7 ([spec](specs/mirror-node.md)).
+module images, and runs its module probes as P7 ([spec](specs/mirror-node.md)). The `solo` lane runs the `js-sdk`
+probes through the SDK its candidate ships, and proves in P3 that the installed Solo is the candidate tarball
+([spec](specs/solo.md)).
 
 * P1 validates the lane, packages, Solo selection and any companion-builds manifest.
 * P3 proves one copy of each candidate package by tarball sha512 and both SDK resolutions from Solo's package. After

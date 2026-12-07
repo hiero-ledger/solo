@@ -26,6 +26,45 @@ export class Packages {
     return path.join(destination, files[0]);
   }
 
+  // An `npm pack` tarball of Solo: the solo lane's candidate, or the local-only --solo-tarball.
+  static async solo(tarball, input, runtime) {
+    const file = path.resolve(tarball);
+    let metadata;
+    try {
+      metadata = JSON.parse(await Processes.command('tar', ['-xOf', file, 'package/package.json'], runtime));
+    } catch (error) {
+      throw new Failure('invalid', `${input} is not a readable npm package: ${error.message}`, {cause: error});
+    }
+    if (metadata.name !== '@hiero-ledger/solo') {
+      throw new Failure('invalid', `${input} is not a Solo package`);
+    }
+    return {file, version: metadata.version, integrity: Packages.integrity(file)};
+  }
+
+  // The solo lane's P3 (design §7.2): the installed Solo is the candidate's version, and its single copy in the lock
+  // carries the candidate tarball's integrity.
+  static soloIdentity(directory, candidate) {
+    const lock = JSON.parse(readFileSync(path.join(directory, 'package-lock.json'), 'utf8'));
+    const copies = Object.entries(lock.packages).filter(([key]) => key.endsWith('node_modules/@hiero-ledger/solo'));
+    if (copies.length !== 1 || copies[0][1].integrity !== candidate.integrity) {
+      throw new Failure(
+        'candidate',
+        `Solo must contain exactly one copy of the candidate tarball (${candidate.integrity}).`,
+      );
+    }
+    const installed = path.join(directory, 'node_modules/@hiero-ledger/solo');
+    const version = JSON.parse(readFileSync(path.join(installed, 'package.json'), 'utf8')).version;
+    if (version !== candidate.version) {
+      throw new Failure('candidate', `Installed Solo is ${version}, not the candidate ${candidate.version}.`);
+    }
+    // Solo's build copies its package.json into dist/, so the binary's nearest package root is not the installation.
+    const binary = path.relative(realpathSync(installed), realpathSync(path.join(directory, 'node_modules/.bin/solo')));
+    if (binary.startsWith('..') || path.isAbsolute(binary)) {
+      throw new Failure('candidate', 'The solo binary does not run the installed candidate.');
+    }
+    return {version, integrity: copies[0][1].integrity, location: copies[0][0]};
+  }
+
   static async candidates(directory, runtime) {
     const packages = {};
     try {

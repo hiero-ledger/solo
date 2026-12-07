@@ -454,7 +454,7 @@ Identity rules for P3:
 | `block-node`     | A CN that writes SHA-256 blocks, the candidate BN, and MN reading from that BN           | The path through the BN: with a block node present, Solo turns the MN importer's record download off and points the importer at the BN ([mirror-node L393-L532](https://github.com/hiero-ledger/solo/blob/bb9eb7659f7e894c496a66935d032d70157c9869/src/commands/mirror-node.ts#L393-L532)), so the P6 mirror read-back can only pass if the transaction went through the candidate BN. The lane checks that wiring (record download off, the importer's only block node is the candidate). Also: blocks advance and verify (the BN team names the signal), and a block query returns the block that holds the run's transaction | Requires a qualified SHA-256 CN/BN/MN tuple and the fixes in §15 |
 | `relay`          | CN, MN and the candidate Relay                                                            | `eth_chainId`, `eth_blockNumber`, a signed EVM transfer and its receipt through the candidate, a WebSocket `newHeads` subscription                                                        | Relay CI builds an image per PR but runs the relay outside Solo today |
 | `consensus-node` | The candidate CN and MN; BN when that CN version needs it, with MN reading from it as in the `block-node` lane | P5 and P6 through the candidate; with a BN, the read-back goes through the BN and the BN verifies the blocks                                                                       | CN `main` needs MN 0.165 and BN 0.45 overrides |
-| `solo`           | Solo defaults                                                                             | The `js-sdk` lane's Solo-side probes, run on Solo's own pinned SDK                                                                                                                         | The Solo compatibility check on Solo PRs, run with the released kit (§13) |
+| `solo`           | Solo defaults                                                                             | The `js-sdk` lane's Solo-side probes, run on Solo's own pinned SDK                                                                                                                         | Implemented in `tck/` ([`specs/solo.md`](../../../tck/specs/solo.md)). The Solo compatibility check on Solo PRs, run with the released kit (§13), waits for a verified release that ships it |
 
 **Explorer** has no lane of its own (R7). Its REST API is probed inside the MN lane after component-image flags are
 isolated (#6225). Explorer is disabled in the initial MN topology, so that extension does not block the initial lane.
@@ -550,6 +550,10 @@ failure (§10.5).
 
 Since Solo 0.98.0 a rejected input exits with 2 (#6415), so the kit classifies it by that code rather than by the
 wording of Solo's compatibility error.
+
+In the `solo` lane, an exit 2 from a deploy with no caller override or manifest is `candidate`, not `invalid`. Solo
+then parsed only the kit's fixed arguments and its own defaults, so rejecting them is the candidate breaking the CLI
+contract every pinned kit relies on.
 
 Worked examples:
 

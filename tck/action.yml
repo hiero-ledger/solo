@@ -3,7 +3,7 @@ name: Solo TCK
 description: Deploy a component candidate through Solo and prove it is the one running and serving the network
 inputs:
   component:
-    description: Lane to run; js-sdk or mirror-node
+    description: Lane to run; js-sdk, mirror-node or solo
     required: true
   candidate-packages:
     description: js-sdk lane; directory containing the SDK, proto and cryptography pnpm pack tarballs
@@ -20,8 +20,11 @@ inputs:
   candidate-chart-dir:
     description: mirror-node lane; the checkout's charts folder, which holds hedera-mirror/Chart.yaml
     required: false
+  candidate-solo:
+    description: solo lane; the npm pack tarball of the Solo build under test
+    required: false
   solo-version:
-    description: Verified Solo release or full source SHA; required until a default release is verified
+    description: Verified Solo release or full source SHA, not allowed in the solo lane; required until a default release is verified
     required: false
   consensus-node-version:
     description: Explicit companion override; otherwise Solo uses its own default
@@ -60,6 +63,7 @@ runs:
         TCK_CANDIDATE_IMAGE: ${{ inputs.candidate-image }}
         TCK_CANDIDATE_ARCHIVE: ${{ inputs.candidate-archive }}
         TCK_CANDIDATE_CHART_DIR: ${{ inputs.candidate-chart-dir }}
+        TCK_CANDIDATE_SOLO: ${{ inputs.candidate-solo }}
         TCK_SOLO_VERSION: ${{ inputs.solo-version }}
         TCK_CN_VERSION: ${{ inputs.consensus-node-version }}
         TCK_MN_VERSION: ${{ inputs.mirror-node-version }}
@@ -71,6 +75,7 @@ runs:
         if [[ -n "${TCK_CANDIDATE_IMAGE}" ]]; then args+=(--candidate-image "${TCK_CANDIDATE_IMAGE}"); fi
         if [[ -n "${TCK_CANDIDATE_ARCHIVE}" ]]; then args+=(--candidate-archive "${TCK_CANDIDATE_ARCHIVE}"); fi
         if [[ -n "${TCK_CANDIDATE_CHART_DIR}" ]]; then args+=(--candidate-chart-dir "${TCK_CANDIDATE_CHART_DIR}"); fi
+        if [[ -n "${TCK_CANDIDATE_SOLO}" ]]; then args+=(--candidate-solo "${TCK_CANDIDATE_SOLO}"); fi
         if [[ -n "${TCK_SOLO_VERSION}" ]]; then args+=(--solo-version "${TCK_SOLO_VERSION}"); fi
         if [[ -n "${TCK_CN_VERSION}" ]]; then args+=(--consensus-node-version "${TCK_CN_VERSION}"); fi
         if [[ -n "${TCK_MN_VERSION}" ]]; then args+=(--mirror-node-version "${TCK_MN_VERSION}"); fi

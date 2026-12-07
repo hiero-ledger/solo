@@ -23,6 +23,8 @@ export const LANES = {
     ownVersion: 'mirror-node-version',
     explorer: true,
   },
+  // The candidate is Solo itself, so no Solo release is selected and the supported list does not apply.
+  solo: {inputs: ['candidate-solo'], ownVersion: 'solo-version', explorer: false},
 };
 const CANDIDATE_INPUTS = [...new Set(Object.values(LANES).flatMap(lane => lane.inputs))];
 export const LIMITS = {
@@ -88,9 +90,13 @@ export class Contract {
         `--${lane.ownVersion} would override the ${values.component} candidate; the lane always deploys the candidate.`,
       );
     }
-    const version = values['solo-version'] || policy.default;
+    const soloLane = values.component === 'solo';
+    if (soloLane && values['solo-tarball']) {
+      throw invalid('--solo-tarball would override the solo candidate; the lane always installs candidate-solo.');
+    }
+    const version = soloLane ? undefined : values['solo-version'] || policy.default;
     const commit = typeof version === 'string' && /^[0-9a-f]{40}$/.test(version);
-    if (!commit && !policy.supported.includes(version)) {
+    if (!soloLane && !commit && !policy.supported.includes(version)) {
       throw invalid(
         `Unsupported Solo ${version ?? '(no default yet)'}. Supported: ${policy.supported.join(', ') || 'none; use an explicit Solo commit SHA during development'}.`,
       );
@@ -113,10 +119,11 @@ export class Contract {
   // Since Solo 0.98.0 (#6415) a rejected input exits with 2. Solo never deletes its Kind cluster, and kind removes
   // one it failed to create, so a deploy that left no cluster failed before any candidate pod existed. Otherwise
   // only pod evidence names the candidate: an SDK rejection during Solo startup does not prove whether the SDK or
-  // Solo is wrong.
-  static classifyDeploy(error, notReady, clusterExists = true) {
+  // Solo is wrong. When Solo is the candidate and parsed none of the caller's inputs (`ownInputs`), rejecting the kit's
+  // fixed arguments or its own defaults is the candidate breaking the CLI contract, not a bad input.
+  static classifyDeploy(error, notReady, clusterExists = true, ownInputs = false) {
     if (error.exitCode === 2) {
-      return 'invalid';
+      return ownInputs ? 'candidate' : 'invalid';
     }
     if (!clusterExists) {
       return 'environment';

@@ -66,10 +66,14 @@ export class Probe {
 
   // Who a failed probe points at when its error does not say. In the js-sdk lane the candidate is the client, so a
   // failed transaction names it, while Solo's account setup (P7) does not. In the mirror-node lane the consensus side
-  // and Solo are released, so only a failed mirror read names the candidate.
+  // and Solo are released, so only a failed mirror read names the candidate. In the solo lane Solo's account work (P7)
+  // is the candidate's; a failed transaction or read does not say whether Solo or the network it deployed is wrong.
   static reason(lane, probe) {
     if (lane === 'js-sdk') {
       return probe === 'P7' ? 'unknown' : 'candidate';
+    }
+    if (lane === 'solo') {
+      return probe === 'P7' ? 'candidate' : 'unknown';
     }
     return ['P6', 'P7'].includes(probe) ? 'candidate' : 'unknown';
   }
@@ -235,7 +239,7 @@ async function worker(mode, directory) {
     );
     const id = /"accountId"\s*:\s*"(\d+\.\d+\.\d+)"/.exec(output)?.[1];
     if (!id) {
-      throw new Failure('unknown', 'Solo account create returned no accountId');
+      throw new Failure(Probe.reason(lane, evidence.currentProbe), 'Solo account create returned no accountId');
     }
     account = sdk.AccountId.fromString(id);
     key = sdk.PrivateKey.generateED25519();
@@ -258,7 +262,11 @@ async function worker(mode, directory) {
     client = connect();
     const info = await new sdk.AccountInfoQuery().setAccountId(account).execute(client);
     if (info.key.toString() !== key.publicKey.toString()) {
-      throw new Failure(consensus, 'AccountInfoQuery does not contain the key Solo installed');
+      // In the solo lane Solo installed the key and ships the SDK that reads it back: both sides are the candidate.
+      throw new Failure(
+        lane === 'solo' ? 'candidate' : consensus,
+        'AccountInfoQuery does not contain the key Solo installed',
+      );
     }
     evidence.accountId = id;
   };
@@ -334,8 +342,8 @@ async function worker(mode, directory) {
   };
   try {
     if (mode === 'probes') {
-      // In the js-sdk lane Solo's account work is the lane probe; elsewhere it only prepares the signer.
-      await (lane === 'js-sdk' ? probe('P7', setup) : probe('setup', setup));
+      // In the js-sdk and solo lanes Solo's account work is the lane probe; elsewhere it only prepares the signer.
+      await (['js-sdk', 'solo'].includes(lane) ? probe('P7', setup) : probe('setup', setup));
       await probe('P5', async () => {
         evidence.transfer = await transfer(100_000_000);
         const topic = await receipt(await new sdk.TopicCreateTransaction().execute(client));

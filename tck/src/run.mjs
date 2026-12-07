@@ -172,6 +172,11 @@ async function run(arguments_) {
           ...runtime,
           timeout: remaining(),
         });
+      } else if (options.component === 'solo') {
+        result.candidateSolo = await Packages.solo(options['candidate-solo'], 'candidate-solo', {
+          ...runtime,
+          timeout: remaining(),
+        });
       } else {
         result.candidate = await Companions.candidate(options.component, options, {...runtime, timeout: remaining()});
       }
@@ -200,16 +205,23 @@ async function run(arguments_) {
         await Processes.freePort(port);
       }
       let source = options['solo-version'];
-      if (options['solo-tarball']) {
-        source = path.resolve(options['solo-tarball']);
-        const metadata = JSON.parse(await execute('tar', ['-xOf', source, 'package/package.json']));
-        if (metadata.name !== '@hiero-ledger/solo') {
-          throw new Failure('invalid', 'solo-tarball is not a Solo package');
-        }
+      if (result.candidateSolo) {
+        source = result.candidateSolo.file;
+        result.soloSource = {
+          kind: 'candidate',
+          version: result.candidateSolo.version,
+          integrity: result.candidateSolo.integrity,
+        };
+      } else if (options['solo-tarball']) {
+        const tarball = await Packages.solo(options['solo-tarball'], 'solo-tarball', {
+          ...runtime,
+          timeout: remaining(),
+        });
+        source = tarball.file;
         result.soloSource = {
           kind: 'local-tarball',
           sourceSha: options['solo-version'],
-          integrity: Packages.integrity(source),
+          integrity: tarball.integrity,
           sourceShaVerified: false,
         };
       } else if (options.unreleased) {
@@ -249,7 +261,8 @@ async function run(arguments_) {
         result.soloSource = {kind: 'release', version: source};
       }
       try {
-        await Packages.install(soloDirectory, options.unreleased ? `file:${source}` : source, result.candidates ?? {}, {
+        const local = result.soloSource.kind !== 'release';
+        await Packages.install(soloDirectory, local ? `file:${source}` : source, result.candidates ?? {}, {
           ...runtime,
           timeout: remaining(),
           log: path.join(artifacts, 'setup.log'),
@@ -263,12 +276,23 @@ async function run(arguments_) {
         sdkEntry = result.identity.imported;
         mark('P3', before);
       } else {
+        if (result.candidateSolo) {
+          result.identity = Packages.soloIdentity(soloDirectory, result.candidateSolo);
+        }
         try {
           result.probeSdk = await Packages.sdk(soloDirectory, {...runtime, timeout: remaining()});
         } catch (error) {
-          throw new Failure('environment', `Solo install has no resolvable SDK: ${error.message}`, {cause: error});
+          // The SDK is Solo's own dependency, so in the solo lane a missing one is the candidate's.
+          throw new Failure(
+            result.candidateSolo ? 'candidate' : 'environment',
+            `Solo install has no resolvable SDK: ${error.message}`,
+            {cause: error},
+          );
         }
         sdkEntry = result.probeSdk.imported;
+        if (result.candidateSolo) {
+          mark('P3', before);
+        }
       }
       soloBinary = path.join(soloDirectory, 'node_modules/.bin/solo');
       probeConfiguration = {
@@ -276,7 +300,10 @@ async function run(arguments_) {
         sdkEntry,
         soloBinary,
         candidateSha:
-          process.env.GITHUB_SHA || result.candidates?.['@hiero-ledger/sdk'].integrity || result.candidate.version,
+          process.env.GITHUB_SHA ||
+          result.candidates?.['@hiero-ledger/sdk'].integrity ||
+          result.candidateSolo?.integrity ||
+          result.candidate.version,
       };
       writeProbeConfiguration();
     });
@@ -357,9 +384,16 @@ async function run(arguments_) {
         } catch {
           /* Without a cluster list the deploy names no cause; it stays unknown unless pod evidence names the candidate. */
         }
-        const reason = Contract.classifyDeploy(error, notReady, clusterExists);
+        // In the solo lane with no caller overrides, Solo parsed only the kit's fixed arguments and its own defaults.
+        const ownInputs =
+          options.component === 'solo' &&
+          !['consensus-node-version', 'mirror-node-version', 'companion-builds'].some(name => options[name]);
+        const reason = Contract.classifyDeploy(error, notReady, clusterExists, ownInputs);
         const messages = {
-          candidate: `Candidate not Ready: ${notReady?.pods.join(', ')}. ${error.message}`,
+          candidate:
+            error.exitCode === 2
+              ? `Candidate Solo rejected the kit's fixed deploy arguments: ${error.message}`
+              : `Candidate not Ready: ${notReady?.pods.join(', ')}. ${error.message}`,
           environment: `Kind cluster ${options.cluster} was not created: ${error.message}`,
         };
         throw new Failure(reason, messages[reason] || error.message, {cause: error});
@@ -427,6 +461,10 @@ async function run(arguments_) {
   } catch (error) {
     readProbes();
     primary = watcher?.error || (error instanceof Failure ? error : new Failure('kit', error.message));
+    // In the solo lane Solo is the candidate, so evidence that names Solo names the candidate (design §10.2).
+    if (primary.reason === 'solo' && options?.component === 'solo') {
+      primary = new Failure('candidate', primary.message, {cause: primary, probe: primary.probe, lane: primary.lane});
+    }
     result.lane ??= primary.lane;
     result.reason = primary.reason;
     result.error = Contract.redact(primary.message);
@@ -440,8 +478,10 @@ async function run(arguments_) {
     } else if (currentStage === 'deploy' && !result.probes.P2) {
       result.probes.P2 = {status: 'fail', message: result.error};
     } else if (currentStage === 'setup') {
-      // The js-sdk lane proves P3 during setup; elsewhere P3 is observed after deployment, which setup never reached.
-      result.probes[options.component === 'js-sdk' ? 'P3' : 'P2'] = {status: 'fail', message: result.error};
+      // The js-sdk and solo lanes prove P3 during setup; elsewhere P3 is observed after deployment, which setup never
+      // reached.
+      const setupProbe = ['js-sdk', 'solo'].includes(options.component) ? 'P3' : 'P2';
+      result.probes[setupProbe] = {status: 'fail', message: result.error};
     } else if (!Object.values(result.probes).some(probe => probe.status === 'fail')) {
       result.probes[currentStage === 'load' ? 'P8' : 'P7'] = {status: 'fail', message: result.error};
     }
@@ -534,6 +574,9 @@ async function run(arguments_) {
     writeFileSync(resultFile, Contract.redact(JSON.stringify(result, null, 2)) + '\n');
     writeFileSync(path.join(artifacts, 'junit.xml'), Contract.junit(result));
     const lane = result.lane ?? UNKNOWN_LANE;
+    const solo = result.candidateSolo
+      ? `candidate ${result.candidateSolo.version} (${result.candidateSolo.integrity})`
+      : options?.['solo-version'];
     const summary =
       `## Solo TCK ${lane}\n\nOutcome: **${result.outcome}**${result.reason ? ` (${result.reason})` : ''}\n\n` +
       '| Probe | Result | Milliseconds |\n| --- | --- | --- |\n' +
@@ -541,7 +584,7 @@ async function run(arguments_) {
         .toSorted()
         .map(([id, probe]) => `| ${id} | ${probe.status} | ${probe.milliseconds ?? ''} |`)
         .join('\n') +
-      `\n\nSolo: \`${options?.['solo-version'] || 'not selected'}\`\n\n` +
+      `\n\nSolo: \`${solo || 'not selected'}\`\n\n` +
       (result.candidate
         ? `Candidate: ${result.candidate.component} ${result.candidate.version} (${result.candidate.observed ? 'observed' : 'not observed'})\n\n`
         : '') +
@@ -557,7 +600,7 @@ async function run(arguments_) {
       (result.error
         ? `\nFailure at ${result.failedStage}: ${result.error}\n\n### Issue draft for manual triage\n\n` +
           `Title: Solo TCK ${lane} fails at ${result.failedStage}\n\n` +
-          `Run the ${lane} lane with the candidate identified in tck-result.json and Solo ${options?.['solo-version'] || '(not selected)'}. ` +
+          `Run the ${lane} lane with the candidate identified in tck-result.json and Solo ${solo || '(not selected)'}. ` +
           `Expected: P1-P8 pass. Observed: ${result.error}. Reason: ${result.reason}. Attach tck-result.json, junit.xml and the collected logs.\n`
         : '');
     writeFileSync(path.join(artifacts, 'summary.md'), summary);
