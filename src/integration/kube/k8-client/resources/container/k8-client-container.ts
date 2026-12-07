@@ -11,7 +11,8 @@ import {type ContainerReference} from '../../../resources/container/container-re
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
-import {type ChildProcessByStdio, spawn} from 'node:child_process';
+import {type ChildProcessByStdio, execFile, spawn} from 'node:child_process';
+import {promisify} from 'node:util';
 import {v4 as uuid4} from 'uuid';
 import * as tar from 'tar';
 import {type SoloLogger} from '../../../../../core/logging/solo-logger.js';
@@ -64,6 +65,29 @@ export class K8ClientContainer implements Container {
     await this.pods.waitForPodByReference(this.containerReference.parentReference, maxAttempts, delayMs);
   }
 
+  private static async killTimedKubectlTree(pid: number): Promise<void> {
+    if (platform === 'win32') {
+      await promisify(execFile)(
+        path.join(process.env.SystemRoot ?? String.raw`C:\Windows`, 'System32', 'taskkill.exe'),
+        ['/pid', String(pid), '/t', '/f'],
+        {
+          windowsHide: true,
+          timeout: 5000,
+        },
+      );
+      return;
+    }
+
+    // Timed POSIX children lead their own process group, including wrapper descendants holding the pipes.
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
+        throw error;
+      }
+    }
+  }
+
   private async execKubectl(
     arguments_: string[],
     outputPassThroughStream?: stream.PassThrough,
@@ -97,6 +121,7 @@ export class K8ClientContainer implements Container {
         fullArguments,
         {
           shell: false,
+          detached: timeoutMs !== undefined && platform !== 'win32',
           env: SubprocessEnvironment.forCommand(SubprocessCommandProfile.KUBECTL, {
             PATH: spawnPath,
           }),
@@ -110,25 +135,35 @@ export class K8ClientContainer implements Container {
       let settled: boolean = false;
 
       // a kubectl call that never returns (dead API-server tunnel, stalled auth plugin) would otherwise block the caller forever
+      const onTimeout = async (): Promise<void> => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        let cleanup: string = '';
+        try {
+          if (childProcess.pid !== undefined) {
+            await K8ClientContainer.killTimedKubectlTree(childProcess.pid);
+          }
+        } catch (error) {
+          cleanup = `; process tree cleanup failed: ${error}`;
+        }
+        const lastOutput: string = (stderr || stdout).trim();
+        reject(
+          new KubeContainerExecTimeoutError(
+            `container call: ${callMessage}, timed out`,
+            new Error(
+              `kubectl (pid ${childProcess.pid}) did not exit within ${timeoutMs}ms${cleanup}` +
+                (lastOutput ? `; last output: ${lastOutput}` : '; it produced no output'),
+            ),
+          ),
+        );
+      };
       const timeoutHandle: ReturnType<typeof setTimeout> | undefined =
         timeoutMs === undefined
           ? undefined
           : setTimeout((): void => {
-              if (settled) {
-                return;
-              }
-              settled = true;
-              childProcess.kill('SIGKILL');
-              const lastOutput: string = (stderr || stdout).trim();
-              reject(
-                new KubeContainerExecTimeoutError(
-                  `container call: ${callMessage}, timed out`,
-                  new Error(
-                    `kubectl (pid ${childProcess.pid}) did not exit within ${timeoutMs}ms and was killed` +
-                      (lastOutput ? `; last output: ${lastOutput}` : '; it produced no output'),
-                  ),
-                ),
-              );
+              void onTimeout();
             }, timeoutMs);
 
       childProcess.stdout.on('data', (chunk): void => {

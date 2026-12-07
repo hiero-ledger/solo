@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {K8ClientContainer} from '../../../../src/integration/kube/k8-client/resources/container/k8-client-container.js';
+import {KubeContainerExecTimeoutError} from '../../../../src/integration/kube/errors/kube-container-exec-timeout-error.js';
 import {KubeContainerInvalidPathError} from '../../../../src/integration/kube/errors/kube-container-invalid-path-error.js';
 import {KubeContainerOperationFailedError} from '../../../../src/integration/kube/errors/kube-container-operation-failed-error.js';
 import {ContainerReference} from '../../../../src/integration/kube/resources/container/container-reference.js';
@@ -173,7 +174,7 @@ describe('K8ClientContainer execContainer', (): void => {
       fakeKubectlDirectory = fs.mkdtempSync(PathEx.join(os.tmpdir(), 'fake-kubectl-'));
       fs.writeFileSync(
         PathEx.join(fakeKubectlDirectory, 'kubectl'),
-        '#!/bin/sh\necho "error dialing backend" >&2\nexec sleep 30\n',
+        '#!/bin/sh\nsleep 30 &\necho "$$ $!" >> "${0%/*}/pids"\necho "error dialing backend" >&2\nwait\n',
         {mode: 0o755},
       );
     });
@@ -185,7 +186,7 @@ describe('K8ClientContainer execContainer', (): void => {
     // the fake kubectl is a POSIX shell script
     const itPosix: typeof it | typeof it.skip = process.platform === 'win32' ? it.skip : it;
 
-    itPosix('kills a hung kubectl and reports the timeout cause with its last output', async (): Promise<void> => {
+    itPosix('kills the wrapper and its child without retrying transient output', async (): Promise<void> => {
       const pods: Pods = {waitForPodByReference: sinon.stub().resolves({})} as unknown as Pods;
       const realClient: K8ClientContainer = new K8ClientContainer(
         {getCurrentContext: (): string => 'test-context'} as never,
@@ -199,12 +200,32 @@ describe('K8ClientContainer execContainer', (): void => {
         await realClient.execContainer('true', undefined, undefined, 1500);
         expect.fail('Expected execKubectl to reject');
       } catch (error) {
-        expect(error).to.be.instanceOf(KubeContainerOperationFailedError);
+        expect(error).to.be.instanceOf(KubeContainerExecTimeoutError);
         expect((error as Error).message).to.include('timed out');
         expect((error as Error).message).to.include('did not exit within 1500ms');
         expect((error as Error).message).to.include('dialing backend');
       }
       expect(Date.now() - started).to.be.lessThan(10_000);
+      const attempts: string[] = fs.readFileSync(path.join(fakeKubectlDirectory, 'pids'), 'utf8').trim().split('\n');
+      expect(attempts).to.have.lengthOf(1);
+      expect(attempts[0]).to.match(/^\d+ \d+$/);
+      for (const pid of attempts[0].split(' ').map(Number)) {
+        const deadline: number = Date.now() + 3000;
+        while (Date.now() < deadline) {
+          try {
+            process.kill(pid, 0);
+          } catch (error) {
+            expect((error as NodeJS.ErrnoException).code).to.equal('ESRCH');
+            break;
+          }
+          await new Promise<void>((resolve): NodeJS.Timeout => setTimeout(resolve, 25));
+        }
+        expect((): void => {
+          process.kill(pid, 0);
+        })
+          .to.throw()
+          .with.property('code', 'ESRCH');
+      }
     });
   });
 
