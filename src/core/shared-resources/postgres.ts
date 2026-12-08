@@ -15,6 +15,7 @@ import {type Container} from '../../integration/kube/resources/container/contain
 import {ContainerName} from '../../integration/kube/resources/container/container-name.js';
 import * as constants from '../../core/constants.js';
 import fs from 'node:fs';
+import os from 'node:os';
 import {SOLO_CACHE_DIR} from '../constants.js';
 import {Secret} from '../../integration/kube/resources/secret/secret.js';
 import {PassThrough} from 'node:stream';
@@ -101,7 +102,6 @@ export class PostgresSharedResource {
         String.raw`create role ${role}${membership ?? ''}; end if; end \$\$;`,
     );
 
-    fs.mkdirSync(directory, {recursive: true});
     // the wrapper script runs /tmp/init-postgres.sh, whatever the source file was called
     const patchedPath: string = PathEx.join(directory, 'init-postgres.sh');
     fs.writeFileSync(patchedPath, patched);
@@ -109,14 +109,14 @@ export class PostgresSharedResource {
   }
 
   /**
-   * Where the init script comes from, and where its reusable copy is written. A local chart directory that sits in a
-   * mirror node checkout (`<checkout>/charts`) carries the script of that same commit, which is the only source for a
-   * build whose version has no release tag. Any other chart directory, or none, falls back to the release tag.
+   * Where the init script comes from. A local chart directory that sits in a mirror node checkout (`<checkout>/charts`)
+   * carries the script of that same commit, which is the only source for a build whose version has no release tag.
+   * Any other chart directory, or none, falls back to the release tag.
    */
   private async resolveMirrorNodeInitScript(
     mirrorNodeVersion: string,
     mirrorNodeChartDirectory: string,
-  ): Promise<{path: string; reusableDirectory: string}> {
+  ): Promise<string> {
     if (mirrorNodeChartDirectory) {
       const checkoutScript: string = PathEx.join(
         mirrorNodeChartDirectory,
@@ -125,8 +125,7 @@ export class PostgresSharedResource {
       );
       if (fs.existsSync(checkoutScript)) {
         this.logger!.info(`Using the Mirror Node Postgres init script of the local chart checkout: ${checkoutScript}`);
-        // never cached under a release tag: a local build may share its version with a published release
-        return {path: checkoutScript, reusableDirectory: PathEx.join(SOLO_CACHE_DIR, 'mirror-node', 'local-chart')};
+        return checkoutScript;
       }
       this.logger!.debug(
         `No Mirror Node Postgres init script at ${checkoutScript}; the chart directory ${mirrorNodeChartDirectory} ` +
@@ -148,7 +147,7 @@ export class PostgresSharedResource {
       this.logger!.info(`Downloading Mirror Node Postgres init script from ${initScriptDownloadUrl}...`);
       await this.downloader.fetchFile(initScriptDownloadUrl, initScriptLocalPath);
     }
-    return {path: initScriptLocalPath, reusableDirectory: PathEx.join(cacheDirectory, 'reusable')};
+    return initScriptLocalPath;
   }
 
   /**
@@ -166,19 +165,18 @@ export class PostgresSharedResource {
   ): Promise<void> {
     const containerReference: ContainerReference = await this.resolveContainerReference(namespace, context);
     const k8Container: Container = this.k8Factory.getK8(context).containers().readByRef(containerReference);
-    const initScript: {path: string; reusableDirectory: string} = await this.resolveMirrorNodeInitScript(
-      mirrorNodeVersion,
-      mirrorNodeChartDirectory,
-    );
+    const initScript: string = await this.resolveMirrorNodeInitScript(mirrorNodeVersion, mirrorNodeChartDirectory);
 
+    // Each call writes its scripts to a directory of its own: deployments that share a Solo home, possibly with
+    // different init scripts or database credentials, must not overwrite each other's copy before it is sent.
+    const initScriptDirectory: string = PostgresSharedResource.createScriptDirectory();
     try {
-      await k8Container.copyTo(
-        PostgresSharedResource.writeReusableInitScript(initScript.path, initScript.reusableDirectory),
-        '/tmp',
-      );
+      await k8Container.copyTo(PostgresSharedResource.writeReusableInitScript(initScript, initScriptDirectory), '/tmp');
       await k8Container.execContainer('chmod +x /tmp/init-postgres.sh');
     } catch (error) {
       throw new SoloErrors.component.postgresInitScriptCopyFailed(namespace.name, error as Error);
+    } finally {
+      fs.rmSync(initScriptDirectory, {recursive: true, force: true});
     }
 
     const sharedResourcesSecrets: Secret[] = await this.k8Factory
@@ -226,6 +224,7 @@ export class PostgresSharedResource {
     const backoff: number = 2;
     let attempt: number = 1;
     while (attempt < maxAttempts) {
+      const wrapperDirectory: string = PostgresSharedResource.createScriptDirectory();
       try {
         const wrapperScriptName: string = 'run-init.sh';
 
@@ -326,7 +325,7 @@ export class PostgresSharedResource {
 
         const wrapper: string = wrapperLines.join('\n');
 
-        const temporaryLocal: string = PathEx.join(constants.SOLO_CACHE_DIR, wrapperScriptName);
+        const temporaryLocal: string = PathEx.join(wrapperDirectory, wrapperScriptName);
         fs.writeFileSync(temporaryLocal, wrapper);
         await k8Container.copyTo(temporaryLocal, '/tmp');
         await k8Container.execContainer(`chmod +x /tmp/${wrapperScriptName}`);
@@ -344,7 +343,6 @@ export class PostgresSharedResource {
         await k8Container.execContainer(`/bin/bash /tmp/${wrapperScriptName}`, outputStream, errorStream);
         await k8Container.execContainer('rm /tmp/.pgpass');
         await k8Container.execContainer(`rm /tmp/${wrapperScriptName}`);
-        fs.rmSync(temporaryLocal);
         break;
       } catch (error) {
         this.logger.error(
@@ -355,8 +353,16 @@ export class PostgresSharedResource {
           throw new SoloErrors.component.postgresInitScriptFailed(attempt, error);
         }
         await sleep(Duration.ofSeconds(backoff * attempt)); // wait before retrying
+      } finally {
+        // the wrapper holds the database passwords, so it never outlives the attempt that sent it
+        fs.rmSync(wrapperDirectory, {recursive: true, force: true});
       }
     }
+  }
+
+  /** A new private directory for the scripts of one initialization, which the caller removes once they are sent. */
+  private static createScriptDirectory(): string {
+    return fs.mkdtempSync(PathEx.join(os.tmpdir(), 'solo-mirror-node-init-'));
   }
 
   /**

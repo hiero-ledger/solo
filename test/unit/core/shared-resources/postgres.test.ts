@@ -179,6 +179,8 @@ describe('PostgresSharedResource', (): void => {
     let mkdirSyncStub: sinon.SinonStub;
     let writeFileSyncStub: sinon.SinonStub;
     let readFileSyncStub: sinon.SinonStub;
+    let mkdtempSyncStub: sinon.SinonStub;
+    let rmSyncStub: sinon.SinonStub;
 
     beforeEach((): void => {
       secretsStub.list.resolves([postgresPasswordsSecret]);
@@ -193,8 +195,18 @@ describe('PostgresSharedResource', (): void => {
         .returns(
           'create role readonly;\ncreate role readwrite in role readonly;\ncreate role temporary_admin in role readwrite;\n',
         );
-      sinon.stub(fs, 'rmSync');
+      let directories: number = 0;
+      mkdtempSyncStub = sinon
+        .stub(fs, 'mkdtempSync')
+        .callsFake((prefix: string): string => `${prefix}${String(++directories)}`);
+      rmSyncStub = sinon.stub(fs, 'rmSync');
     });
+
+    const scriptPath: (name: string) => string = (name: string): string =>
+      writeFileSyncStub
+        .getCalls()
+        .map((call: SinonSpyCall<string[], string>): string => call.args[0] as string)
+        .find((file: string): boolean => file.endsWith(name))!;
 
     it('makes the creation of the shared roles idempotent in the init script it copies', async (): Promise<void> => {
       await postgres.initializeMirrorNode(namespace, context, mirrorNodeVersion);
@@ -202,7 +214,7 @@ describe('PostgresSharedResource', (): void => {
       expect(readFileSyncStub).to.have.been.calledWith(sinon.match(/init-postgres\.sh$/), 'utf8');
       const patchedScript: string = writeFileSyncStub
         .getCalls()
-        .find((call: SinonSpyCall<string[], string>): boolean => (call.args[0] as string).includes('reusable'))!
+        .find((call: SinonSpyCall<string[], string>): boolean => (call.args[0] as string).endsWith('init-postgres.sh'))!
         .args[1] as string;
       expect(patchedScript).to.include(
         String.raw`do \$\$ begin if not exists (select from pg_roles where rolname = 'readwrite') then create role readwrite in role readonly; end if; end \$\$;`,
@@ -430,12 +442,37 @@ describe('PostgresSharedResource', (): void => {
 
       expect(downloaderStub.fetchFile).to.not.have.been.called;
       expect(readFileSyncStub).to.have.been.calledWith(checkoutScript, 'utf8');
-      const reusablePath: string = writeFileSyncStub
+      // never written under the release cache: a local build may share its version with a published release
+      expect(scriptPath('init-postgres.sh')).to.not.include(constants.SOLO_CACHE_DIR);
+    });
+
+    // two deployments sharing a Solo home must not overwrite each other's scripts before they reach the pod
+    it('writes the scripts of each initialization to its own directory and removes it once sent', async (): Promise<void> => {
+      await postgres.initializeMirrorNode(namespace, context, mirrorNodeVersion);
+
+      expect(mkdtempSyncStub).to.have.been.calledTwice;
+      const [initScriptDirectory, wrapperDirectory]: string[] = mkdtempSyncStub
         .getCalls()
-        .map((call: SinonSpyCall<string[], string>): string => call.args[0] as string)
-        .find((file: string): boolean => file.endsWith('init-postgres.sh'))!;
-      expect(reusablePath).to.match(/mirror-node[/\\]local-chart[/\\]init-postgres\.sh$/);
-      expect(reusablePath).to.not.include('v0.168.0');
+        .map((call: SinonSpyCall<string[], string>): string => call.returnValue);
+      expect(initScriptDirectory).to.not.equal(wrapperDirectory);
+      expect(scriptPath('init-postgres.sh')).to.equal(PathEx.join(initScriptDirectory, 'init-postgres.sh'));
+      expect(scriptPath('run-init.sh')).to.equal(PathEx.join(wrapperDirectory, 'run-init.sh'));
+      for (const directory of [initScriptDirectory, wrapperDirectory]) {
+        expect(rmSyncStub).to.have.been.calledWith(directory, {recursive: true, force: true});
+      }
+      expect(rmSyncStub.withArgs(initScriptDirectory)).to.have.been.calledBefore(
+        k8ContainerStub.execContainer.lastCall,
+      );
+    });
+
+    it('removes the init script directory when the copy fails', async (): Promise<void> => {
+      k8ContainerStub.copyTo.rejects(new Error('copy failed'));
+
+      await expect(postgres.initializeMirrorNode(namespace, context, mirrorNodeVersion)).to.be.rejectedWith(SoloError);
+      expect(rmSyncStub).to.have.been.calledWith(mkdtempSyncStub.firstCall.returnValue, {
+        recursive: true,
+        force: true,
+      });
     });
 
     it('downloads the release script when a local chart directory is not part of a checkout', async (): Promise<void> => {
