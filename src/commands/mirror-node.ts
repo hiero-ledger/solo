@@ -49,6 +49,7 @@ import {PvcName} from '../integration/kube/resources/pvc/pvc-name.js';
 import {KeyManager} from '../core/key-manager.js';
 import {UserInput} from '../core/user-input.js';
 import {PathEx} from '../business/utils/path-ex.js';
+import {FilePermissions} from '../business/utils/file-permissions.js';
 import {inject, injectable} from 'tsyringe-neo';
 import {InjectTokens} from '../core/dependency-injection/inject-tokens.js';
 import {patchInject} from '../core/dependency-injection/container-helper.js';
@@ -86,6 +87,7 @@ import {type MirrorNodeModuleImageReference} from './mirror-node-module-image-re
 import {HelmChartValues} from '../integration/helm/model/values.js';
 import {K8} from '../integration/kube/k8.js';
 import {HelmSchedulingValues} from '../core/util/helm-scheduling-values.js';
+import {MirrorNodeValuesMigrator} from './util/mirror-node-values-migrator.js';
 
 const REDIS_IMAGE_REPOSITORY: string = 'mirrornode/redis';
 const REDIS_SENTINEL_IMAGE_REGISTRY: string = 'gcr.io';
@@ -109,6 +111,7 @@ interface MirrorNodeDeployConfigClass {
   mirrorStaticIp: string;
   valuesFile: string;
   chartValues: HelmChartValues;
+  usesBlockNodeIntegration?: boolean;
   quiet: boolean;
   mirrorNodeVersion: string;
   pvcStorageClass: string;
@@ -155,6 +158,7 @@ interface MirrorNodeDeployContext {
 }
 
 interface MirrorNodeUpgradeConfigClass {
+  previousReleaseValues?: Record<string, unknown>;
   isChartInstalled: boolean;
   cacheDir: string;
   chartDirectory: string;
@@ -167,6 +171,7 @@ interface MirrorNodeUpgradeConfigClass {
   mirrorStaticIp: string;
   valuesFile: string;
   chartValues: HelmChartValues;
+  usesBlockNodeIntegration?: boolean;
   quiet: boolean;
   mirrorNodeVersion: string;
   pvcStorageClass: string;
@@ -459,7 +464,7 @@ export class MirrorNodeCommand extends BaseCommand {
     const configuration: RemoteConfig = this.remoteConfig.configuration;
     const blockNodeSchemas: ReadonlyArray<Readonly<BlockNodeStateSchema>> = configuration.components.state.blockNodes;
     const sameClusterBlockNodeSchemas: ReadonlyArray<Readonly<BlockNodeStateSchema>> = blockNodeSchemas.filter(
-      (blockNode): boolean => blockNode.metadata.cluster === config.clusterReference,
+      (blockNode): boolean => blockNode.cluster === config.clusterReference,
     );
 
     if (blockNodeSchemas.length === 0) {
@@ -518,8 +523,8 @@ export class MirrorNodeCommand extends BaseCommand {
     const blockNodeFqdnList: {host: string; port: number}[] = [];
 
     for (const blockNode of sameClusterBlockNodeSchemas) {
-      const id: ComponentId = blockNode.metadata.id;
-      const clusterReference: ClusterReferenceName = blockNode.metadata.cluster;
+      const id: ComponentId = blockNode.id;
+      const clusterReference: ClusterReferenceName = blockNode.cluster;
 
       const cluster: Readonly<ClusterSchema> = clusterSchemas.find(
         (cluster): boolean => cluster.name === clusterReference,
@@ -530,7 +535,7 @@ export class MirrorNodeCommand extends BaseCommand {
       }
 
       const serviceName: string = Templates.renderBlockNodeName(id);
-      const namespace: NamespaceNameAsString = blockNode.metadata.namespace;
+      const namespace: NamespaceNameAsString = blockNode.namespace;
       const dnsBaseDomain: string = cluster.dnsBaseDomain;
 
       const fqdn: string = Templates.renderSvcFullyQualifiedDomainName(serviceName, namespace, dnsBaseDomain);
@@ -849,7 +854,9 @@ export class MirrorNodeCommand extends BaseCommand {
 
     chartValues.add(await this.prepareResourceNameChartValues(config));
 
-    chartValues.add(this.prepareBlockNodeIntegrationValues(config));
+    const blockNodeIntegrationValues: HelmChartValues = this.prepareBlockNodeIntegrationValues(config);
+    config.usesBlockNodeIntegration = !blockNodeIntegrationValues.isEmpty();
+    chartValues.add(blockNodeIntegrationValues);
 
     // The flag only accepts `importer` for now, and the overlay is importer-only.
     if (config.debugMirrorNodeComponent === 'importer') {
@@ -967,16 +974,63 @@ export class MirrorNodeCommand extends BaseCommand {
     // Mirror node v0.157.0 changed block node importer properties from nodes[].host/port
     // to nodes[].endpoints[].host/port. Reusing values across this boundary preserves the
     // old env vars, and the importer fails strict binding with those stale keys.
-    if (
-      currentVersion.lessThan(MirrorNodeCommand.MINIMUM_MIRROR_NODE_CHART_VERSION_FOR_BLOCK_NODE_ENDPOINTS) &&
-      targetSemanticVersion.greaterThanOrEqual(
-        MirrorNodeCommand.MINIMUM_MIRROR_NODE_CHART_VERSION_FOR_BLOCK_NODE_ENDPOINTS,
-      )
-    ) {
+    if (MirrorNodeCommand.crossesBlockNodeEndpointsBoundary(currentVersion, targetSemanticVersion)) {
       return false;
     }
 
     return true;
+  }
+
+  /** True when an upgrade goes from before to at-or-after the v0.157.0 block node endpoints schema change. */
+  private static crossesBlockNodeEndpointsBoundary(
+    currentVersion: SemanticVersion<string>,
+    targetVersion: SemanticVersion<string>,
+  ): boolean {
+    return (
+      currentVersion.lessThan(MirrorNodeCommand.MINIMUM_MIRROR_NODE_CHART_VERSION_FOR_BLOCK_NODE_ENDPOINTS) &&
+      targetVersion.greaterThanOrEqual(MirrorNodeCommand.MINIMUM_MIRROR_NODE_CHART_VERSION_FOR_BLOCK_NODE_ENDPOINTS)
+    );
+  }
+
+  /** Writes the migrated values of the deployed release to a file that Helm reads before every other values file. */
+  private inheritMigratedReleaseValues(
+    config: MirrorNodeDeployConfigClass | MirrorNodeUpgradeConfigClass,
+    currentVersion: SemanticVersion<string>,
+    releaseValues: Record<string, unknown>,
+  ): string | undefined {
+    if (Object.keys(releaseValues).length === 0) {
+      return undefined;
+    }
+
+    // the release values include secrets (database passwords, storage keys), so keep the file owner-only
+    const valuesFilePath: string = PathEx.join(config.cacheDir, `mirror-release-values-${crypto.randomUUID()}.json`);
+    let migratedValues: Record<string, unknown> = releaseValues;
+    if (currentVersion.lessThan(versions.MEMORY_ENHANCEMENTS_MIRROR_NODE_VERSION)) {
+      migratedValues = MirrorNodeValuesMigrator.migrateSharedResources(migratedValues);
+    }
+    if (
+      MirrorNodeCommand.crossesBlockNodeEndpointsBoundary(
+        currentVersion,
+        new SemanticVersion<string>(config.mirrorNodeVersion),
+      )
+    ) {
+      migratedValues = MirrorNodeValuesMigrator.migrateBlockNodeEndpoints(
+        migratedValues,
+        !config.usesBlockNodeIntegration,
+      );
+    }
+    // without --component-image the upgrade sets only the image tag, so the install-time image block must not linger
+    fs.writeFileSync(
+      valuesFilePath,
+      JSON.stringify(
+        config.componentImage ? migratedValues : MirrorNodeValuesMigrator.dropModuleImages(migratedValues),
+      ),
+      {mode: 0o600, flag: 'wx'},
+    );
+    FilePermissions.restrictToOwner(valuesFilePath, false);
+    config.chartValues.inheritedFile(valuesFilePath);
+
+    return valuesFilePath;
   }
 
   /** Upgrades the mirror node chart with bounded retries to ride out transient API server outages. */
@@ -1045,7 +1099,19 @@ export class MirrorNodeCommand extends BaseCommand {
       config.clusterContext,
     );
 
-    await this.upgradeMirrorNodeChart(config, shouldReuseValues);
+    const inheritedValuesFilePath: string | undefined =
+      currentVersion && 'previousReleaseValues' in config && config.previousReleaseValues
+        ? this.inheritMigratedReleaseValues(config, currentVersion, config.previousReleaseValues)
+        : undefined;
+
+    try {
+      await this.upgradeMirrorNodeChart(config, shouldReuseValues);
+    } finally {
+      if (inheritedValuesFilePath) {
+        // the file holds the release's secrets and is only needed while Helm reads it
+        fs.rmSync(inheritedValuesFilePath, {force: true});
+      }
+    }
 
     this.eventBus.emit(new MirrorNodeDeployedEvent(config.deployment));
 
@@ -1053,7 +1119,7 @@ export class MirrorNodeCommand extends BaseCommand {
 
     if (commandType === MirrorNodeCommandType.ADD) {
       this.remoteConfig.configuration.components.changeComponentPhase(
-        (config as MirrorNodeDeployConfigClass).newMirrorNodeComponent.metadata.id,
+        (config as MirrorNodeDeployConfigClass).newMirrorNodeComponent.id,
         ComponentTypes.MirrorNode,
         DeploymentPhase.DEPLOYED,
       );
@@ -1983,9 +2049,9 @@ export class MirrorNodeCommand extends BaseCommand {
               config.namespace,
             );
 
-            config.newMirrorNodeComponent.metadata.phase = DeploymentPhase.REQUESTED;
+            config.newMirrorNodeComponent.phase = DeploymentPhase.REQUESTED;
 
-            config.id = config.newMirrorNodeComponent.metadata.id;
+            config.id = config.newMirrorNodeComponent.id;
             config.installSharedResources = false;
 
             const useMirrorNodeLegacyReleaseName: boolean = process.env.USE_MIRROR_NODE_LEGACY_RELEASE_NAME === 'true';
@@ -2464,6 +2530,26 @@ export class MirrorNodeCommand extends BaseCommand {
         },
         this.ensureUploaderSecretTask(),
         this.enableSharedResourcesTask(),
+        {
+          title: 'Read values from the existing mirror release',
+          task: async ({config}: MirrorNodeUpgradeContext): Promise<void> => {
+            const currentVersion: SemanticVersion<string> | null = this.remoteConfig.getComponentVersion(
+              ComponentTypes.MirrorNode,
+            );
+            // Priming a missing password secret can perform its own Helm upgrade. Capture the old values first.
+            if (
+              config.isChartInstalled &&
+              currentVersion &&
+              !this.shouldReuseValuesOnUpgrade(currentVersion, config.mirrorNodeVersion, MirrorNodeCommandType.UPGRADE)
+            ) {
+              config.previousReleaseValues = await this.chartManager.getReleaseValues(
+                config.namespace,
+                config.releaseName,
+                config.clusterContext,
+              );
+            }
+          },
+        },
         this.deleteStaleRedisSecretTask(),
         this.primePostgresSecretTask(), // creates mirror-passwords secret if missing (e.g. re-install via upgrade)
         this.initializeSharedPostgresDatabaseTask(), // must run before mirror chart so importer doesn't hold a session during DB creation
@@ -2966,13 +3052,13 @@ export class MirrorNodeCommand extends BaseCommand {
         const postgresComponents: PostgresStateSchema[] =
           this.remoteConfig.configuration.components.getComponentByType<PostgresStateSchema>(ComponentTypes.Postgres);
         for (const component of postgresComponents) {
-          this.remoteConfig.configuration.components.removeComponent(component.metadata.id, ComponentTypes.Postgres);
+          this.remoteConfig.configuration.components.removeComponent(component.id, ComponentTypes.Postgres);
         }
 
         const redisComponents: RedisStateSchema[] =
           this.remoteConfig.configuration.components.getComponentByType<RedisStateSchema>(ComponentTypes.Redis);
         for (const component of redisComponents) {
-          this.remoteConfig.configuration.components.removeComponent(component.metadata.id, ComponentTypes.Redis);
+          this.remoteConfig.configuration.components.removeComponent(component.id, ComponentTypes.Redis);
         }
 
         await this.remoteConfig.persist();
@@ -3031,9 +3117,7 @@ export class MirrorNodeCommand extends BaseCommand {
       this.remoteConfig.isLoaded() &&
       this.remoteConfig.configuration.components.state.mirrorNodes.some(
         (mirrorNode: MirrorNodeStateSchema): boolean =>
-          mirrorNode.metadata.id !== id &&
-          mirrorNode.metadata.cluster === clusterReference &&
-          mirrorNode.metadata.namespace === namespace.name,
+          mirrorNode.id !== id && mirrorNode.cluster === clusterReference && mirrorNode.namespace === namespace.name,
       )
     );
   }
@@ -3049,7 +3133,7 @@ export class MirrorNodeCommand extends BaseCommand {
       throw new SoloErrors.system.mirrorNodeNotInRemoteConfig();
     }
 
-    return this.remoteConfig.configuration.components.state.mirrorNodes[0].metadata.id;
+    return this.remoteConfig.configuration.components.state.mirrorNodes[0].id;
   }
 
   private async inferDestroyData(namespace: NamespaceName, context: Context): Promise<InferredData> {

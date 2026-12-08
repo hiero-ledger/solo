@@ -12,7 +12,6 @@ import {ComponentTypes} from '../../../src/core/config/remote/enumerations/compo
 import {ClusterSchema} from '../../../src/data/schema/model/common/cluster-schema.js';
 import {DeploymentPhase} from '../../../src/data/schema/model/remote/deployment-phase.js';
 import {BlockNodeStateSchema} from '../../../src/data/schema/model/remote/state/block-node-state-schema.js';
-import {ComponentStateMetadataSchema} from '../../../src/data/schema/model/remote/state/component-state-metadata-schema.js';
 import {type HelmChartValues} from '../../../src/integration/helm/model/values.js';
 import {Templates} from '../../../src/core/templates.js';
 import {NamespaceName} from '../../../src/types/namespace/namespace-name.js';
@@ -57,15 +56,11 @@ interface BlockNodeCommandInternal {
       state: {
         tssEnabled: boolean;
         blockNodes: {
-          metadata: {
-            id: number;
-            cluster: string;
-          };
+          id: number;
+          cluster: string;
         }[];
         mirrorNodes?: {
-          metadata: {
-            id: number;
-          };
+          id: number;
         }[];
       };
     };
@@ -116,10 +111,8 @@ describe('BlockNodeCommand unit tests', (): void => {
           tssEnabled: false,
           blockNodes: [
             {
-              metadata: {
-                id: 1,
-                cluster: 'cluster-a',
-              },
+              id: 1,
+              cluster: 'cluster-a',
             },
           ],
         },
@@ -346,9 +339,7 @@ describe('BlockNodeCommand unit tests', (): void => {
           blockNodes: [],
           mirrorNodes: [
             {
-              metadata: {
-                id: 2,
-              },
+              id: 2,
             },
           ],
         },
@@ -436,9 +427,7 @@ describe('BlockNodeCommand unit tests', (): void => {
           blockNodes: [],
           mirrorNodes: [
             {
-              metadata: {
-                id: 2,
-              },
+              id: 2,
             },
           ],
         },
@@ -616,12 +605,20 @@ describe('BlockNodeCommand unit tests', (): void => {
         state: {
           tssEnabled: false,
           blockNodes: [
-            new BlockNodeStateSchema(
-              new ComponentStateMetadataSchema(1, 'solo-ns', 'cluster-a', DeploymentPhase.DEPLOYED, []),
-            ),
-            new BlockNodeStateSchema(
-              new ComponentStateMetadataSchema(2, 'solo-ns', 'cluster-a', DeploymentPhase.DEPLOYED, []),
-            ),
+            new BlockNodeStateSchema({
+              id: 1,
+              namespace: 'solo-ns',
+              cluster: 'cluster-a',
+              phase: DeploymentPhase.DEPLOYED,
+              portForwardConfigs: [],
+            }),
+            new BlockNodeStateSchema({
+              id: 2,
+              namespace: 'solo-ns',
+              cluster: 'cluster-a',
+              phase: DeploymentPhase.DEPLOYED,
+              portForwardConfigs: [],
+            }),
           ],
         },
       },
@@ -684,9 +681,13 @@ describe('BlockNodeCommand unit tests', (): void => {
         state: {
           tssEnabled: false,
           blockNodes: [
-            new BlockNodeStateSchema(
-              new ComponentStateMetadataSchema(1, 'solo-ns', 'cluster-a', DeploymentPhase.DEPLOYED, []),
-            ),
+            new BlockNodeStateSchema({
+              id: 1,
+              namespace: 'solo-ns',
+              cluster: 'cluster-a',
+              phase: DeploymentPhase.DEPLOYED,
+              portForwardConfigs: [],
+            }),
           ],
         },
       },
@@ -738,12 +739,20 @@ describe('BlockNodeCommand unit tests', (): void => {
         state: {
           tssEnabled: false,
           blockNodes: [
-            new BlockNodeStateSchema(
-              new ComponentStateMetadataSchema(1, 'solo-ns', 'cluster-a', DeploymentPhase.DEPLOYED, []),
-            ),
-            new BlockNodeStateSchema(
-              new ComponentStateMetadataSchema(2, 'solo-ns', 'cluster-a', DeploymentPhase.DEPLOYED, []),
-            ),
+            new BlockNodeStateSchema({
+              id: 1,
+              namespace: 'solo-ns',
+              cluster: 'cluster-a',
+              phase: DeploymentPhase.DEPLOYED,
+              portForwardConfigs: [],
+            }),
+            new BlockNodeStateSchema({
+              id: 2,
+              namespace: 'solo-ns',
+              cluster: 'cluster-a',
+              phase: DeploymentPhase.DEPLOYED,
+              portForwardConfigs: [],
+            }),
           ],
         },
       },
@@ -771,9 +780,13 @@ describe('BlockNodeCommand unit tests', (): void => {
         state: {
           tssEnabled: false,
           blockNodes: [
-            new BlockNodeStateSchema(
-              new ComponentStateMetadataSchema(1, 'solo-ns', 'cluster-a', DeploymentPhase.DEPLOYED, []),
-            ),
+            new BlockNodeStateSchema({
+              id: 1,
+              namespace: 'solo-ns',
+              cluster: 'cluster-a',
+              phase: DeploymentPhase.DEPLOYED,
+              portForwardConfigs: [],
+            }),
           ],
         },
       },

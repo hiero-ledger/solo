@@ -685,7 +685,7 @@ export class RapidFireCommand extends BaseCommand {
               : NETWORK_LOAD_GENERATOR_CHART_VERSION_BEFORE_CN_72;
             let commandString: string = `/usr/bin/env java -Xmx${context_.config.javaHeap}g ${tpsSetting} -cp /app/lib/*:/app/network-load-generator-${nlgVersion}.jar ${testClass} ${context_.config.parsedNlgArguments}`;
             commandString = commandString.replaceAll('  ', ' ').trim();
-            await container.execContainer(commandString, outputStream, errorStream);
+            await container.execContainer(commandString, outputStream, errorStream, 0);
           } catch (error) {
             execError = error instanceof Error ? error : new Error(String(error));
           }

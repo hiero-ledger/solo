@@ -1,4 +1,6 @@
 {
-  "default": null,
-  "supported": []
+  "default": "0.100.0",
+  "supported": [
+    "0.100.0"
+  ]
 }
