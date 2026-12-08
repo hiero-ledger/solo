@@ -518,43 +518,35 @@ describe('DeploymentCommand unit tests', (): void => {
             consensusNodes: [],
             haProxies: [
               {
-                metadata: {
-                  id: 1,
-                  cluster: 'cluster-1',
-                  namespace: namespace.name,
-                  portForwardConfigs: [],
-                },
+                id: 1,
+                cluster: 'cluster-1',
+                namespace: namespace.name,
+                portForwardConfigs: [],
               },
             ],
             mirrorNodes: [
               {
-                metadata: {
-                  id: 1,
-                  cluster: 'cluster-1',
-                  namespace: namespace.name,
-                  portForwardConfigs: [],
-                },
+                id: 1,
+                cluster: 'cluster-1',
+                namespace: namespace.name,
+                portForwardConfigs: [],
               },
             ],
             blockNodes: [],
             relayNodes: [
               {
-                metadata: {
-                  id: 1,
-                  cluster: 'cluster-1',
-                  namespace: namespace.name,
-                  portForwardConfigs: [],
-                },
+                id: 1,
+                cluster: 'cluster-1',
+                namespace: namespace.name,
+                portForwardConfigs: [],
               },
             ],
             explorers: [
               {
-                metadata: {
-                  id: 1,
-                  cluster: 'cluster-1',
-                  namespace: namespace.name,
-                  portForwardConfigs: [],
-                },
+                id: 1,
+                cluster: 'cluster-1',
+                namespace: namespace.name,
+                portForwardConfigs: [],
               },
             ],
           },
@@ -639,12 +631,10 @@ describe('DeploymentCommand unit tests', (): void => {
 
   describe('stopPortForwards()', (): void => {
     interface FakeComponent {
-      metadata: {
-        id: number;
-        cluster: string;
-        namespace: string;
-        portForwardConfigs: {localPort: number; podPort: number}[];
-      };
+      id: number;
+      cluster: string;
+      namespace: string;
+      portForwardConfigs: {localPort: number; podPort: number}[];
     }
 
     function buildRemoteConfigStub(components: {mirrorNodes?: FakeComponent[]; explorers?: FakeComponent[]}): {
@@ -675,12 +665,10 @@ describe('DeploymentCommand unit tests', (): void => {
       }) as unknown as K8['pods'];
 
       const mirrorComponent: FakeComponent = {
-        metadata: {
-          id: 1,
-          cluster: 'cluster-1',
-          namespace: namespace.name,
-          portForwardConfigs: [{localPort: 5551, podPort: 5600}],
-        },
+        id: 1,
+        cluster: 'cluster-1',
+        namespace: namespace.name,
+        portForwardConfigs: [{localPort: 5551, podPort: 5600}],
       };
       const remoteConfigStub: ReturnType<typeof buildRemoteConfigStub> = buildRemoteConfigStub({
         mirrorNodes: [mirrorComponent],
@@ -696,7 +684,7 @@ describe('DeploymentCommand unit tests', (): void => {
 
       expect(stopPortForwardStub.calledOnceWith(5551)).to.be.true;
       expect(remoteConfigStub.persist.calledOnce).to.be.true;
-      expect(mirrorComponent.metadata.portForwardConfigs).to.have.lengthOf(0);
+      expect(mirrorComponent.portForwardConfigs).to.have.lengthOf(0);
     });
 
     it('should not persist when no port-forwards are configured', async (): Promise<void> => {
@@ -726,12 +714,10 @@ describe('DeploymentCommand unit tests', (): void => {
       }) as unknown as K8['pods'];
 
       const explorerComponent: FakeComponent = {
-        metadata: {
-          id: 2,
-          cluster: 'cluster-1',
-          namespace: namespace.name,
-          portForwardConfigs: [{localPort: 8080, podPort: 8080}],
-        },
+        id: 2,
+        cluster: 'cluster-1',
+        namespace: namespace.name,
+        portForwardConfigs: [{localPort: 8080, podPort: 8080}],
       };
       const remoteConfigStub: ReturnType<typeof buildRemoteConfigStub> = buildRemoteConfigStub({
         explorers: [explorerComponent],
@@ -747,7 +733,7 @@ describe('DeploymentCommand unit tests', (): void => {
 
       // Nothing stopped successfully, so the config is preserved and no persist happens.
       expect(remoteConfigStub.persist.called).to.be.false;
-      expect(explorerComponent.metadata.portForwardConfigs).to.have.lengthOf(1);
+      expect(explorerComponent.portForwardConfigs).to.have.lengthOf(1);
     });
   });
 

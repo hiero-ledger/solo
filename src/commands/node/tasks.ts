@@ -185,7 +185,6 @@ import {SemanticVersion} from '../../business/utils/semantic-version.js';
 import {DeploymentStateSchema} from '../../data/schema/model/remote/deployment-state-schema.js';
 import {type BaseStateSchema} from '../../data/schema/model/remote/state/base-state-schema.js';
 import {type BlockNodeStateSchema} from '../../data/schema/model/remote/state/block-node-state-schema.js';
-import {ComponentStateMetadataSchema} from '../../data/schema/model/remote/state/component-state-metadata-schema.js';
 import {ConsensusNodeStateSchema} from '../../data/schema/model/remote/state/consensus-node-state-schema.js';
 import net from 'node:net';
 import {type NodeConnectionsContext} from './config-interfaces/node-connections-context.js';
@@ -279,12 +278,12 @@ export class NodeCommandTasks {
     clusterReference: ClusterReferenceName,
   ): ComponentId[] {
     const clusterBlockNodeIds: ComponentId[] = blockNodes
-      .filter((node: BlockNodeStateSchema): boolean => node.metadata.cluster === clusterReference)
-      .map((node: BlockNodeStateSchema): ComponentId => node.metadata.id);
+      .filter((node: BlockNodeStateSchema): boolean => node.cluster === clusterReference)
+      .map((node: BlockNodeStateSchema): ComponentId => node.id);
 
     return clusterBlockNodeIds.length > 0
       ? clusterBlockNodeIds
-      : blockNodes.map((node: BlockNodeStateSchema): ComponentId => node.metadata.id);
+      : blockNodes.map((node: BlockNodeStateSchema): ComponentId => node.id);
   }
 
   private static serviceEndpointFromAddress(address: Address): ServiceEndpoint {
@@ -3566,16 +3565,16 @@ export class NodeCommandTasks {
     componentDisplayName: ComponentDisplayName,
     haProxyState?: HaProxyStateSchema,
   ): Promise<ComponentData> {
-    const metadata: ComponentStateMetadataSchema = haProxyState ? haProxyState.metadata : schema.metadata;
+    const component: BaseStateSchema = haProxyState ?? schema;
 
     const clusterSchema: Readonly<ClusterSchema> = this.remoteConfig.configuration.clusters.find(
-      (cluster: Readonly<ClusterSchema>): boolean => cluster.name === metadata.cluster,
+      (cluster: Readonly<ClusterSchema>): boolean => cluster.name === component.cluster,
     );
 
-    const namespace: NamespaceName = NamespaceName.of(metadata.namespace);
+    const namespace: NamespaceName = NamespaceName.of(component.namespace);
     const clusterReference: ClusterReferenceName = clusterSchema.name;
     const contextName: Context = this.localConfig.configuration.clusterRefs.get(clusterSchema.name)?.toString();
-    const componentId: ComponentId = metadata.id;
+    const componentId: ComponentId = component.id;
 
     return {
       clusterReference,
@@ -3583,7 +3582,7 @@ export class NodeCommandTasks {
       componentId,
       namespace,
       componentDisplayName,
-      portForwards: metadata.portForwardConfigs,
+      portForwards: component.portForwardConfigs,
     };
   }
 
@@ -3596,9 +3595,7 @@ export class NodeCommandTasks {
       this.getComponentData(
         state,
         componentDisplayName,
-        haProxyStates.find(
-          (haProxyState: HaProxyStateSchema): boolean => haProxyState.metadata.id === state.metadata.id,
-        ),
+        haProxyStates.find((haProxyState: HaProxyStateSchema): boolean => haProxyState.id === state.id),
       ),
     );
   }
@@ -3838,7 +3835,7 @@ export class NodeCommandTasks {
             ComponentTypes.ConsensusNode,
             Templates.renderComponentIdFromNodeAlias(nodeAlias),
           );
-          const deploymentPhase: DeploymentPhase = nodeComponent.metadata.phase;
+          const deploymentPhase: DeploymentPhase = nodeComponent.phase;
 
           if (![DeploymentPhase.FROZEN, DeploymentPhase.STOPPED].includes(deploymentPhase)) {
             throw new SoloErrors.validation.illegalArgument(
@@ -4434,13 +4431,13 @@ export class NodeCommandTasks {
 
     const clusterReferences: ClusterReferences = this.remoteConfig.getClusterRefs();
     for (const blockNode of this.remoteConfig.configuration.state.blockNodes) {
-      const context: Context | undefined = clusterReferences.get(blockNode.metadata.cluster);
+      const context: Context | undefined = clusterReferences.get(blockNode.cluster);
       if (!context) {
-        throw new SoloErrors.deployment.blockNodeClusterContextNotFound(String(blockNode.metadata.id));
+        throw new SoloErrors.deployment.blockNodeClusterContextNotFound(String(blockNode.id));
       }
 
-      const namespace: NamespaceName = NamespaceName.of(blockNode.metadata.namespace.toString());
-      const podName: string = `${Templates.renderBlockNodeName(blockNode.metadata.id)}-0`;
+      const namespace: NamespaceName = NamespaceName.of(blockNode.namespace.toString());
+      const podName: string = `${Templates.renderBlockNodeName(blockNode.id)}-0`;
       const k8: K8 = this.k8Factory.getK8(context);
       const containerReference: ContainerReference = ContainerReference.of(
         PodReference.of(namespace, PodName.of(podName)),

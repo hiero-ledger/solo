@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {expect} from 'chai';
+import {type ComponentStateFields} from '../../../../../src/data/schema/model/remote/state/base-state-schema.js';
 import {describe, it} from 'mocha';
 
 import {ComponentsDataWrapper} from '../../../../../src/core/config/remote/components-data-wrapper.js';
@@ -13,7 +14,6 @@ import {
   type NamespaceNameAsString,
 } from '../../../../../src/types/index.js';
 import {DeploymentPhase} from '../../../../../src/data/schema/model/remote/deployment-phase.js';
-import {ComponentStateMetadataSchema} from '../../../../../src/data/schema/model/remote/state/component-state-metadata-schema.js';
 import {type ComponentsDataWrapperApi} from '../../../../../src/core/config/remote/api/components-data-wrapper-api.js';
 import {RelayNodeStateSchema} from '../../../../../src/data/schema/model/remote/state/relay-node-state-schema.js';
 import {HaProxyStateSchema} from '../../../../../src/data/schema/model/remote/state/ha-proxy-state-schema.js';
@@ -53,15 +53,15 @@ export function createComponentsDataWrapper(): {
   const phase: DeploymentPhase = DeploymentPhase.DEPLOYED;
   const consensusNodeIds: NodeId[] = [0, 1];
 
-  const metadata: ComponentStateMetadataSchema = new ComponentStateMetadataSchema(id, namespace, cluster, phase);
+  const fields: Partial<ComponentStateFields> = {id, namespace, cluster, phase};
 
-  const relays: RelayNodeStateSchema[] = [new RelayNodeStateSchema(metadata, consensusNodeIds)];
-  const haProxies: HaProxyStateSchema[] = [new HaProxyStateSchema(metadata)];
-  const mirrorNodes: MirrorNodeStateSchema[] = [new MirrorNodeStateSchema(metadata)];
-  const envoyProxies: EnvoyProxyStateSchema[] = [new EnvoyProxyStateSchema(metadata)];
-  const consensusNodes: ConsensusNodeStateSchema[] = [new ConsensusNodeStateSchema(metadata)];
-  const explorers: ExplorerStateSchema[] = [new ExplorerStateSchema(metadata)];
-  const blockNodes: BlockNodeStateSchema[] = [new BlockNodeStateSchema(metadata)];
+  const relays: RelayNodeStateSchema[] = [new RelayNodeStateSchema(fields, consensusNodeIds)];
+  const haProxies: HaProxyStateSchema[] = [new HaProxyStateSchema(fields)];
+  const mirrorNodes: MirrorNodeStateSchema[] = [new MirrorNodeStateSchema(fields)];
+  const envoyProxies: EnvoyProxyStateSchema[] = [new EnvoyProxyStateSchema(fields)];
+  const consensusNodes: ConsensusNodeStateSchema[] = [new ConsensusNodeStateSchema(fields)];
+  const explorers: ExplorerStateSchema[] = [new ExplorerStateSchema(fields)];
+  const blockNodes: BlockNodeStateSchema[] = [new BlockNodeStateSchema(fields)];
 
   const deploymentState: DeploymentStateSchema = new DeploymentStateSchema(
     undefined,
@@ -125,8 +125,8 @@ describe('ComponentsDataWrapper', (): void => {
       phase: DeploymentPhase.DEPLOYED,
     };
 
-    const metadata: ComponentStateMetadataSchema = new ComponentStateMetadataSchema(id, namespace, cluster, phase);
-    const newComponent: EnvoyProxyStateSchema = new EnvoyProxyStateSchema(metadata);
+    const fields: Partial<ComponentStateFields> = {id, namespace, cluster, phase};
+    const newComponent: EnvoyProxyStateSchema = new EnvoyProxyStateSchema(fields);
 
     const componentAdded: boolean = componentsDataWrapper.addNewComponent(newComponent, ComponentTypes.EnvoyProxy);
 
@@ -165,7 +165,7 @@ describe('ComponentsDataWrapper', (): void => {
 
     componentsDataWrapper.changeNodePhase(componentId, newNodeState);
 
-    expect(componentsDataWrapper.state.consensusNodes[0].metadata.phase).to.equal(newNodeState);
+    expect(componentsDataWrapper.state.consensusNodes[0].phase).to.equal(newNodeState);
   });
 
   it("should not be able to edit component with the .editComponent() if it doesn't exist ", (): void => {
@@ -217,8 +217,8 @@ describe('ComponentsDataWrapper', (): void => {
       componentId,
     );
 
-    expect(mirrorNodes.find((component): boolean => component.metadata.id === componentId).metadata.id).to.deep.equal(
-      mirrorNodeComponent.metadata.id,
+    expect(mirrorNodes.find((component): boolean => component.id === componentId).id).to.deep.equal(
+      mirrorNodeComponent.id,
     );
   });
 
