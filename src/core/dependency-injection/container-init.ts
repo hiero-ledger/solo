@@ -15,6 +15,9 @@ import * as constants from '../constants.js';
 import {ChartManager} from '../chart-manager.js';
 import {ConfigManager} from '../config-manager.js';
 import {LayeredConfigProvider} from '../../data/configuration/impl/layered-config-provider.js';
+import {AnnotatedConfigSourceProvider} from '../../data/configuration/impl/annotated-config-source-provider.js';
+import '../../data/configuration/impl/helm-chart-default-config-source.js';
+import '../../data/configuration/impl/tss-default-config-source.js';
 import {FeatureFlags} from '../../business/runtime-state/config/solo/feature-flags.js';
 import {AccountManager} from '../account-manager.js';
 import {PlatformInstaller} from '../platform-installer.js';
@@ -70,7 +73,6 @@ import {ComponentFactory} from '../config/remote/component-factory.js';
 import {RemoteConfigValidator} from '../config/remote/remote-config-validator.js';
 import {type ConfigProvider} from '../../data/configuration/api/config-provider.js';
 import {OptionalDefaultConfigSource} from '../../data/configuration/impl/optional-default-config-source.js';
-import {DefaultConfigSource} from '../../data/configuration/impl/default-config-source.js';
 import {SoloConfigSchema} from '../../data/schema/model/solo/solo-config-schema.js';
 import {EnvironmentAliasRegistry} from '../../data/schema/decorators/environment-alias-registry.js';
 import {SoloConfigSchemaDefinition} from '../../data/schema/migration/impl/solo/solo-config-schema-definition.js';
@@ -106,7 +108,6 @@ import {ClusterTaskManager} from '../cluster-task-manager.js';
 import {PostgresSharedResource} from '../shared-resources/postgres.js';
 import {SharedResourceManager} from '../shared-resources/shared-resource-manager.js';
 import {StorageClassHelper} from '../storage-class-helper.js';
-import {ROOT_DIR} from '../constants.js';
 import {CacheCommandDefinition} from '../../commands/command-definitions/cache-command-definition.js';
 import {InitCommandDefinition} from '../../commands/init/init-command-definition.js';
 import {CacheCommand} from '../../commands/cache.js';
@@ -300,21 +301,6 @@ export class Container {
           // can be resolved by the EnvironmentConfigSource.
           EnvironmentAliasRegistry.registerRootSchema(SoloConfigSchema);
 
-          const helmChartConfigSource: DefaultConfigSource<SoloConfigSchema> =
-            new DefaultConfigSource<SoloConfigSchema>(
-              'helm-chart-config.yaml',
-              PathEx.joinWithRealPath(ROOT_DIR, 'resources', 'config'),
-              new SoloConfigSchemaDefinition(objectMapper),
-              objectMapper,
-            );
-
-          const tssConfigSource: DefaultConfigSource<SoloConfigSchema> = new DefaultConfigSource<SoloConfigSchema>(
-            'tss-config.yaml',
-            PathEx.joinWithRealPath(ROOT_DIR, 'resources', 'config'),
-            new SoloConfigSchemaDefinition(objectMapper),
-            objectMapper,
-          );
-
           // Operator-editable; SubprocessEnvironmentBootstrap vets this file before main() refreshes the config.
           const userConfigSource: OptionalDefaultConfigSource<SoloConfigSchema> =
             new OptionalDefaultConfigSource<SoloConfigSchema>(
@@ -328,7 +314,7 @@ export class Container {
           provider
             .builder()
             .withDefaultSources()
-            .withSources(helmChartConfigSource, tssConfigSource, userConfigSource)
+            .withSources(...AnnotatedConfigSourceProvider.createSources(objectMapper), userConfigSource)
             .withMergeSourceValues(true)
             .build();
 
