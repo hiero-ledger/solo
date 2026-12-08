@@ -353,6 +353,7 @@ export const ErrorCodeRegistry: Record<string, string> = {
   PVC_BIND_TIMEOUT: 'SOLO-5101',
   PVC_PODS_STRANDED: 'SOLO-5102',
   PVC_PODS_UNSCHEDULABLE: 'SOLO-5103',
+  HELM_RELEASE_VALUES_READ_FAILED: 'SOLO-5104',
 
   // 9xxx - Internal: Unexpected bugs, unimplemented paths
   TIMEOUT: 'SOLO-9001',
