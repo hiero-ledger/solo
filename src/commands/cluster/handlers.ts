@@ -2,7 +2,7 @@
 
 import {type ClusterCommandTasks} from './tasks.js';
 import {addFlagsToArgv} from '../../core/helpers.js';
-import * as constants from '../../core/constants.js';
+import {LISTR_DEFAULT_OPTIONS} from '../../core/task-list/listr-options.js';
 import * as ContextFlags from './flags.js';
 import {SoloErrors} from '../../core/errors/solo-errors.js';
 import {inject, injectable} from 'tsyringe-neo';
@@ -43,7 +43,7 @@ export class ClusterCommandHandlers extends CommandHandler {
         this.tasks.testConnectionToCluster(),
         this.tasks.connectClusterRef(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'cluster-ref config connect',
       null,
       'cluster-ref config connect',
@@ -62,7 +62,7 @@ export class ClusterCommandHandlers extends CommandHandler {
           this.tasks.initialize(argv, this.configs.defaultConfigBuilder.bind(this.configs), false),
           this.tasks.disconnectClusterRef(),
         ],
-        constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+        LISTR_DEFAULT_OPTIONS.DEFAULT,
         'cluster-ref config disconnect',
         null,
         'cluster-ref config disconnect',
@@ -80,7 +80,7 @@ export class ClusterCommandHandlers extends CommandHandler {
     await this.commandAction(
       argv,
       [this.tasks.showClusterList()],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'cluster-ref config list',
       null,
     );
@@ -97,7 +97,7 @@ export class ClusterCommandHandlers extends CommandHandler {
         this.tasks.initialize(argv, this.configs.defaultConfigBuilder.bind(this.configs), false),
         this.tasks.getClusterInfo(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'cluster-ref config info',
       null,
     );
@@ -112,7 +112,7 @@ export class ClusterCommandHandlers extends CommandHandler {
     await this.commandAction(
       argv,
       [this.tasks.startClusterState()],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'cluster-ref state start',
       undefined,
       'cluster-ref state start',
@@ -128,7 +128,7 @@ export class ClusterCommandHandlers extends CommandHandler {
     await this.commandAction(
       argv,
       [this.tasks.stopClusterState()],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'cluster-ref state stop',
       undefined,
       'cluster-ref state stop',
@@ -144,7 +144,7 @@ export class ClusterCommandHandlers extends CommandHandler {
     await this.commandAction(
       argv,
       [this.tasks.showClusterStateInfo()],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'cluster-ref state info',
     );
 
@@ -161,7 +161,7 @@ export class ClusterCommandHandlers extends CommandHandler {
           this.tasks.initialize(argv, this.configs.setupConfigBuilder.bind(this.configs)),
           this.tasks.installClusterChart(argv),
         ],
-        constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+        LISTR_DEFAULT_OPTIONS.DEFAULT,
         'cluster-ref config setup',
         null,
         'cluster-ref config setup',
@@ -183,7 +183,7 @@ export class ClusterCommandHandlers extends CommandHandler {
           this.tasks.initialize(argv, this.configs.resetConfigBuilder.bind(this.configs)),
           this.tasks.uninstallClusterChart(argv),
         ],
-        constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+        LISTR_DEFAULT_OPTIONS.DEFAULT,
         'cluster-ref config reset',
         null,
         'cluster-ref config reset',

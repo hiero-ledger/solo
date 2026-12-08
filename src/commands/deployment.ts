@@ -7,6 +7,7 @@ import {BaseCommand} from './base.js';
 import {Flags, Flags as flags} from './flags.js';
 import {FlagValidation} from './validation/flag-validation.js';
 import * as constants from '../core/constants.js';
+import {LISTR_DEFAULT_OPTIONS} from '../core/task-list/listr-options.js';
 import chalk from 'chalk';
 import {type ClusterCommandTasks} from './cluster/tasks.js';
 import {
@@ -346,7 +347,7 @@ export class DeploymentCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'deployment config create',
     );
@@ -469,7 +470,7 @@ export class DeploymentCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'deployment config delete',
     );
@@ -500,7 +501,7 @@ export class DeploymentCommand extends BaseCommand {
         this.addClusterRefToDeployments(),
         this.createOrEditRemoteConfigForNewDeployment(argv),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'deployment cluster attach',
     );
@@ -641,7 +642,7 @@ export class DeploymentCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     try {
@@ -914,7 +915,7 @@ export class DeploymentCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'deployment config import',
     );
@@ -1183,7 +1184,7 @@ export class DeploymentCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     try {
@@ -1276,7 +1277,7 @@ export class DeploymentCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     try {
@@ -1793,7 +1794,7 @@ export class DeploymentCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     try {
@@ -1900,7 +1901,7 @@ export class DeploymentCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     try {
@@ -2166,7 +2167,7 @@ export class DeploymentCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     try {

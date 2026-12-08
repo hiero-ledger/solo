@@ -1,13 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import {
-  color,
-  type ListrLogger,
-  type ListrRendererValue,
-  type LoggerFormat,
-  PRESET_TIMER,
-  type PresetTimer,
-} from 'listr2';
 import path from 'node:path';
 import url from 'node:url';
 import {isSea} from 'node:sea';
@@ -16,9 +8,6 @@ import {ContainerName} from '../integration/kube/resources/container/container-n
 import {PathEx} from '../business/utils/path-ex.js';
 import {PrivateKey} from '@hiero-ledger/sdk';
 import 'dotenv/config';
-import {type AnyListrContext} from '../types/aliases.js';
-import {type ListrBaseClassOptions} from 'listr2';
-import {SoloListrRenderer} from './task-list/solo-listr-renderer.js';
 
 export const PACKAGE_NAME: string = '@hiero-ledger/solo';
 
@@ -373,82 +362,6 @@ export const CHECK_WRAPS_DIRECTORY_MAX_ATTEMPTS: number =
   +getEnvironmentVariable('CHECK_WRAPS_DIRECTORY_MAX_ATTEMPTS') || 10;
 export const CHECK_WRAPS_DIRECTORY_BACKOFF_MS: number =
   +getEnvironmentVariable('CHECK_WRAPS_DIRECTORY_BACKOFF_MS') || 2000;
-
-/**
- * Listr related
- * @returns a object that defines the default color options
- */
-export const LISTR_DEFAULT_RENDERER_TIMER_OPTION: PresetTimer = {
-  ...PRESET_TIMER,
-  condition: (duration: number): boolean => duration > 100,
-  format: (duration: number): LoggerFormat => {
-    if (duration > 30_000) {
-      return color.red;
-    }
-
-    return color.green;
-  },
-};
-
-export const LISTR_DEFAULT_RENDERER_OPTION: {
-  collapseSubtasks: boolean;
-  timer: PresetTimer;
-  logger?: ListrLogger;
-  persistentOutput: boolean;
-  clearOutput: boolean;
-  collapseErrors: boolean;
-  showErrorMessage: boolean;
-  formatOutput: 'wrap' | 'truncate';
-} = {
-  collapseSubtasks: false,
-  timer: LISTR_DEFAULT_RENDERER_TIMER_OPTION,
-  persistentOutput: true,
-  clearOutput: false,
-  collapseErrors: false,
-  showErrorMessage: false,
-  formatOutput: 'wrap',
-};
-
-export const LISTR_DEFAULT_RENDERER_COLLAPSABLE_OPTIONS: typeof LISTR_DEFAULT_RENDERER_OPTION = {
-  collapseSubtasks: true,
-  timer: LISTR_DEFAULT_RENDERER_TIMER_OPTION,
-  persistentOutput: true,
-  clearOutput: false,
-  collapseErrors: false,
-  showErrorMessage: false,
-  formatOutput: 'wrap',
-};
-
-export const LISTR_DEFAULT_OPTIONS: {
-  DEFAULT: ListrBaseClassOptions<AnyListrContext, ListrRendererValue>;
-  WITH_CONCURRENCY: ListrBaseClassOptions<AnyListrContext, ListrRendererValue>;
-  WITH_CONCURRENCY_COLLAPSABLE: ListrBaseClassOptions<AnyListrContext, ListrRendererValue>;
-} = {
-  DEFAULT: {
-    renderer: SOLO_SILENT_MODE ? 'silent' : SoloListrRenderer,
-    concurrent: false,
-    rendererOptions: LISTR_DEFAULT_RENDERER_OPTION,
-    fallbackRendererOptions: {
-      timer: LISTR_DEFAULT_RENDERER_TIMER_OPTION,
-    },
-  },
-  WITH_CONCURRENCY: {
-    renderer: SOLO_SILENT_MODE ? 'silent' : SoloListrRenderer,
-    concurrent: true,
-    rendererOptions: LISTR_DEFAULT_RENDERER_OPTION,
-    fallbackRendererOptions: {
-      timer: LISTR_DEFAULT_RENDERER_TIMER_OPTION,
-    },
-  },
-  WITH_CONCURRENCY_COLLAPSABLE: {
-    renderer: SOLO_SILENT_MODE ? 'silent' : SoloListrRenderer,
-    concurrent: true,
-    rendererOptions: LISTR_DEFAULT_RENDERER_COLLAPSABLE_OPTIONS,
-    fallbackRendererOptions: {
-      timer: LISTR_DEFAULT_RENDERER_TIMER_OPTION,
-    },
-  },
-};
 
 // Maximum number of image cache operations that run concurrently, applied to both the pull path
 // and the load path. Bounded to avoid amplifying Docker Hub rate limits when fetching images and to avoid

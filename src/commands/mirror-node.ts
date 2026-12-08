@@ -6,6 +6,7 @@ import {ListrInquirerPromptAdapter} from '@listr2/prompt-adapter-inquirer';
 import {confirm as confirmPrompt} from '@inquirer/prompts';
 import {UserBreak} from '../core/errors/user-break.js';
 import * as constants from '../core/constants.js';
+import {LISTR_DEFAULT_OPTIONS} from '../core/task-list/listr-options.js';
 import {SOLO_MIRROR_IMPORTER_NAME_LABEL} from '../core/pod-label-selectors.js';
 import {type AccountManager} from '../core/account-manager.js';
 import {BaseCommand} from './base.js';
@@ -1565,7 +1566,7 @@ export class MirrorNodeCommand extends BaseCommand {
             this.waitForMirrorNodeSchemaTask(),
             this.grantExternalDatabaseReadonlyRoleTask(),
           ],
-          constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+          LISTR_DEFAULT_OPTIONS.DEFAULT,
         ),
     };
   }
@@ -1804,7 +1805,7 @@ export class MirrorNodeCommand extends BaseCommand {
           },
         );
 
-        return task.newListr(subTasks, constants.LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY);
+        return task.newListr(subTasks, LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY);
       },
     };
   }
@@ -2194,7 +2195,7 @@ export class MirrorNodeCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'mirror node add',
     );
@@ -2478,7 +2479,7 @@ export class MirrorNodeCommand extends BaseCommand {
         //   },
         // },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'mirror node upgrade',
     );
@@ -2752,7 +2753,7 @@ export class MirrorNodeCommand extends BaseCommand {
         },
         this.disableMirrorNodeComponents(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'mirror node destroy',
     );
@@ -2889,7 +2890,7 @@ export class MirrorNodeCommand extends BaseCommand {
         },
         this.downloadMirrorNodeJavaFlightRecorderLogs(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'mirror node collect-jfr',
     );

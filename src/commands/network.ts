@@ -12,6 +12,7 @@ import {UserBreak} from '../core/errors/user-break.js';
 import {BaseCommand} from './base.js';
 import {Flags as flags} from './flags.js';
 import * as constants from '../core/constants.js';
+import {LISTR_DEFAULT_OPTIONS, LISTR_DEFAULT_RENDERER_OPTION} from '../core/task-list/listr-options.js';
 import {SoloChartRepository} from '../core/solo-chart-repository.js';
 import {DEFAULT_SOLO_NAMESPACE_LABELS, getEnvironmentVariable} from '../core/constants.js';
 import {NetworkNodeLifecycle} from '../core/network-node-lifecycle.js';
@@ -2200,7 +2201,7 @@ export class NetworkCommand extends BaseCommand {
             // set up the subtasks
             return parentTask.newListr(
               this.platformInstaller.copyNodeKeys(keysDir, consensusNodes, contexts),
-              constants.LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY,
+              LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY,
             );
           },
         },
@@ -2234,7 +2235,7 @@ export class NetworkCommand extends BaseCommand {
               },
             ];
 
-            return task.newListr(tasks, {concurrent: true, rendererOptions: constants.LISTR_DEFAULT_RENDERER_OPTION});
+            return task.newListr(tasks, {concurrent: true, rendererOptions: LISTR_DEFAULT_RENDERER_OPTION});
           },
         },
         {
@@ -2662,7 +2663,7 @@ export class NetworkCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'consensus network deploy',
     );
@@ -2788,7 +2789,7 @@ export class NetworkCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'consensus network destroy',
     );

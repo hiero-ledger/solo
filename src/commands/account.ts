@@ -8,6 +8,7 @@ import {BaseCommand} from './base.js';
 import {Flags as flags} from './flags.js';
 import {Listr, type ListrContext, type ListrRendererValue} from 'listr2';
 import * as constants from '../core/constants.js';
+import {LISTR_DEFAULT_OPTIONS} from '../core/task-list/listr-options.js';
 import {SOLO_MIRROR_POSTGRES_NAME_LABEL, SOLO_MIRROR_REDIS_NAME_LABEL} from '../core/pod-label-selectors.js';
 import {entityId, extractContextFromConsensusNodes, parseNodeAliases, sleep} from '../core/helpers.js';
 import {type AccountManager} from '../core/account-manager.js';
@@ -610,7 +611,7 @@ export class AccountCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     try {
@@ -957,7 +958,7 @@ export class AccountCommand extends BaseCommand {
               }
             }
 
-            return task.newListr(subTasks, constants.LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY);
+            return task.newListr(subTasks, LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY);
           },
         },
         {
@@ -1011,7 +1012,7 @@ export class AccountCommand extends BaseCommand {
               }),
             );
 
-            return task.newListr(subTasks, constants.LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY);
+            return task.newListr(subTasks, LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY);
           },
         },
         {
@@ -1144,11 +1145,11 @@ export class AccountCommand extends BaseCommand {
                   },
                 },
               ],
-              constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+              LISTR_DEFAULT_OPTIONS.DEFAULT,
             ),
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     await tasks.run();
@@ -1261,7 +1262,7 @@ export class AccountCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     try {
@@ -1354,7 +1355,7 @@ export class AccountCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     try {
@@ -1472,7 +1473,7 @@ export class AccountCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     try {
@@ -1648,7 +1649,7 @@ export class AccountCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     try {

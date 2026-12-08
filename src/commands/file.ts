@@ -5,7 +5,7 @@ import {BaseCommand} from './base.js';
 import {SoloErrors} from '../core/errors/solo-errors.js';
 import {Flags as flags} from './flags.js';
 import {Listr} from 'listr2';
-import * as constants from '../core/constants.js';
+import {LISTR_DEFAULT_OPTIONS} from '../core/task-list/listr-options.js';
 import {GenesisKeyResolver} from '../core/genesis-key-resolver.js';
 import {type AccountManager} from '../core/account-manager.js';
 import {FileId, PrivateKey} from '@hiero-ledger/sdk';
@@ -467,7 +467,7 @@ Troubleshooting:
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     try {

@@ -12,6 +12,7 @@ import {patchInject} from '../dependency-injection/container-helper.js';
 import {type TaskList} from '../task-list/task-list.js';
 import {Listr, type ListrContext, ListrRendererValue} from 'listr2';
 import * as constants from '../constants.js';
+import {LISTR_DEFAULT_OPTIONS} from '../task-list/listr-options.js';
 import {SpinnerListrOptions} from '../spinner-listr-options.js';
 import {type Deprecation} from '../../types/deprecation.js';
 import {Deprecations} from '../deprecations.js';
@@ -93,7 +94,7 @@ export class Subcommand {
 
     const tasks: Listr<AnyObject, ListrRendererValue, ListrRendererValue> = this.taskList.newTaskList(
       taskItems,
-      collapseTasks ? SpinnerListrOptions.build(true) : constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      collapseTasks ? SpinnerListrOptions.build(true) : LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       this.name,
     );
