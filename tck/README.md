@@ -134,7 +134,7 @@ Run the workflow by hand (`workflow_dispatch` with the version being released) t
 ## Kit development check
 
 A pull request that changes `tck/` runs `.github/workflows/tck-kit-development.yaml` (design §13). It calls the kit
-through `uses: ./tck`, as a caller would, once for each release in `supported`. Solo comes from npm, and the
+through `uses: $/tck`, as a caller would, once for each release in `supported`. Solo comes from npm, and the
 candidate is the released SDK that Solo release ships, so a red run points at the kit change, not at an unreleased
 Solo or SDK. An empty `supported` list fails the check rather than skipping every lane. Release verification runs
 `src/run.mjs` directly, so this is also the only check that exercises `action.yml` before the kit ships.

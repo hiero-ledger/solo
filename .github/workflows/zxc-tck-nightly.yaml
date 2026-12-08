@@ -9,8 +9,6 @@ name: 'ZXC: TCK Nightly'
 on:
   workflow_call:
   workflow_dispatch:
-  # TEMPORARY: runs the nightly on its own PR; remove before merging.
-  pull_request:
 
 permissions:
   contents: read
@@ -138,7 +136,7 @@ jobs:
           record mirror-node "${mirror}"
 
       - name: Run the Kit
-        uses: ./tck
+        uses: $/tck
         with:
           component: js-sdk
           candidate-packages: ${{ runner.temp }}/sdk-candidate

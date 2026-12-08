@@ -74,7 +74,7 @@ jobs:
           SOLO: ${{ matrix.solo }}
         run: node tck/src/release.mjs sdk --solo "${SOLO}" --out "${RUNNER_TEMP}/sdk-candidate"
       - name: Run the kit
-        uses: ./tck
+        uses: $/tck
         with:
           component: js-sdk
           candidate-packages: ${{ runner.temp }}/sdk-candidate
