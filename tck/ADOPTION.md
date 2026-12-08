@@ -50,7 +50,8 @@ The kit needs no secrets and only `contents: read`, so the same workflow runs fo
     solo-tck:
       name: Solo TCK (mirror node)
       needs: changes
-      if: needs.changes.outputs.candidate == 'true'
+      # also runs when `changes` failed: a skipped job would satisfy the required check without the lane running
+      if: ${{ !cancelled() && needs.changes.outputs.candidate != 'false' }}
       # ...
   ```
 
