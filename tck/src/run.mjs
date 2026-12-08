@@ -442,8 +442,11 @@ async function run(arguments_) {
     } else if (currentStage === 'setup') {
       // The js-sdk lane proves P3 during setup; elsewhere P3 is observed after deployment, which setup never reached.
       result.probes[options.component === 'js-sdk' ? 'P3' : 'P2'] = {status: 'fail', message: result.error};
-    } else if (!Object.values(result.probes).some(probe => probe.status === 'fail')) {
-      result.probes[currentStage === 'load' ? 'P8' : 'P7'] = {status: 'fail', message: result.error};
+    } else {
+      const probe = Contract.unattributedProbe(result, currentStage);
+      if (probe) {
+        result.probes[probe] = {status: 'fail', message: result.error};
+      }
     }
   } finally {
     await watcher?.stop();
@@ -537,8 +540,7 @@ async function run(arguments_) {
     const summary =
       `## Solo TCK ${lane}\n\nOutcome: **${result.outcome}**${result.reason ? ` (${result.reason})` : ''}\n\n` +
       '| Probe | Result | Milliseconds |\n| --- | --- | --- |\n' +
-      Object.entries(result.probes)
-        .toSorted()
+      [...(result.sdk?.setup ? [['setup', result.sdk.setup]] : []), ...Object.entries(result.probes).toSorted()]
         .map(([id, probe]) => `| ${id} | ${probe.status} | ${probe.milliseconds ?? ''} |`)
         .join('\n') +
       `\n\nSolo: \`${options?.['solo-version'] || 'not selected'}\`\n\n` +

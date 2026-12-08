@@ -111,14 +111,21 @@ export class PodState {
         pod.status?.conditions?.some(condition => condition.type === 'Ready' && condition.status === 'True'),
       restarts: Object.fromEntries(containers.map(container => [container.name, container.restartCount])),
       unready,
-      containers: specs.map(container => ({
-        name: container.name,
-        image: container.image,
-        imagePullPolicy: container.imagePullPolicy,
-        imageID: containers.find(status => status.name === container.name)?.imageID,
-        candidate: candidates.has(container.name),
-        resources: container.resources,
-      })),
+      containers: specs.map(container => {
+        const status = containers.find(entry => entry.name === container.name);
+        return {
+          name: container.name,
+          image: container.image,
+          imagePullPolicy: container.imagePullPolicy,
+          imageID: status?.imageID,
+          candidate: candidates.has(container.name),
+          // An init container, or one that has exited, is no evidence that its module serves (P3).
+          init: (pod.spec?.initContainers || []).includes(container),
+          running: Boolean(status?.state?.running),
+          ready: Boolean(status?.ready),
+          resources: container.resources,
+        };
+      }),
     });
   }
 

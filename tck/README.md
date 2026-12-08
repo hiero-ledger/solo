@@ -181,7 +181,8 @@ the probe verdict, as proposed in the design.
 
 `tck-result.json` carries `schemaVersion` 1; removing, renaming or changing the meaning of a field raises it. Its
 `reportOnly` list names probes that run and are recorded but cannot fail the run; a report-only failure appears in
-JUnit as skipped, never as passed.
+JUnit as skipped, never as passed. A lane whose account setup is not one of P1-P8 records it as `sdk.setup`, which
+JUnit and the summary report as a separate `setup` case; a failed setup leaves the probes after it not reached.
 
 The final `artifacts/` directory contains `tck-result.json`, `junit.xml`, `summary.md`, command logs, sanitized Solo
 logs, and failure diagnostics. Results are written after cleanup and include requested inputs, observed package

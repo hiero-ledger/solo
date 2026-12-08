@@ -151,6 +151,15 @@ export class Contract {
     }
   }
 
+  // The probe a failure in the probes or load stage is charged to when nothing recorded it. A failed account setup
+  // outside the js-sdk lane is not a probe: the result records it as `sdk.setup`, and P5-P8 stay unreached.
+  static unattributedProbe(result, stage) {
+    if (result.sdk?.setup?.status === 'fail' || Object.values(result.probes).some(probe => probe.status === 'fail')) {
+      return;
+    }
+    return stage === 'load' ? 'P8' : 'P7';
+  }
+
   static #xml(text) {
     return (
       String(text)
@@ -169,8 +178,10 @@ export class Contract {
     const reportOnly = result.reportOnly ?? [];
     let failures = 0;
     let skipped = 0;
-    const cases = PROBES.map(id => {
-      const probe = result.probes[id];
+    // Account setup outside the js-sdk lane is reported as its own case when it ran, so its failure is not lost.
+    const setup = result.sdk?.setup;
+    const cases = [...(setup ? ['setup'] : []), ...PROBES].map(id => {
+      const probe = id === 'setup' ? setup : result.probes[id];
       let content = '';
       if (probe?.status === 'fail' && reportOnly.includes(id)) {
         // A report-only probe must not read as passed, nor fail the suite.
@@ -185,6 +196,6 @@ export class Contract {
       }
       return `<testcase classname="solo-tck.${lane}" name="${id}" time="${(probe?.milliseconds || 0) / 1000}">${content}</testcase>`;
     });
-    return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="Solo TCK ${lane}" tests="8" failures="${failures}" skipped="${skipped}">${cases.join('')}</testsuite>\n`;
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="Solo TCK ${lane}" tests="${cases.length}" failures="${failures}" skipped="${skipped}">${cases.join('')}</testsuite>\n`;
   }
 }

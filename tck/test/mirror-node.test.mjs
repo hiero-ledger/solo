@@ -138,6 +138,8 @@ const pods = (overrides = {}) =>
         name: module,
         image: `gcr.io/mirrornode/hedera-mirror-${module}:${version}`,
         imagePullPolicy: 'Never',
+        running: true,
+        ready: true,
         ...overrides[module],
       },
     ],
@@ -150,6 +152,9 @@ test('P3 names the candidate when a module does not run it, and records that the
     pods({web3: {image: 'gcr.io/mirrornode/hedera-mirror-web3:0.167.1'}}),
     pods({grpc: {imagePullPolicy: 'IfNotPresent'}}),
     pods().filter(pod => !pod.name.includes('rest-java')),
+    // An importer that already exited inside a pod still reported Ready proves nothing about ingestion.
+    pods({importer: {running: false, ready: false}}),
+    pods({importer: {init: true, running: false, ready: false}}),
   ]) {
     assert.throws(
       () => Companions.observeImages(loaded, scenario),
@@ -171,6 +176,25 @@ function pod(container, status) {
     },
   };
 }
+
+test('the pod state records whether each container is an init container, running and ready', () => {
+  const importer = {name: 'importer', image: modules[0]};
+  const migrate = {name: 'migrate', image: modules[0]};
+  const value = pod(importer, {restartCount: 0, ready: true, state: {running: {}}});
+  value.spec.initContainers = [migrate];
+  value.status.initContainerStatuses = [
+    {name: 'migrate', restartCount: 0, ready: false, state: {terminated: {exitCode: 0}}},
+  ];
+  const state = new PodState(modules);
+  state.observe(value);
+  assert.deepEqual(
+    state.pods.get('importer-0').containers.map(({name, init, running, ready}) => ({name, init, running, ready})),
+    [
+      {name: 'migrate', init: true, running: false, ready: false},
+      {name: 'importer', init: false, running: true, ready: true},
+    ],
+  );
+});
 
 test('a crash, OOM or missing image of a candidate container names the candidate; a post-deploy restart does not', () => {
   const candidateContainer = {name: 'importer', image: modules[0]};
@@ -345,4 +369,25 @@ test('a run whose component names no lane reports the unknown lane, never js-sdk
   const junit = Contract.junit({probes: {P1: {status: 'fail', message: 'Unsupported component'}}});
   assert.match(junit, /<testsuite name="Solo TCK unknown lane"/);
   assert.doesNotMatch(junit, /js-sdk/);
+});
+
+test('a failed account setup is reported on its own and leaves P5-P8 unreached', () => {
+  const passed = {status: 'pass', milliseconds: 1000};
+  const result = {
+    lane: 'mirror-node',
+    probes: {P1: passed, P2: passed, P3: passed},
+    sdk: {setup: {status: 'fail', milliseconds: 2000, message: 'Solo account create returned no accountId'}},
+  };
+  assert.equal(Contract.unattributedProbe(result, 'probes'), undefined);
+  const junit = Contract.junit(result);
+  assert.match(junit, /tests="9" failures="1" skipped="5"/);
+  assert.match(junit, /name="setup" time="2"><failure message="Solo account create returned no accountId"\/>/);
+  for (const id of ['P4', 'P5', 'P6', 'P7', 'P8']) {
+    assert.match(junit, new RegExp(`name="${id}" time="0"><skipped message="Not reached; overall run failed"/>`));
+  }
+  // Without setup evidence an unrecorded failure is still charged to the stage's probe.
+  assert.equal(Contract.unattributedProbe({probes: {P1: passed}}, 'probes'), 'P7');
+  assert.equal(Contract.unattributedProbe({probes: {P1: passed}, sdk: {setup: passed}}, 'load'), 'P8');
+  assert.equal(Contract.unattributedProbe({probes: {P5: {status: 'fail'}}, sdk: {setup: passed}}, 'probes'), undefined);
+  assert.match(Contract.junit({lane: 'js-sdk', probes: {}}), /tests="8"/);
 });

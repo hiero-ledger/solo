@@ -463,9 +463,12 @@ export class Companions {
       component === 'mirror-node'
         ? Companions.images(component, artifacts.image.reference, MIRROR_NODE_RUNNING_MODULES)
         : artifacts.image.images;
-    const missing = required.filter(image => !containers.some(container => container.image === image));
+    // Only a running, ready application container proves its module serves; an importer that already exited, or an
+    // init container using a module image, does not.
+    const serving = containers.filter(container => !container.init && container.running && container.ready);
+    const missing = required.filter(image => !serving.some(container => container.image === image));
     if (missing.length > 0) {
-      throw Companions.#unobserved(companion, `no Ready container runs ${missing.join(', ')}`);
+      throw Companions.#unobserved(companion, `no running, Ready application container runs ${missing.join(', ')}`);
     }
     return {
       containers: containers.map(({pod, name, image, imageID}) => ({pod, container: name, image, imageID})),

@@ -28,7 +28,7 @@ own installation. It is pinned by the Solo version, not chosen by the caller.
 | --- | --- |
 | P1 | Before any cluster exists: the lane's inputs are present and no other lane's input is set; `candidate-version` is semver; the image is a tagged prefix whose tag equals the version; the archive's `manifest.json` lists all six module images; the chart folder holds `hedera-mirror/Chart.yaml`; no `mirror-node-version` override; Solo selection and any `companion-builds` manifest are valid. Any rejection exits 2. |
 | P2 | Falcon deploy returns zero within eight minutes. Deployment and namespace are `solo-tck`. |
-| P3 | Every Ready container running a Mirror Node module image runs the candidate's image with `imagePullPolicy: Never`, and each of `importer`, `grpc`, `rest`, `rest-java` and `web3` has one. The result records each container's image ID and that the monitor is not running. Every branch-built companion passes its own identity check. |
+| P3 | Every Ready container running a Mirror Node module image runs the candidate's image with `imagePullPolicy: Never`, and each of `importer`, `grpc`, `rest`, `rest-java` and `web3` has one running, Ready application container; an init container or one that has exited does not count. The result records each container's image ID and that the monitor is not running. Every branch-built companion passes its own identity check. |
 | P4 | As in every lane: no OOM kill, definitive image failure or crash loop at any time; no restart, replacement or NotReady pod from the end of the deploy to the end of the run. |
 | P5 | An account Solo creates and re-keys signs a 1-HBAR transfer to `0.0.2`, creates a topic and submits a unique message. Every receipt is SUCCESS. |
 | P6 | Mirror REST (`http://127.0.0.1:38081`) returns the transfer by transaction ID with matching amounts and SUCCESS, and the message by topic and sequence with matching content, within 120 seconds. |
@@ -36,7 +36,9 @@ own installation. It is pinned by the Solo version, not chosen by the caller.
 | P8 | Sustain 20 transactions per second for 120 seconds, alternating transfers and topic messages. All 2,400 receive SUCCESS receipts. Mirror REST returns the final transfer and message; P4 still holds. |
 
 All probes are required; this lane has no report-only probes. P1 runs before deployment, P2 and P3 at deployment. The
-account setup, then P5, P6, P7 and P8 run in that order; P4 spans them and is finalized before cleanup.
+account setup, then P5, P6, P7 and P8 run in that order; P4 spans them and is finalized before cleanup. The account
+setup is not a probe: JUnit and the summary report it as its own `setup` case, and when it fails P5 to P8 are reported
+as not reached rather than failed.
 
 The rest-java and web3 endpoints are the kit's proposal, pending the Mirror Node team's review (design §7.3 leaves them
 to this spec). Both are routed by the candidate chart's own ingress rules, as Solo users reach them. The gRPC module has
