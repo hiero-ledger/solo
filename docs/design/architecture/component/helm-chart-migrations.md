@@ -134,10 +134,10 @@ migration will read.
 
 ### 4.5 Errors
 
-- A failing hook stops the upgrade and is reported as `HelmChartMigrationFailedSoloError` (`SOLO-5097`), naming the
+- A failing hook stops the upgrade and is reported as `HelmChartMigrationFailedSoloError` (`SOLO-5105`), naming the
   migration and the release. If `beforeUpgrade` fails, `helm upgrade` does not run. `ChartManager.upgrade` lets this
   error through instead of wrapping it in `HelmChartUpgradeFailedSoloError`.
-- Failing to read the release values raises `HelmReleaseValuesReadFailedSoloError` (`SOLO-5096`) rather than returning
+- Failing to read the release values raises `HelmReleaseValuesReadFailedSoloError` (`SOLO-5104`) rather than returning
   empty values: carrying on would silently drop them.
 
 ## 5. Adding a migration

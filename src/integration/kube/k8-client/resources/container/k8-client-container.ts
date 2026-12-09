@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {KubeContainerOperationFailedError} from '../../../errors/kube-container-operation-failed-error.js';
+import {KubeContainerExecTimeoutError} from '../../../errors/kube-container-exec-timeout-error.js';
 import {KubeContainerInvalidPathError} from '../../../errors/kube-container-invalid-path-error.js';
 import {KubeMissingArgumentError} from '../../../errors/kube-missing-argument-error.js';
 import {container} from 'tsyringe-neo';
@@ -10,7 +11,9 @@ import {type ContainerReference} from '../../../resources/container/container-re
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
-import {type ChildProcessByStdio, spawn} from 'node:child_process';
+import {type ChildProcessByStdio, execFile, spawn} from 'node:child_process';
+import {promisify} from 'node:util';
+import {onExit} from 'signal-exit';
 import {v4 as uuid4} from 'uuid';
 import * as tar from 'tar';
 import {type SoloLogger} from '../../../../../core/logging/solo-logger.js';
@@ -33,6 +36,8 @@ import eol from 'eol';
 import {ResumableCopySource} from '../../../resources/container/resumable-copy-source.js';
 
 export class K8ClientContainer implements Container {
+  private static readonly reportedKubectlBinaries: Set<string> = new Set<string>();
+
   private readonly logger: SoloLogger;
 
   public constructor(
@@ -61,32 +66,124 @@ export class K8ClientContainer implements Container {
     await this.pods.waitForPodByReference(this.containerReference.parentReference, maxAttempts, delayMs);
   }
 
+  private static async killTimedKubectlTree(pid: number): Promise<void> {
+    if (platform === 'win32') {
+      await promisify(execFile)(
+        path.join(process.env.SystemRoot ?? String.raw`C:\Windows`, 'System32', 'taskkill.exe'),
+        ['/pid', String(pid), '/t', '/f'],
+        {
+          windowsHide: true,
+          timeout: 5000,
+        },
+      );
+      return;
+    }
+
+    K8ClientContainer.killKubectlProcessGroup(pid);
+  }
+
+  private static killKubectlProcessGroup(pid: number): void {
+    // Timed POSIX children lead their own process group, including wrapper descendants holding the pipes.
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
+        throw error;
+      }
+    }
+  }
+
   private async execKubectl(
     arguments_: string[],
     outputPassThroughStream?: stream.PassThrough,
     errorPassThroughStream?: stream.PassThrough,
+    timeoutMs?: number,
   ): Promise<string> {
     const context: Context = await this.getContext();
     const fullArguments: string[] = ['--context', context, ...arguments_];
-    this.logger.debug(`Executing kubectl with arguments: ${fullArguments.join(' ')}`);
+    const spawnPath: string = `${this.kubectlInstallationDirectory}${path.delimiter}${SubprocessEnvironment.currentPath()}`;
+    const resolvedBinary: string =
+      SubprocessEnvironment.findExecutablesOnPath(
+        constants.KUBECTL,
+        spawnPath.split(path.delimiter).filter(Boolean),
+        true,
+      )[0] ?? 'kubectl (not found in PATH)';
+    if (!K8ClientContainer.reportedKubectlBinaries.has(resolvedBinary)) {
+      // once per distinct binary at info, so the log shows which kubectl solo runs without one line per exec
+      K8ClientContainer.reportedKubectlBinaries.add(resolvedBinary);
+      this.logger.info(
+        `Using kubectl binary ${resolvedBinary} (solo install dir: ${this.kubectlInstallationDirectory}, searched first)`,
+      );
+    }
+    this.logger.debug(
+      `Executing kubectl with arguments: ${fullArguments.join(' ')} [resolved binary: ${resolvedBinary}]`,
+    );
 
     return new Promise((resolve, reject): void => {
       const callMessage: string = `${constants.KUBECTL} ${fullArguments.join(' ')}`;
+      const detached: boolean = timeoutMs !== undefined && platform !== 'win32';
       const childProcess: ChildProcessByStdio<null, Stream.Readable, Stream.Readable> = spawn(
         constants.KUBECTL,
         fullArguments,
         {
           shell: false,
+          detached,
           env: SubprocessEnvironment.forCommand(SubprocessCommandProfile.KUBECTL, {
-            PATH: `${this.kubectlInstallationDirectory}${path.delimiter}${SubprocessEnvironment.currentPath()}`,
+            PATH: spawnPath,
           }),
           stdio: ['ignore', 'pipe', 'pipe'],
           windowsHide: os.platform() === 'win32',
         },
       );
 
+      // A detached group cannot receive Solo's terminal signals. Reap it synchronously on exit.
+      const pid: number | undefined = childProcess.pid;
+      const removeExitHandler: (() => void) | undefined =
+        detached && pid !== undefined
+          ? onExit((): void => {
+              try {
+                K8ClientContainer.killKubectlProcessGroup(pid);
+              } catch (error) {
+                this.logger.warn(`Failed to terminate kubectl process group ${pid}: ${error}`);
+              }
+            })
+          : undefined;
+
       let stdout: string = '';
       let stderr: string = '';
+      let settled: boolean = false;
+
+      // a kubectl call that never returns (dead API-server tunnel, stalled auth plugin) would otherwise block the caller forever
+      const onTimeout = async (): Promise<void> => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        let cleanup: string = '';
+        try {
+          if (childProcess.pid !== undefined) {
+            await K8ClientContainer.killTimedKubectlTree(childProcess.pid);
+          }
+        } catch (error) {
+          cleanup = `; process tree cleanup failed: ${error}`;
+        }
+        const lastOutput: string = (stderr || stdout).trim();
+        reject(
+          new KubeContainerExecTimeoutError(
+            `container call: ${callMessage}, timed out`,
+            new Error(
+              `kubectl (pid ${childProcess.pid}) did not exit within ${timeoutMs}ms${cleanup}` +
+                (lastOutput ? `; last output: ${lastOutput}` : '; it produced no output'),
+            ),
+          ),
+        );
+      };
+      const timeoutHandle: ReturnType<typeof setTimeout> | undefined =
+        timeoutMs === undefined
+          ? undefined
+          : setTimeout((): void => {
+              void onTimeout();
+            }, timeoutMs);
 
       childProcess.stdout.on('data', (chunk): void => {
         if (outputPassThroughStream) {
@@ -103,16 +200,27 @@ export class K8ClientContainer implements Container {
       });
 
       childProcess.on('error', (error): void => {
+        clearTimeout(timeoutHandle);
+        if (settled) {
+          return;
+        }
+        settled = true;
         reject(new KubeContainerOperationFailedError(`container call: ${callMessage}, failed to start`, error));
       });
 
-      childProcess.on('close', (code): void => {
+      childProcess.on('close', (code, signal): void => {
+        removeExitHandler?.();
+        clearTimeout(timeoutHandle);
+        if (settled) {
+          return;
+        }
+        settled = true;
         if (code === 0) {
           resolve(stdout || stderr);
         } else {
           reject(
             new KubeContainerOperationFailedError(
-              `container call: ${callMessage}, failed with code ${code}`,
+              `container call: ${callMessage}, failed with ${signal ? `signal ${signal}` : `code ${code}`}`,
               new Error(stderr || stdout),
             ),
           );
@@ -442,6 +550,7 @@ export class K8ClientContainer implements Container {
     cmd: string | string[],
     outputPassThroughStream?: stream.PassThrough,
     errorPassThroughStream?: stream.PassThrough,
+    timeoutMs: number = constants.KUBECTL_EXEC_TIMEOUT_MS,
   ): Promise<string> {
     const namespace: NamespaceName = this.containerReference.parentReference.namespace;
     const podName: string = this.containerReference.parentReference.name.toString();
@@ -468,11 +577,20 @@ export class K8ClientContainer implements Container {
 
     for (let attempt: number = 1; attempt <= maxAttempts; attempt++) {
       try {
-        return await this.execKubectl(arguments_, outputPassThroughStream, errorPassThroughStream);
+        return await this.execKubectl(
+          arguments_,
+          outputPassThroughStream,
+          errorPassThroughStream,
+          timeoutMs === 0 ? undefined : timeoutMs,
+        );
       } catch (error) {
         const message: string = error instanceof Error ? error.message : `${error}`;
 
-        if (!retryableTransientFailure.test(message) || attempt === maxAttempts) {
+        if (
+          error instanceof KubeContainerExecTimeoutError ||
+          !retryableTransientFailure.test(message) ||
+          attempt === maxAttempts
+        ) {
           throw error;
         }
 

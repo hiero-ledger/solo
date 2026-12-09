@@ -26,6 +26,11 @@ import {
 } from '../types/index.js';
 import {Listr} from 'listr2';
 import * as constants from '../core/constants.js';
+import {
+  SOLO_MIRROR_GRPC_NAME_LABEL,
+  SOLO_MIRROR_IMPORTER_NAME_LABEL,
+  SOLO_MIRROR_REDIS_NAME_LABEL,
+} from '../core/pod-label-selectors.js';
 import {NetworkNodes} from '../core/network-nodes.js';
 import {extractContextFromConsensusNodes, Helpers, sleep} from '../core/helpers.js';
 import {Duration} from '../core/time/duration.js';
@@ -428,7 +433,7 @@ export class BackupRestoreCommand extends BaseCommand {
                 ComponentTypes.ConsensusNode,
                 Templates.renderComponentIdFromNodeAlias(nodeAlias),
               );
-              const deploymentPhase: DeploymentPhase = nodeComponent.metadata.phase;
+              const deploymentPhase: DeploymentPhase = nodeComponent.phase;
               nodePhases.set(nodeAlias, deploymentPhase);
               // Passing the phase lets state download prefer a fully signed freeze round over a
               // stale non-freeze round when the network was just frozen (see "Freeze network"
@@ -481,17 +486,13 @@ export class BackupRestoreCommand extends BaseCommand {
         {
           title: 'Export block node state',
           task: async (_, task): Promise<void> => {
-            const blockNodes: object[] =
-              (this.remoteConfig.configuration.state as {blockNodes?: object[]}).blockNodes ?? [];
+            const blockNodes: BlockNodeStateSchema[] = this.remoteConfig.configuration.state.blockNodes ?? [];
             let exportCount: number = 0;
             for (const blockNode of blockNodes) {
-              const bn: {metadata: {id: number | string; cluster: string; namespace: string}} = blockNode as {
-                metadata: {id: number | string; cluster: string; namespace: string};
-              };
-              const blockNodeId: number = Number(bn.metadata.id);
-              const blockNodeContext: Context = this.remoteConfig.getClusterRefs().get(bn.metadata.cluster);
+              const blockNodeId: number = Number(blockNode.id);
+              const blockNodeContext: Context = this.remoteConfig.getClusterRefs().get(blockNode.cluster);
               const blockNodeReleaseName: string = Templates.renderBlockNodeName(blockNodeId);
-              const blockNodeNamespace: NamespaceName = NamespaceName.of(bn.metadata.namespace);
+              const blockNodeNamespace: NamespaceName = NamespaceName.of(blockNode.namespace);
               const k8: K8 = this.k8Factory.getK8(blockNodeContext);
               const podName: string = `${blockNodeReleaseName}-0`;
               const podReference: PodReference = PodReference.of(blockNodeNamespace, PodName.of(podName));
@@ -503,7 +504,7 @@ export class BackupRestoreCommand extends BaseCommand {
 
               const blockNodeBackupDirectory: string = PathEx.join(
                 outputDirectory,
-                bn.metadata.cluster,
+                blockNode.cluster,
                 'blockNodeData',
                 podName,
               );
@@ -532,16 +533,22 @@ export class BackupRestoreCommand extends BaseCommand {
               const blockDataArchiveInPod: string = `/tmp/${blockDataArchiveName}`;
               const blockNodeDataBackupDirectory: string = PathEx.join(
                 outputDirectory,
-                bn.metadata.cluster,
+                blockNode.cluster,
                 'blockNodeData',
               );
-              await blockNodeContainer
-                .execContainer([
+              await blockNodeContainer.execContainer(
+                [
                   'sh',
                   '-c',
-                  `cd /opt/hiero/block-node && tar czf "${blockDataArchiveInPod}" data/ 2>/dev/null && echo ok || echo skip`,
-                ])
-                .catch((): string => '');
+                  // GNU tar returns 1 for files changed during a live backup, but still writes the archive.
+                  'tar czf "$1" -C /opt/hiero/block-node data/ || { status=$?; [ "$status" -eq 1 ] || exit "$status"; }',
+                  'backup-block-data',
+                  blockDataArchiveInPod,
+                ],
+                undefined,
+                undefined,
+                0,
+              );
               await blockNodeContainer.copyFrom(blockDataArchiveInPod, blockNodeDataBackupDirectory);
               await blockNodeContainer
                 .execContainer(['sh', '-c', `rm -f "${blockDataArchiveInPod}"`])
@@ -941,32 +948,22 @@ export class BackupRestoreCommand extends BaseCommand {
     const processedContexts: Set<string> = new Set<string>();
 
     for (const mirrorNode of mirrorNodes) {
-      const mirrorContext: Context = clusterReferences.get(mirrorNode.metadata.cluster);
+      const mirrorContext: Context = clusterReferences.get(mirrorNode.cluster);
       if (!mirrorContext || processedContexts.has(mirrorContext)) {
         continue;
       }
 
       processedContexts.add(mirrorContext);
 
-      await this.restartPodsMatchingLabels(
-        mirrorContext,
-        namespace,
-        [constants.SOLO_MIRROR_REDIS_NAME_LABEL],
-        'mirror redis',
-      );
+      await this.restartPodsMatchingLabels(mirrorContext, namespace, [SOLO_MIRROR_REDIS_NAME_LABEL], 'mirror redis');
 
       // grpc and importer may be in CrashLoopBackOff after Redis restarted with the restored
       // password. Delete their pods now so they start fresh with the restored secret credentials.
+      await this.restartPodsMatchingLabels(mirrorContext, namespace, [SOLO_MIRROR_GRPC_NAME_LABEL], 'mirror grpc');
       await this.restartPodsMatchingLabels(
         mirrorContext,
         namespace,
-        [constants.SOLO_MIRROR_GRPC_NAME_LABEL],
-        'mirror grpc',
-      );
-      await this.restartPodsMatchingLabels(
-        mirrorContext,
-        namespace,
-        [constants.SOLO_MIRROR_IMPORTER_NAME_LABEL],
+        [SOLO_MIRROR_IMPORTER_NAME_LABEL],
         'mirror importer',
       );
     }
@@ -1106,8 +1103,8 @@ export class BackupRestoreCommand extends BaseCommand {
     }
 
     const mirrorNode: MirrorNodeStateSchema = mirrorNodes[0];
-    const mirrorContext: Context = this.remoteConfig.getClusterRefs().get(mirrorNode.metadata.cluster);
-    const mirrorNamespace: NamespaceName = NamespaceName.of(mirrorNode.metadata.namespace);
+    const mirrorContext: Context = this.remoteConfig.getClusterRefs().get(mirrorNode.cluster);
+    const mirrorNamespace: NamespaceName = NamespaceName.of(mirrorNode.namespace);
 
     const databaseContext: Context = mirrorContext;
     const databaseNamespace: NamespaceName = NamespaceName.of('database');
@@ -1448,9 +1445,9 @@ export class BackupRestoreCommand extends BaseCommand {
       return false;
     }
     const blockNode: BlockNodeStateSchema = blockNodes[0];
-    const blockNodeContext: Context = this.remoteConfig.getClusterRefs().get(blockNode.metadata.cluster);
-    const blockNodeNamespace: NamespaceName = NamespaceName.of(blockNode.metadata.namespace);
-    const blockNodeId: number = Number(blockNode.metadata.id);
+    const blockNodeContext: Context = this.remoteConfig.getClusterRefs().get(blockNode.cluster);
+    const blockNodeNamespace: NamespaceName = NamespaceName.of(blockNode.namespace);
+    const blockNodeId: number = Number(blockNode.id);
     const k8: K8 = this.k8Factory.getK8(blockNodeContext);
     const pods: Pod[] = await k8.pods().list(blockNodeNamespace, Templates.renderBlockNodeLabels(blockNodeId));
     if (pods.length === 0) {
@@ -1513,10 +1510,12 @@ export class BackupRestoreCommand extends BaseCommand {
       return true;
     }
 
-    const placeholderHash: string =
-      '00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000fake';
-    const fileHashPlaceholder: string =
-      '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000fakehash';
+    // The synthetic rows follow the boundary hash's algorithm: 32 bytes from a SHA-256 consensus node (v0.79+), 48
+    // bytes before. Mirror node stores DigestAlgorithm by ordinal (SHA_384 = 0, SHA_256 = 1).
+    const sha256HashHexLength: number = 64;
+    const digestAlgorithm: number = boundaryHash.length === sha256HashHexLength ? 1 : 0;
+    const placeholderHash: string = 'fake'.padStart(boundaryHash.length, '0');
+    const fileHashPlaceholder: string = 'fakehash'.padStart(boundaryHash.length, '0');
 
     const insertStatements: string[] = [];
     for (let n: number = importerMax + 1; n <= firstAvailableAbove - 1; n++) {
@@ -1530,7 +1529,7 @@ export class BackupRestoreCommand extends BaseCommand {
       const consensusEnd: string = `(SELECT consensus_end + ${(n - importerMax) * 2} FROM record_file WHERE index = ${importerMax})`;
       insertStatements.push(
         'INSERT INTO record_file (name, load_start, load_end, hash, prev_hash, consensus_start, consensus_end, count, digest_algorithm, version, file_hash, index, sidecar_count) ' +
-          `VALUES ('${n.toString().padStart(19, '0')}.blk', 0, 0, '${hashValue}', ${previousHashValue}, ${consensusBase}, ${consensusEnd}, 0, 0, 7, '${fileHashPlaceholder}', ${n}, 0);`,
+          `VALUES ('${n.toString().padStart(19, '0')}.blk', 0, 0, '${hashValue}', ${previousHashValue}, ${consensusBase}, ${consensusEnd}, 0, ${digestAlgorithm}, 7, '${fileHashPlaceholder}', ${n}, 0);`,
       );
     }
 
@@ -1625,17 +1624,9 @@ export class BackupRestoreCommand extends BaseCommand {
   }
 
   /**
-   * Decompress block N's .blk.zstd on the block node side (zstd is not in the image, but
-   * Node's zlib provides it on the solo side), then scan the resulting bytes for the
-   * BlockFooter wire pattern and extract `previous_block_root_hash` (field 1, 48 bytes).
-   *
-   * Wire format:
-   *   - Block: `repeated BlockItem items = 1` → each BlockItem is `0a <varlen> <bytes>`
-   *   - BlockItem.block_footer = field 12 (wire type 2) → tag byte `0x62` followed by varlen
-   *   - BlockFooter.previous_block_root_hash = field 1 (bytes) → `0a 30 <48 bytes>`
-   *
-   * The full pattern inside the file: `62 <varlen> 0a 30 <48 bytes hash>`. We find the
-   * first BlockFooter tag and the first `0a 30` length-prefix after it.
+   * Read block N's .blk.zstd from the block node (zstd is not in the image, but Node's zlib
+   * provides it on the solo side), decompress it, and return the BlockFooter's
+   * `previous_block_root_hash` as hex. See {@link findPreviousBlockRootHash} for the wire format.
    */
   private async extractPreviousBlockRootHash(
     blockNodeContainer: Container,
@@ -1686,30 +1677,54 @@ export class BackupRestoreCommand extends BaseCommand {
       rawBytes = zstdDecompress(rawCompressed);
     }
 
-    // Search for the BlockFooter pattern. Tag byte 98 = (field 12 << 3) | wire-type-2.
-    // The footer's first field is `previous_block_root_hash` = field 1 (bytes, 48 bytes
-    // for SHA-384). Look for `98 <varint length> 10 48 <48 bytes>`. Length varint can be
-    // 1 or 2 bytes. Using decimal literals to avoid hex casing rule conflicts.
+    return BackupRestoreCommand.findPreviousBlockRootHash(rawBytes);
+  }
+
+  /**
+   * Scan a decompressed block for its BlockFooter and return `previous_block_root_hash` as hex.
+   *
+   * Wire format (decimal literals avoid hex casing rule conflicts):
+   *   - Block: `repeated BlockItem items = 1` → each BlockItem is `0a <varlen> <bytes>`
+   *   - BlockItem.block_footer = field 12 (wire type 2) → tag byte `0x62` followed by varlen
+   *   - BlockFooter.previous_block_root_hash = field 1 (bytes) → `0a <len> <hash>`, where len is 32 (`0x20`, SHA-256,
+   *     consensus node v0.79+) or 48 (`0x30`, SHA-384, older consensus nodes)
+   *
+   * A candidate only counts when its declared footer length holds the whole hash field and fits in the buffer, so a
+   * stray `0x62` byte inside another block item does not match.
+   */
+  private static findPreviousBlockRootHash(blockBytes: Buffer): string | undefined {
     const blockFooterTag: number = 98; // (12 << 3) | 2
     const previousHashTag: number = 10; // (1 << 3) | 2
-    const previousHashLength: number = 48; // SHA-384 byte length
+    const supportedHashLengths: ReadonlySet<number> = new Set<number>([32, 48]); // SHA-256, SHA-384
+    const varintPayloadMask: number = 127;
     const varintHighBit: number = 128;
-    for (let index: number = 0; index < rawBytes.length - 52; index++) {
-      if (rawBytes[index] !== blockFooterTag) {
+    const maximumVarintBytes: number = 5;
+    for (let index: number = 0; index < blockBytes.length; index++) {
+      if (blockBytes[index] !== blockFooterTag) {
         continue;
       }
-      // Skip the varint-encoded BlockFooter length
-      let varintEnd: number = index + 1;
-      while (varintEnd < rawBytes.length && (rawBytes[varintEnd] & varintHighBit) !== 0) {
-        varintEnd++;
+      let footerLength: number = 0;
+      let cursor: number = index + 1;
+      let terminated: boolean = false;
+      for (let byteIndex: number = 0; byteIndex < maximumVarintBytes && cursor < blockBytes.length; byteIndex++) {
+        const byte: number = blockBytes[cursor++];
+        footerLength += (byte & varintPayloadMask) * 2 ** (7 * byteIndex);
+        if ((byte & varintHighBit) === 0) {
+          terminated = true;
+          break;
+        }
       }
-      varintEnd++; // include the final byte
+      if (!terminated) {
+        continue;
+      }
+      const hashLength: number = blockBytes[cursor + 1];
       if (
-        varintEnd + 50 <= rawBytes.length &&
-        rawBytes[varintEnd] === previousHashTag &&
-        rawBytes[varintEnd + 1] === previousHashLength
+        blockBytes[cursor] === previousHashTag &&
+        supportedHashLengths.has(hashLength) &&
+        footerLength >= hashLength + 2 &&
+        cursor + footerLength <= blockBytes.length
       ) {
-        return rawBytes.subarray(varintEnd + 2, varintEnd + 2 + previousHashLength).toString('hex');
+        return blockBytes.subarray(cursor + 2, cursor + 2 + hashLength).toString('hex');
       }
     }
     return undefined;
@@ -1726,9 +1741,9 @@ export class BackupRestoreCommand extends BaseCommand {
       return;
     }
     const mirrorNode: MirrorNodeStateSchema = mirrorNodes[0];
-    const mirrorContext: Context = this.remoteConfig.getClusterRefs().get(mirrorNode.metadata.cluster);
-    const mirrorNamespace: NamespaceName = NamespaceName.of(mirrorNode.metadata.namespace);
-    const mirrorReleaseName: string = Templates.renderMirrorNodeName(Number(mirrorNode.metadata.id));
+    const mirrorContext: Context = this.remoteConfig.getClusterRefs().get(mirrorNode.cluster);
+    const mirrorNamespace: NamespaceName = NamespaceName.of(mirrorNode.namespace);
+    const mirrorReleaseName: string = Templates.renderMirrorNodeName(Number(mirrorNode.id));
     const importerDeploymentName: string = `${mirrorReleaseName}-importer`;
     await this.patchDeploymentRestartAnnotation(mirrorContext, mirrorNamespace, importerDeploymentName);
   }
@@ -1764,7 +1779,7 @@ export class BackupRestoreCommand extends BaseCommand {
     }
 
     const relayNode: RelayNodeStateSchema = relayNodes[0];
-    const relayClusterReference: string = relayNode.metadata.cluster;
+    const relayClusterReference: string = relayNode.cluster;
     const relayContext: Context = this.remoteConfig.getClusterRefs().get(relayClusterReference);
     const networkMap: Record<string, string> = {};
     for (const consensusNode of consensusNodes) {
@@ -1794,7 +1809,7 @@ export class BackupRestoreCommand extends BaseCommand {
       return;
     }
 
-    const relayId: number = Number(relayNode.metadata.id);
+    const relayId: number = Number(relayNode.id);
     const relayName: string = Templates.renderRelayName(relayId);
     const relayK8: K8 = this.k8Factory.getK8(relayContext);
     const patchedData: Record<string, string> = {HEDERA_NETWORK: JSON.stringify(networkMap)};
@@ -2540,17 +2555,9 @@ export class BackupRestoreCommand extends BaseCommand {
 
           for (const blockNode of context_.deploymentState.blockNodes) {
             blockNodeTasks.push({
-              title: `Deploy block node ${blockNode.metadata.id}`,
+              title: `Deploy block node ${blockNode.id}`,
               task: async (_, subTaskListWrapper): Promise<SoloSubTaskResult> => {
-                // Switch to the correct cluster context for this block node
-                const clusterReference: string | undefined = blockNode.metadata.cluster;
-                if (blockNode.metadata.context) {
-                  this.logger.info(
-                    `Switching to cluster '${blockNode.metadata.context}' for block node ${blockNode.metadata.id}`,
-                  );
-                  const k8: K8 = this.k8Factory.getK8(blockNode.metadata.context);
-                  k8.contexts().updateCurrent(blockNode.metadata.context);
-                }
+                const clusterReference: string | undefined = blockNode.cluster;
 
                 return subTaskSoloCommand(
                   BlockCommandDefinition.ADD_COMMAND,
@@ -2617,17 +2624,9 @@ export class BackupRestoreCommand extends BaseCommand {
 
           for (const mirrorNode of context_.deploymentState.mirrorNodes) {
             mirrorNodeTasks.push({
-              title: `Deploy mirror node ${mirrorNode.metadata.id}`,
+              title: `Deploy mirror node ${mirrorNode.id}`,
               task: async (_, subTaskListWrapper): Promise<SoloSubTaskResult> => {
-                // Switch to the correct cluster context for this mirror node
-                const clusterReference: string | undefined = mirrorNode.metadata.cluster;
-                if (mirrorNode.metadata.context) {
-                  this.logger.info(
-                    `Switching to cluster '${mirrorNode.metadata.context}' for mirror node ${mirrorNode.metadata.id}`,
-                  );
-                  const k8: K8 = this.k8Factory.getK8(mirrorNode.metadata.context);
-                  k8.contexts().updateCurrent(mirrorNode.metadata.context);
-                }
+                const clusterReference: string | undefined = mirrorNode.cluster;
 
                 return subTaskSoloCommand(
                   MirrorCommandDefinition.ADD_COMMAND,
@@ -2688,17 +2687,9 @@ export class BackupRestoreCommand extends BaseCommand {
 
           for (const relayNode of context_.deploymentState.relayNodes) {
             relayNodeTasks.push({
-              title: `Deploy relay node ${relayNode.metadata.id}`,
+              title: `Deploy relay node ${relayNode.id}`,
               task: async (_, subTaskListWrapper): Promise<SoloSubTaskResult> => {
-                // Switch to the correct cluster context for this relay node
-                const clusterReference: string | undefined = relayNode.metadata.cluster;
-                if (relayNode.metadata.context) {
-                  this.logger.info(
-                    `Switching to cluster '${relayNode.metadata.context}' for relay node ${relayNode.metadata.id}`,
-                  );
-                  const k8: K8 = this.k8Factory.getK8(relayNode.metadata.context);
-                  k8.contexts().updateCurrent(relayNode.metadata.context);
-                }
+                const clusterReference: string | undefined = relayNode.cluster;
 
                 return subTaskSoloCommand(
                   RelayCommandDefinition.ADD_COMMAND,
@@ -2760,17 +2751,9 @@ export class BackupRestoreCommand extends BaseCommand {
 
           for (const explorer of context_.deploymentState.explorers) {
             explorerTasks.push({
-              title: `Deploy explorer ${explorer.metadata.id}`,
+              title: `Deploy explorer ${explorer.id}`,
               task: async (_, subTaskListWrapper): Promise<SoloSubTaskResult> => {
-                // Switch to the correct cluster context for this explorer
-                const clusterReference: string | undefined = explorer.metadata.cluster;
-                if (explorer.metadata.context) {
-                  this.logger.info(
-                    `Switching to cluster '${explorer.metadata.context}' for explorer ${explorer.metadata.id}`,
-                  );
-                  const k8: K8 = this.k8Factory.getK8(explorer.metadata.context);
-                  k8.contexts().updateCurrent(explorer.metadata.context);
-                }
+                const clusterReference: string | undefined = explorer.cluster;
 
                 return subTaskSoloCommand(
                   ExplorerCommandDefinition.ADD_COMMAND,
@@ -2906,9 +2889,7 @@ export class BackupRestoreCommand extends BaseCommand {
         // Build node aliases and validate we have components to deploy
         const deploymentState: DeploymentStateSchema = context_.deploymentState as DeploymentStateSchema;
         if (deploymentState.consensusNodes && deploymentState.consensusNodes.length > 0) {
-          context_.nodeAliases = deploymentState.consensusNodes
-            .map((n): `node${string}` => `node${n.metadata.id}`)
-            .join(',');
+          context_.nodeAliases = deploymentState.consensusNodes.map((n): `node${string}` => `node${n.id}`).join(',');
           context_.numConsensusNodes = deploymentState.consensusNodes.length;
         }
 
@@ -3263,7 +3244,7 @@ export class BackupRestoreCommand extends BaseCommand {
       // Note: nodes may have cluster saved with or without prefix, so check both
       const clusterConsensusNodeCount: number = context_.deploymentState!.consensusNodes.filter(
         (node: ConsensusNodeStateSchema): boolean => {
-          return node.metadata.cluster === clusterReference;
+          return node.cluster === clusterReference;
         },
       ).length;
 

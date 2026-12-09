@@ -752,7 +752,7 @@ export class NodeCommandConfigs {
     // against it would falsely reject a valid first-time setup.
     const savedVersion: SemanticVersion<string> = this.remoteConfig.configuration.versions.consensusNode;
     const hasDeployedConsensusNode: boolean = (this.remoteConfig.configuration.state.consensusNodes ?? []).some(
-      (node): boolean => node.metadata?.phase && node.metadata.phase !== DeploymentPhase.REQUESTED,
+      (node): boolean => !!node.phase && node.phase !== DeploymentPhase.REQUESTED,
     );
     if (
       hasDeployedConsensusNode &&

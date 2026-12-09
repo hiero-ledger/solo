@@ -38,6 +38,15 @@ export class ChartManager {
   /** Log-message fragment emitted when a chart is installed or upgraded from the local chart cache. */
   public static readonly INSTALLED_FROM_CACHE_MESSAGE_FRAGMENT: string = 'from cached chart archive';
 
+  private static readonly DEFAULT_CHART_REPO: Map<string, string> = new Map<string, string>()
+    .set(constants.JSON_RPC_RELAY_CHART, constants.JSON_RPC_RELAY_CHART_URL)
+    .set(constants.MIRROR_NODE_RELEASE_NAME, constants.MIRROR_NODE_CHART_URL)
+    .set(constants.PROMETHEUS_RELEASE_NAME, constants.PROMETHEUS_STACK_CHART_URL)
+    .set(constants.MINIO_OPERATOR_RELEASE_NAME, constants.MINIO_OPERATOR_CHART_URL)
+    .set(constants.METRICS_SERVER_RELEASE_NAME, constants.METRICS_SERVER_CHART_URL)
+    .set(constants.INGRESS_CONTROLLER_RELEASE_NAME, constants.INGRESS_CONTROLLER_CHART_URL)
+    .set(constants.GRAFANA_CHART_REPO, constants.GRAFANA_CHART_URL);
+
   /** Attempts for a Helm command that downloads a repository index or a chart, counting the first one. */
   private static readonly DOWNLOAD_ATTEMPTS: number = 4;
 
@@ -117,7 +126,7 @@ export class ChartManager {
    * @returns the urls
    */
   public async setup(
-    repoURLs: Map<string, string> = constants.DEFAULT_CHART_REPO,
+    repoURLs: Map<string, string> = ChartManager.DEFAULT_CHART_REPO,
     force: boolean = true,
   ): Promise<string[]> {
     try {
@@ -224,6 +233,24 @@ export class ChartManager {
     } catch (error) {
       this.logger.showUserError(error);
       throw new SoloErrors.system.helmChartListFailed(error);
+    }
+  }
+
+  /**
+   * Reads the user-supplied values of a deployed release.
+   *
+   * @returns the release values
+   * @throws HelmReleaseValuesReadFailedSoloError when they cannot be read: continuing would silently drop them
+   */
+  public async getReleaseValues(
+    namespaceName: NamespaceName,
+    chartReleaseName: string,
+    kubeContext: string,
+  ): Promise<Record<string, unknown>> {
+    try {
+      return {...(await this.helm.getValues(chartReleaseName, namespaceName.name, kubeContext))};
+    } catch (error) {
+      throw new SoloErrors.system.helmReleaseValuesReadFailed(chartReleaseName, error);
     }
   }
 

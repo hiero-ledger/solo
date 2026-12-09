@@ -31,6 +31,19 @@ describe('K8ClientManifests.patchObject', (): void => {
     expect(patch.callCount).to.equal(2);
   });
 
+  it('retries when only the error code names the dropped connection', async (): Promise<void> => {
+    const patch: sinon.SinonStub = sinon.stub();
+    patch.onFirstCall().rejects(Object.assign(new Error('request failed'), {code: 'ECONNRESET'}));
+    patch.onSecondCall().resolves({});
+    const manifests: K8ClientManifests = new K8ClientManifests({patch} as unknown as ConstructorParameters<
+      typeof K8ClientManifests
+    >[0]);
+
+    await manifests.patchObject({kind: 'ServiceMonitor'});
+
+    expect(patch.callCount).to.equal(2);
+  });
+
   it('does not retry non-transient errors', async (): Promise<void> => {
     const patch: sinon.SinonStub = sinon.stub().rejects(new Error('Forbidden'));
     const manifests: K8ClientManifests = new K8ClientManifests({patch} as unknown as ConstructorParameters<

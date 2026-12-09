@@ -36,13 +36,22 @@ vars:
   PREV_BLOCK_VERSION:
     sh: sed -n "s/.*PREV_BLOCK_NODE_VERSION.*'\([^']*\)'.*/\1/p" "$(git rev-parse --show-toplevel)/version-test.ts"
 
-  # Current versions to upgrade to
-  CURRENT_CN_VERSION:
-    sh: sed -n "s/^export const HEDERA_PLATFORM_VERSION.*'\([^']*\)'.*/\1/p" "$(git rev-parse --show-toplevel)/version.ts"
+  # Mirror node release below the v0.157.0 chart boundary, where Solo cannot use --reuse-values
+  MIRROR_VERSION_BEFORE_BOUNDARY:
+    sh: sed -n "s/.*MIRROR_NODE_VERSION_BEFORE_BLOCK_NODE_ENDPOINTS.*'\([^']*\)'.*/\1/p" "$(git rev-parse --show-toplevel)/version-test.ts"
+
+  # Consensus node and block node upgrade targets. Solo's defaults can't be used here: a consensus node from
+  # CN_VERSION_REQUIRING_REDEPLOY (v0.79.1) on must be redeployed rather than upgraded in place, because the new TSS
+  # library does not convert existing keys or proofs, and block node 0.45+ only accepts the SHA-256 blocks of a
+  # v0.79+ consensus node. Upgrade both to the newest pair still on the in-place side of those boundaries.
+  UPGRADE_CN_VERSION:
+    sh: sed -n "s/.*TEST_UPGRADE_TO_VERSION.*'\([^']*\)'.*/\1/p" "$(git rev-parse --show-toplevel)/version-test.ts"
+  UPGRADE_BLOCK_VERSION:
+    sh: sed -n "s/.*TEST_UPGRADE_TO_BLOCK_NODE_VERSION.*'\([^']*\)'.*/\1/p" "$(git rev-parse --show-toplevel)/version-test.ts"
+  # Current mirror node version to upgrade to. extract_version reads the whole declaration, so a value that Prettier
+  # wraps onto the next line of version.ts (e.g. a long pre-release tag) is still found.
   CURRENT_MIRROR_VERSION:
-    sh: sed -n "s/^export const MIRROR_NODE_VERSION.*'\([^']*\)'.*/\1/p" "$(git rev-parse --show-toplevel)/version.ts"
-  CURRENT_BLOCK_VERSION:
-    sh: sed -n "s/^export const BLOCK_NODE_VERSION.*'\([^']*\)'.*/\1/p" "$(git rev-parse --show-toplevel)/version.ts"
+    sh: bash -c 'source "$0/.github/workflows/script/helper.sh" && extract_version MIRROR_NODE_VERSION "$0/version.ts"' "$(git rev-parse --show-toplevel)"
   # Local build path for network upgrade
   ROOT_DIR:
     sh: git rev-parse --show-toplevel
@@ -55,6 +64,7 @@ tasks:
       - task: deploy-old-versions
       - task: upgrade-components
       - task: verify-functionality
+      - task: upgrade-mirror-across-chart-boundary
 
   setup-cluster:
     desc: Setup Kind cluster and Solo environment
@@ -147,6 +157,7 @@ tasks:
           $SOLO_COMMAND mirror node upgrade --deployment {{ .DEPLOYMENT }} \
           --mirror-node-version {{ .CURRENT_MIRROR_VERSION }} \
           --pinger
+
       - cmd: $SOLO_COMMAND ledger account create --deployment {{ .DEPLOYMENT }} --hbar-amount 50
 
       # Stage the network upgrade to main with local build path, but leave the consensus nodes
@@ -156,17 +167,17 @@ tasks:
       # block buffer and stalls the network. Upgrading both while no consensus node is producing
       # removes that window entirely, so no version comparison is needed here.
       - cmd: |
-          echo "Upgrading consensus network to version: {{ .CURRENT_CN_VERSION }}"
+          echo "Upgrading consensus network to version: {{ .UPGRADE_CN_VERSION }}"
           SOLO_LOG_LEVEL=debug $SOLO_COMMAND consensus network upgrade --node-aliases {{ .NODE_IDENTIFIERS }} \
-          --upgrade-version {{ .CURRENT_CN_VERSION }} \
+          --upgrade-version {{ .UPGRADE_CN_VERSION }} \
           --deployment {{ .DEPLOYMENT }} \
           --skip-node-start
 
       # Upgrade block node while the consensus nodes are still stopped
       - cmd: |
           $SOLO_COMMAND block node upgrade --deployment {{ .DEPLOYMENT }} \
-          --upgrade-version {{ .CURRENT_BLOCK_VERSION }} \
-          --consensus-node-version {{ .CURRENT_CN_VERSION }}
+          --upgrade-version {{ .UPGRADE_BLOCK_VERSION }} \
+          --consensus-node-version {{ .UPGRADE_CN_VERSION }}
 
       # Start the upgraded consensus nodes now that the block node also speaks the new format
       - cmd: |
@@ -258,6 +269,30 @@ tasks:
 
           echo "✗ Block node test failed - stuck at block ${FIRST} (last read: ${SECOND:-none})"
           exit 1
+
+  upgrade-mirror-across-chart-boundary:
+    desc: Check that install-time mirror node values survive an upgrade across the v0.157.0 chart boundary
+    cmds:
+      # Replace the mirror node with one installed below the boundary, with values set only at install time
+      - cmd: $SOLO_COMMAND mirror node destroy --deployment {{ .DEPLOYMENT }} --force
+      - cmd: |
+          $SOLO_COMMAND mirror node add --deployment {{ .DEPLOYMENT }} \
+          --mirror-node-version {{ .MIRROR_VERSION_BEFORE_BOUNDARY }} \
+          --values-file {{ .TASKFILE_DIR }}/mirror-values.yaml
+
+      # Upgrade without the values file: Solo cannot reuse values across the boundary, so the install-time
+      # values must be read from the release and carried over.
+      - cmd: |
+          $SOLO_COMMAND mirror node upgrade --deployment {{ .DEPLOYMENT }} \
+          --mirror-node-version {{ .CURRENT_MIRROR_VERSION }}
+      - cmd: |
+          set -eu
+          pods=$(kubectl --context {{ .CONTEXT }} --namespace {{ .NAMESPACE }} get pods -l app.kubernetes.io/component=importer -o json)
+          release=$(printf '%s\n' "$pods" | jq -er '[.items[].metadata.labels["app.kubernetes.io/instance"]] | unique | if length == 1 then .[0] else error("expected one mirror release") end | select(type == "string" and length > 0)')
+          values=$(helm get values "$release" --namespace {{ .NAMESPACE }} --kube-context {{ .CONTEXT }} --output json)
+          printf '%s\n' "$values" | jq -se 'length == 1 and .[0].importer.podAnnotations["solo.hiero.org/version-upgrade-test"] == "preserved"'
+          kubectl --context {{ .CONTEXT }} --namespace {{ .NAMESPACE }} wait --for=condition=Ready pod \
+            -l "app.kubernetes.io/component=importer,app.kubernetes.io/instance=$release" --timeout=5m
 
   destroy:
     desc: Destroy the Solo network and cleanup

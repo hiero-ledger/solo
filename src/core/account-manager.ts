@@ -4,7 +4,7 @@ import {SoloErrors} from './errors/solo-errors.js';
 import * as Base64 from 'js-base64';
 import * as constants from './constants.js';
 import {IGNORED_NODE_ACCOUNT_ID} from './constants.js';
-import {AccountId, type AccountInfo, type Client, FileId, type Key, KeyList, Long, PrivateKey} from '@hiero-ledger/sdk';
+import {AccountId, type AccountInfo, FileId, type Key, KeyList, Long, PrivateKey} from '@hiero-ledger/sdk';
 import {SoloError} from './errors/solo-error.js'; // kept for instanceof checks
 import {Templates} from './templates.js';
 import {GenesisKeyResolver} from './genesis-key-resolver.js';
@@ -54,6 +54,9 @@ import {proto} from '@hiero-ledger/proto';
 import * as crypto from 'node:crypto';
 import {X509Certificate} from 'node:crypto';
 
+const DEFAULT_TREASURY_ID_NUMBER: number = 2;
+const TREASURY_ACCOUNT: number = 2;
+
 const REASON_FAILED_TO_GET_KEYS: string = 'failed to get keys for accountId';
 const REASON_SKIPPED: string = 'skipped since it does not have a genesis key';
 const REASON_FAILED_TO_UPDATE_ACCOUNT: string = 'failed to update account keys';
@@ -76,11 +79,6 @@ export class AccountManager {
   /** the Hedera client of the loaded node client, undefined until {@link loadNodeClient} has run */
   public get hederaClient(): Optional<HederaClient> {
     return this._hederaClient;
-  }
-
-  /** @deprecated the SDK client behind the Hedera client, only for E2E tests that still build SDK transactions themselves */
-  public get _nodeClient(): Optional<Client> {
-    return this._hederaClient?.sdkClient;
   }
 
   public constructor(
@@ -276,7 +274,7 @@ export class AccountManager {
       batchSets.push(currentBatch);
     }
 
-    batchSets.push([constants.TREASURY_ACCOUNT]);
+    batchSets.push([TREASURY_ACCOUNT]);
 
     return batchSets;
   }
@@ -1334,7 +1332,7 @@ export class AccountManager {
   }
 
   public getTreasuryAccountId(deployment: DeploymentName): AccountId {
-    return this.getAccountIdByNumber(deployment, constants.DEFAULT_TREASURY_ID_NUMBER);
+    return this.getAccountIdByNumber(deployment, DEFAULT_TREASURY_ID_NUMBER);
   }
 
   public getStartAccountId(deployment: DeploymentName): AccountId {

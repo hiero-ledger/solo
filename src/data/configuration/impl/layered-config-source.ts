@@ -13,6 +13,8 @@ import {plainToInstance} from 'class-transformer';
 import {ReflectAssist} from '../../../business/utils/reflect-assist.js';
 import {type Node} from '../../key/lexer/node.js';
 import {DeclaredTypeCoercer} from '../../key/declared-type-coercer.js';
+import {ConfigKeyFormatter} from '../../key/config-key-formatter.js';
+import {type KeyFormatter} from '../../key/key-formatter.js';
 
 export abstract class LayeredConfigSource implements ConfigSource {
   /**
@@ -20,6 +22,9 @@ export abstract class LayeredConfigSource implements ConfigSource {
    * @protected
    */
   protected forest: Forest;
+
+  /** Dotted paths this source cannot supply. A path also excludes its descendants. */
+  protected readonly excludedKeys: readonly string[] = [];
 
   protected constructor(
     public readonly backend: StorageBackend,
@@ -164,6 +169,35 @@ export abstract class LayeredConfigSource implements ConfigSource {
 
   public propertyNames(): Set<string> {
     return new Set(this.forest.toFlatMap().keys());
+  }
+
+  protected removeExcludedKeys(data: Map<string, string>): string[] {
+    const removed: string[] = [];
+    if (this.excludedKeys.length === 0) {
+      return removed;
+    }
+
+    for (const key of data.keys()) {
+      if (this.isExcludedKey(key)) {
+        data.delete(key);
+        removed.push(key);
+      }
+    }
+    return removed;
+  }
+
+  protected isExcludedKey(key: string): boolean {
+    const formatter: KeyFormatter = ConfigKeyFormatter.instance();
+    const normalizedKey: string = formatter.normalize(key).toLowerCase();
+    return this.excludedKeys.some((excludedKey: string): boolean => {
+      const path: string = formatter.normalize(excludedKey).toLowerCase();
+      // An ancestor supplied as a single value can carry the excluded path inside it.
+      return (
+        normalizedKey === path ||
+        normalizedKey.startsWith(path + formatter.separator) ||
+        path.startsWith(normalizedKey + formatter.separator)
+      );
+    });
   }
 
   public abstract load(): Promise<void>;

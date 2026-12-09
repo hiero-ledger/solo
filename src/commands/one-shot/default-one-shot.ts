@@ -580,7 +580,7 @@ export class DefaultOneShotCommand extends BaseCommand implements OneShotCommand
 
                 if (components.consensusNodes && components.consensusNodes.length > 0) {
                   const nodeNames: string = components.consensusNodes
-                    .map((n): NodeAlias => Templates.renderNodeAliasFromNumber(n.metadata.id))
+                    .map((n): NodeAlias => Templates.renderNodeAliasFromNumber(n.id))
                     .join(', ');
 
                   this.logger.showUser(

@@ -44,12 +44,14 @@ export interface Container {
    * @param command - sh commands as an array to be run within the containerName (e.g 'ls -la /opt/hgcapp')
    * @param outputPassThroughStream
    * @param errorPassThroughStream
+   * @param timeoutMs - maximum exec duration in milliseconds, or zero for an unbounded operation
    * @returns console output as string
    */
   execContainer(
     command: string | string[],
     outputPassThroughStream?: stream.PassThrough,
     errorPassThroughStream?: stream.PassThrough,
+    timeoutMs?: number,
   ): Promise<string>;
 
   /**

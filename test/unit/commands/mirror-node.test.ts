@@ -39,7 +39,7 @@ interface MirrorNodeRemoteConfigTestState {
   clusters: {name: string; dnsBaseDomain: string}[];
   components: {
     state: {
-      blockNodes: {metadata: {id: number; cluster: string; namespace: string}}[];
+      blockNodes: {id: number; cluster: string; namespace: string}[];
     };
   };
   versions?: {
@@ -79,6 +79,11 @@ interface MirrorNodeCommandInternal {
     mirrorNodeSource?: string;
     mirrorNodeVersion: string;
   }) => HelmChartValues;
+  inheritMigratedReleaseValues: (
+    config: {cacheDir: string; chartValues: HelmChartValues; mirrorNodeVersion: string},
+    currentVersion: SemanticVersion<string>,
+    releaseValues: Record<string, unknown>,
+  ) => string;
   shouldReuseValuesOnUpgrade: (
     currentVersion: SemanticVersion<string> | null,
     targetVersion: string,
@@ -86,6 +91,7 @@ interface MirrorNodeCommandInternal {
   ) => boolean;
   prepareHelmChartValues: (config: Record<string, unknown>) => Promise<HelmChartValues>;
   prepareResourceNameChartValues: (config: Record<string, unknown>) => Promise<HelmChartValues>;
+  prepareIngressControllerChartValues: (config: Record<string, unknown>) => HelmChartValues;
   hasOtherMirrorNodes: (id: number, clusterReference: string, namespace: NamespaceName) => boolean;
   disableSharedResourceComponents: () => SoloListrTask<MirrorNodeDestroyTaskContext>;
   destroySharedResourcesTask: () => SoloListrTask<MirrorNodeSharedResourcesDestroyTaskContext>;
@@ -262,7 +268,7 @@ interface MirrorNodeIntegrationValues {
 
 function withMirrorNodes(
   mirrorNodeCommandInternal: MirrorNodeCommandInternal,
-  mirrorNodes: {metadata: {id: number; cluster: string; namespace: string}}[],
+  mirrorNodes: {id: number; cluster: string; namespace: string}[],
   isLoaded: boolean = true,
 ): void {
   (mirrorNodeCommandInternal as unknown as Record<string, unknown>).remoteConfig = {
@@ -273,7 +279,7 @@ function withMirrorNodes(
 
 function withBlockNodes(
   mirrorNodeCommandInternal: MirrorNodeCommandInternal,
-  blockNodes: {metadata: {cluster: string; id: number; namespace: string}}[],
+  blockNodes: {cluster: string; id: number; namespace: string}[],
   consensusNodeClusters: string[] = ['cluster-a'],
 ): void {
   mirrorNodeCommandInternal.remoteConfig = {
@@ -301,6 +307,37 @@ function integrationValues(
     mirrorNodeSource,
     mirrorNodeVersion: '0.163.0',
   });
+}
+
+interface SharedResourcesInstallContext {
+  config: {
+    useExternalDatabase: boolean;
+    chartValues: HelmChartValues;
+    namespace: NamespaceName;
+    clusterContext: string;
+    chartDirectory: string;
+    soloChartVersion: string;
+    pvcStorageClass: string;
+    installSharedResources?: boolean;
+  };
+}
+
+interface SharedResourcesTaskWrapper {
+  newListr: (
+    subTasks: SoloListrTask<SharedResourcesInstallContext>[],
+  ) => SoloListrTask<SharedResourcesInstallContext>[];
+}
+
+interface MirrorNodeSharedResourcesInstallInternal {
+  chartManager: {isChartInstalled: sinon.SinonStub};
+  storageClassHelper: {resolveStorageClass: sinon.SinonStub};
+  sharedResourceManager: {
+    enablePostgres: sinon.SinonStub;
+    enableRedis: sinon.SinonStub;
+    setSchedulingChartValues: sinon.SinonStub;
+    installChart: sinon.SinonStub;
+  };
+  enableSharedResourcesTask: () => SoloListrTask<SharedResourcesInstallContext>;
 }
 
 describe('MirrorNodeCommand unit tests', (): void => {
@@ -610,13 +647,39 @@ describe('MirrorNodeCommand unit tests', (): void => {
     });
   });
 
+  describe('prepareIngressControllerChartValues', (): void => {
+    const prepare: (resourceNames: MirrorNodeResourceNames) => string[] = (
+      resourceNames: MirrorNodeResourceNames,
+    ): string[] =>
+      (mirrorNodeCommand as unknown as MirrorNodeCommandInternal)
+        .prepareIngressControllerChartValues({
+          chartValues: new HelmChartValues(),
+          mirrorStaticIp: '',
+          namespace: NamespaceName.of('solo-two'),
+          resourceNames,
+          ingressControllerValueFile: '',
+        })
+        .toArguments();
+
+    it('restricts the controller to its own namespace so it ignores the mirror ingresses of other deployments', (): void => {
+      for (const resourceNames of [MirrorNodeResourceNames.primary(), MirrorNodeResourceNames.forId(2)]) {
+        const valueArguments: string[] = prepare(resourceNames);
+        expect(valueArguments).to.include('controller.extraArgs.watch-namespace=solo-two');
+        expect(valueArguments).to.include(`controller.ingressClass=${resourceNames.ingressClassName}`);
+        expect(valueArguments).to.include(
+          `controller.extraArgs.controller-class=${resourceNames.ingressControllerClass}`,
+        );
+      }
+    });
+  });
+
   describe('hasOtherMirrorNodes', (): void => {
     const namespace: NamespaceName = NamespaceName.of('solo');
 
     it('is false when the mirror node is the only one registered', (): void => {
       const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
         mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
-      withMirrorNodes(mirrorNodeCommandInternal, [{metadata: {id: 1, cluster: 'cluster-a', namespace: 'solo'}}]);
+      withMirrorNodes(mirrorNodeCommandInternal, [{id: 1, cluster: 'cluster-a', namespace: 'solo'}]);
 
       expect(mirrorNodeCommandInternal.hasOtherMirrorNodes(1, 'cluster-a', namespace)).to.be.false;
     });
@@ -625,8 +688,8 @@ describe('MirrorNodeCommand unit tests', (): void => {
       const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
         mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
       withMirrorNodes(mirrorNodeCommandInternal, [
-        {metadata: {id: 1, cluster: 'cluster-a', namespace: 'solo'}},
-        {metadata: {id: 2, cluster: 'cluster-a', namespace: 'solo'}},
+        {id: 1, cluster: 'cluster-a', namespace: 'solo'},
+        {id: 2, cluster: 'cluster-a', namespace: 'solo'},
       ]);
 
       expect(mirrorNodeCommandInternal.hasOtherMirrorNodes(1, 'cluster-a', namespace)).to.be.true;
@@ -637,8 +700,8 @@ describe('MirrorNodeCommand unit tests', (): void => {
       const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
         mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
       withMirrorNodes(mirrorNodeCommandInternal, [
-        {metadata: {id: 1, cluster: 'cluster-a', namespace: 'solo'}},
-        {metadata: {id: 2, cluster: 'cluster-b', namespace: 'solo'}},
+        {id: 1, cluster: 'cluster-a', namespace: 'solo'},
+        {id: 2, cluster: 'cluster-b', namespace: 'solo'},
       ]);
 
       expect(mirrorNodeCommandInternal.hasOtherMirrorNodes(1, 'cluster-a', namespace)).to.be.false;
@@ -656,8 +719,8 @@ describe('MirrorNodeCommand unit tests', (): void => {
       const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
         mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
       withMirrorNodes(mirrorNodeCommandInternal, [
-        {metadata: {id: 1, cluster: 'cluster-a', namespace: 'solo'}},
-        {metadata: {id: 2, cluster: 'cluster-a', namespace: 'solo'}},
+        {id: 1, cluster: 'cluster-a', namespace: 'solo'},
+        {id: 2, cluster: 'cluster-a', namespace: 'solo'},
       ]);
       const skip: (context: MirrorNodeDestroyTaskContext) => boolean =
         mirrorNodeCommandInternal.disableSharedResourceComponents().skip as (
@@ -666,8 +729,90 @@ describe('MirrorNodeCommand unit tests', (): void => {
 
       expect(skip({config: {id: 2, clusterReference: 'cluster-a', namespace}})).to.be.true;
 
-      withMirrorNodes(mirrorNodeCommandInternal, [{metadata: {id: 1, cluster: 'cluster-a', namespace: 'solo'}}]);
+      withMirrorNodes(mirrorNodeCommandInternal, [{id: 1, cluster: 'cluster-a', namespace: 'solo'}]);
       expect(skip({config: {id: 1, clusterReference: 'cluster-a', namespace}})).to.be.false;
+    });
+  });
+
+  describe('--pvc-storage-class', (): void => {
+    const namespace: NamespaceName = NamespaceName.of('solo');
+
+    function configWith(pvcStorageClass: string): SharedResourcesInstallContext['config'] {
+      return {
+        useExternalDatabase: false,
+        chartValues: new HelmChartValues(),
+        namespace,
+        clusterContext: 'kind-a',
+        chartDirectory: '',
+        soloChartVersion: '0.0.0',
+        pvcStorageClass,
+      };
+    }
+
+    function stubInternal(isAlreadyInstalled: boolean): MirrorNodeSharedResourcesInstallInternal {
+      const internal: MirrorNodeSharedResourcesInstallInternal =
+        mirrorNodeCommand as unknown as MirrorNodeSharedResourcesInstallInternal;
+      internal.chartManager = {isChartInstalled: sinon.stub().resolves(isAlreadyInstalled)};
+      internal.storageClassHelper = {resolveStorageClass: sinon.stub().resolves('fast-ssd')};
+      internal.sharedResourceManager = {
+        enablePostgres: sinon.stub(),
+        enableRedis: sinon.stub(),
+        setSchedulingChartValues: sinon.stub(),
+        installChart: sinon.stub().resolves(!isAlreadyInstalled),
+      };
+      return internal;
+    }
+
+    async function runInstallSubtask(
+      internal: MirrorNodeSharedResourcesInstallInternal,
+      config: SharedResourcesInstallContext['config'],
+    ): Promise<void> {
+      const wrapper: SharedResourcesTaskWrapper = {
+        newListr: (
+          subTasks: SoloListrTask<SharedResourcesInstallContext>[],
+        ): SoloListrTask<SharedResourcesInstallContext>[] => subTasks,
+      };
+      const subTasks: SoloListrTask<SharedResourcesInstallContext>[] = await (
+        internal.enableSharedResourcesTask().task as unknown as (
+          context: unknown,
+          task: SharedResourcesTaskWrapper,
+        ) => Promise<SoloListrTask<SharedResourcesInstallContext>[]>
+      )({}, wrapper);
+      const install: SoloListrTask<SharedResourcesInstallContext> = subTasks.find(
+        (subTask: SoloListrTask<SharedResourcesInstallContext>): boolean =>
+          subTask.title === 'Install Shared Resources chart',
+      );
+      await (install.task as (context: SharedResourcesInstallContext) => Promise<void>)({config});
+    }
+
+    it('is accepted by mirror node add and upgrade', (): void => {
+      expect(MirrorNodeCommand.DEPLOY_FLAGS_LIST.optional).to.include(Flags.pvcStorageClass);
+      expect(MirrorNodeCommand.UPGRADE_FLAGS_LIST.optional).to.include(Flags.pvcStorageClass);
+    });
+
+    it('selects the StorageClass for the shared resources chart that is installed', async (): Promise<void> => {
+      const internal: MirrorNodeSharedResourcesInstallInternal = stubInternal(false);
+      const config: SharedResourcesInstallContext['config'] = configWith('fast-ssd');
+
+      await runInstallSubtask(internal, config);
+
+      expect(internal.storageClassHelper.resolveStorageClass.calledOnceWithExactly('kind-a', 'fast-ssd')).to.equal(
+        true,
+      );
+      const chartValues: Record<string, unknown> = internal.sharedResourceManager.installChart.firstCall
+        .args[4] as Record<string, unknown>;
+      expect(chartValues['global.storageClass']).to.equal('fast-ssd');
+      expect(config.installSharedResources).to.equal(true);
+    });
+
+    it('does not resolve a StorageClass when the shared resources chart is already installed', async (): Promise<void> => {
+      const internal: MirrorNodeSharedResourcesInstallInternal = stubInternal(true);
+      const config: SharedResourcesInstallContext['config'] = configWith('fast-ssd');
+
+      await runInstallSubtask(internal, config);
+
+      expect(internal.storageClassHelper.resolveStorageClass.called).to.equal(false);
+      expect(config.installSharedResources).to.equal(false);
     });
   });
 
@@ -705,8 +850,10 @@ describe('MirrorNodeCommand unit tests', (): void => {
   });
 
   describe('--mirror-node-source', (): void => {
-    const blockNode: {metadata: {cluster: string; id: number; namespace: string}} = {
-      metadata: {cluster: 'cluster-a', id: 1, namespace: 'solo'},
+    const blockNode: {cluster: string; id: number; namespace: string} = {
+      cluster: 'cluster-a',
+      id: 1,
+      namespace: 'solo',
     };
 
     it('imports from the block node with auto and with block-node when a block node is deployed', (): void => {
@@ -920,7 +1067,7 @@ describe('MirrorNodeCommand unit tests', (): void => {
       configuration: {
         components: {
           state: {
-            blockNodes: [{metadata: {cluster: 'cluster-a', id: 1, namespace: 'solo'}}],
+            blockNodes: [{cluster: 'cluster-a', id: 1, namespace: 'solo'}],
           },
         },
         clusters: [{name: 'cluster-a', dnsBaseDomain: 'cluster.local'}],
@@ -965,7 +1112,7 @@ describe('MirrorNodeCommand unit tests', (): void => {
       configuration: {
         components: {
           state: {
-            blockNodes: [{metadata: {cluster: 'cluster-a', id: 1, namespace: 'solo'}}],
+            blockNodes: [{cluster: 'cluster-a', id: 1, namespace: 'solo'}],
           },
         },
         clusters: [{name: 'cluster-a', dnsBaseDomain: 'cluster.local'}],
@@ -1020,6 +1167,35 @@ describe('MirrorNodeCommand unit tests', (): void => {
 
     expect(shouldReuseValues).to.equal(true);
   });
+
+  it('preserves string types when Helm parses inherited release values as YAML 1.1', (): void => {
+    const internal: MirrorNodeCommandInternal = mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
+    const cacheDirectory: string = fs.mkdtempSync(path.join(os.tmpdir(), 'mirror-release-values-'));
+    const releaseValues: Record<string, unknown> = {
+      importer: {env: {FIRST: 'on', SECOND: 'yes', THIRD: 'NO'}},
+      rest: {enabled: true, replicas: 2},
+    };
+
+    try {
+      const file: string = internal.inheritMigratedReleaseValues(
+        {cacheDir: cacheDirectory, chartValues: new HelmChartValues(), mirrorNodeVersion: '0.159.0'},
+        new SemanticVersion<string>('0.152.0'),
+        releaseValues,
+      );
+      expect(yaml.parse(fs.readFileSync(file, 'utf8'), {version: '1.1'})).to.deep.equal(releaseValues);
+    } finally {
+      fs.rmSync(cacheDirectory, {recursive: true, force: true});
+    }
+  });
+
+  for (const target of ['0.152.0', '0.156.0', '0.159.0']) {
+    it(`migrates release values instead of reusing the embedded Redis configuration for 0.151.0 to ${target}`, (): void => {
+      const internal: MirrorNodeCommandInternal = mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
+      expect(internal.shouldReuseValuesOnUpgrade(new SemanticVersion<string>('0.151.0'), target, 'upgrade')).to.equal(
+        false,
+      );
+    });
+  }
 
   it('should run shared postgres initialization when shared resources already exist', (): void => {
     const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
@@ -1141,7 +1317,7 @@ describe('MirrorNodeCommand unit tests', (): void => {
           clusters: [{name: 'kind-a', dnsBaseDomain: 'cluster.local'}],
           components: {
             state: {
-              blockNodes: [{metadata: {id: 1, cluster: 'kind-a', namespace: 'solo'}}],
+              blockNodes: [{id: 1, cluster: 'kind-a', namespace: 'solo'}],
             },
           },
           versions: {
@@ -1197,7 +1373,7 @@ describe('MirrorNodeCommand unit tests', (): void => {
         clusters: [{name: 'kind-a', dnsBaseDomain: 'cluster.local'}],
         components: {
           state: {
-            blockNodes: [{metadata: {id: 1, cluster: 'kind-a', namespace: 'solo'}}],
+            blockNodes: [{id: 1, cluster: 'kind-a', namespace: 'solo'}],
           },
         },
         versions: {
@@ -1235,7 +1411,7 @@ describe('MirrorNodeCommand unit tests', (): void => {
           clusters: [{name: 'kind-a', dnsBaseDomain: 'cluster.local'}],
           components: {
             state: {
-              blockNodes: [{metadata: {id: 1, cluster: 'kind-a', namespace: 'solo'}}],
+              blockNodes: [{id: 1, cluster: 'kind-a', namespace: 'solo'}],
             },
           },
           versions: {
