@@ -106,6 +106,8 @@ export class PodState {
       name,
       uid: pod.metadata.uid,
       phase: pod.status?.phase,
+      // The workload a pod belongs to, as its chart labels it; P3 identifies Mirror Node modules by it.
+      component: pod.metadata.labels?.['app.kubernetes.io/component'],
       ready:
         pod.status?.phase === 'Succeeded' ||
         pod.status?.conditions?.some(condition => condition.type === 'Ready' && condition.status === 'True'),

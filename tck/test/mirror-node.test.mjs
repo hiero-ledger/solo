@@ -132,6 +132,7 @@ for (const [name, setup, overrides, pattern] of [
 const pods = (overrides = {}) =>
   MIRROR_NODE_RUNNING_MODULES.map(module => ({
     name: `mirror-1-${module}-0`,
+    component: module,
     ready: true,
     containers: [
       {
@@ -155,6 +156,15 @@ test('P3 names the candidate when a module does not run it, and records that the
     // An importer that already exited inside a pod still reported Ready proves nothing about ingestion.
     pods({importer: {running: false, ready: false}}),
     pods({importer: {init: true, running: false, ready: false}}),
+    // A second importer replica is identified by its workload, so a release image from another registry is caught.
+    [
+      ...pods(),
+      {
+        ...pods()[0],
+        name: 'mirror-1-importer-1',
+        containers: [{...pods()[0].containers[0], image: 'docker.io/hashgraph/hedera-mirror-importer:0.167.1'}],
+      },
+    ],
   ]) {
     assert.throws(
       () => Companions.observeImages(loaded, scenario),
@@ -177,16 +187,37 @@ function pod(container, status) {
   };
 }
 
+test('P3 fails when the monitor Solo turns off with the pinger is deployed', () => {
+  const monitor = {
+    name: 'mirror-1-monitor-0',
+    component: 'monitor',
+    ready: true,
+    containers: [{name: 'monitor', image: modules[5], imagePullPolicy: 'Never', running: true, ready: true}],
+  };
+  for (const [role, reason] of [
+    ['candidate', 'candidate'],
+    ['companion', 'unknown'],
+  ]) {
+    const loaded = {role, component: 'mirror-node', artifacts: {image: {reference: image, images: modules}}};
+    assert.throws(
+      () => Companions.observeImages(loaded, [...pods(), monitor]),
+      error => failure(reason, /runs the monitor \(mirror-1-monitor-0\/monitor\)/)(error) && error.probe === 'P3',
+    );
+  }
+});
+
 test('the pod state records whether each container is an init container, running and ready', () => {
   const importer = {name: 'importer', image: modules[0]};
   const migrate = {name: 'migrate', image: modules[0]};
   const value = pod(importer, {restartCount: 0, ready: true, state: {running: {}}});
+  value.metadata.labels = {'app.kubernetes.io/component': 'importer'};
   value.spec.initContainers = [migrate];
   value.status.initContainerStatuses = [
     {name: 'migrate', restartCount: 0, ready: false, state: {terminated: {exitCode: 0}}},
   ];
   const state = new PodState(modules);
   state.observe(value);
+  assert.equal(state.pods.get('importer-0').component, 'importer');
   assert.deepEqual(
     state.pods.get('importer-0').containers.map(({name, init, running, ready}) => ({name, init, running, ready})),
     [

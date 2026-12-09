@@ -28,7 +28,7 @@ own installation. It is pinned by the Solo version, not chosen by the caller.
 | --- | --- |
 | P1 | Before any cluster exists: the lane's inputs are present and no other lane's input is set; `candidate-version` is semver; the image is a tagged prefix whose tag equals the version; the archive's `manifest.json` lists all six module images; the chart folder holds `hedera-mirror/Chart.yaml`; no `mirror-node-version` override; Solo selection and any `companion-builds` manifest are valid. Any rejection exits 2. |
 | P2 | Falcon deploy returns zero within eight minutes. Deployment and namespace are `solo-tck`. |
-| P3 | Every Ready container running a Mirror Node module image runs the candidate's image with `imagePullPolicy: Never`, and each of `importer`, `grpc`, `rest`, `rest-java` and `web3` has one running, Ready application container; an init container or one that has exited does not count. The result records each container's image ID and that the monitor is not running. Every branch-built companion passes its own identity check. |
+| P3 | Each module's pods are found by the `app.kubernetes.io/component` label its chart sets, so every replica is checked whatever image it runs: each application container of every replica, and every Ready container running a Mirror Node module image, runs the candidate's image with `imagePullPolicy: Never`. Each of `importer`, `grpc`, `rest`, `rest-java` and `web3` has one running, Ready application container; an init container or one that has exited does not count. The monitor is not deployed. The result records each container's image ID and that the monitor is not running. Every branch-built companion passes its own identity check. |
 | P4 | As in every lane: no OOM kill, definitive image failure or crash loop at any time; no restart, replacement or NotReady pod from the end of the deploy to the end of the run. |
 | P5 | An account Solo creates and re-keys signs a 1-HBAR transfer to `0.0.2`, creates a topic and submits a unique message. Every receipt is SUCCESS. |
 | P6 | Mirror REST (`http://127.0.0.1:38081`) returns the transfer by transaction ID with matching amounts and SUCCESS, and the message by topic and sequence with matching content, within 120 seconds. |
@@ -54,6 +54,7 @@ The reason routes triage; every reason fails the run (design §10).
 | A P1 rejection | `invalid` |
 | A candidate container crash-loops, is OOM-killed or cannot find its loaded image, or stays unready for three minutes while every other container is Ready | `candidate` |
 | A module does not run the candidate image, or runs it with a pull policy other than `Never` (P3) | `candidate` |
+| The monitor is deployed although Solo turns it off with the pinger (P3) | `candidate` |
 | Mirror REST, rest-java, web3 or gRPC does not return the run's data after the consensus transaction succeeded (P6, P7, the P8 read-back) | `candidate` |
 | The chart has no single gRPC service with a `grpc` port | `candidate` |
 | A consensus transaction, the contract creation or Solo's account setup fails (P5, P7, P8 submissions) | `unknown` |
@@ -65,9 +66,10 @@ The reason routes triage; every reason fails the run (design §10).
 ## Negative controls
 
 Each must fail with the reason above: an archive missing the monitor image, an image tag other than the version, a
-single module image instead of the prefix, a chart folder without `hedera-mirror`, a `mirror-node-version` override,
-an `importer` that crash-loops on a bad migration, a module left on a released image, a module pulled instead of
-loaded, a P6 or P7 read that never returns the run's data, and a dropped gRPC port-forward.
+single module image instead of the prefix, a chart folder without `hedera-mirror`, a `mirror-node-version` override, an
+`importer` that crash-loops on a bad migration, a module left on a released image, a second replica of a module on a
+release image from another registry, a deployed monitor, a module pulled instead of loaded, a P6 or P7 read that never
+returns the run's data, and a dropped gRPC port-forward.
 
 Timing and runner evidence belong in the implementation's review packet until release verification admits a Solo
 release that carries this lane. No release-verification or adoption result is implied by this spec.

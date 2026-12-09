@@ -253,6 +253,7 @@ test('manifest rejection: the candidate component, a conflicting version overrid
 function mirrorPods(overrides = {}) {
   return MIRROR_NODE_RUNNING_MODULES.map(module => ({
     name: `mirror-1-${module}-0`,
+    component: module,
     ready: true,
     containers: [
       {

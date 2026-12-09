@@ -436,48 +436,80 @@ export class Companions {
     }
   }
 
+  static #label(containers) {
+    return containers.map(container => `${container.pod}/${container.name}`).join(', ');
+  }
+
   static observeImages(companion, pods) {
     const {component, artifacts} = companion;
+    const mirror = component === 'mirror-node';
     const expected = new Map(artifacts.image.images.map(image => [Companions.#split(image).repository, image]));
-    const containers = pods
-      .filter(pod => pod.ready)
-      .flatMap(pod => pod.containers.map(container => ({pod: pod.name, ...container})))
-      .filter(container => expected.has(Companions.#split(container.image).repository));
+    // A Mirror Node module is identified by the workload label its chart sets, not by its image, so every replica of a
+    // module is checked, even one running a release image from another registry. Any other container counts only when
+    // it runs one of the candidate's repositories in a Ready pod.
+    const moduleOf = (pod, container) =>
+      mirror && !container.init && MIRROR_NODE_MODULES.includes(pod.component) ? pod.component : undefined;
+    const containers = pods.flatMap(pod =>
+      pod.containers
+        .map(container => ({pod: pod.name, podReady: pod.ready, module: moduleOf(pod, container), ...container}))
+        .filter(
+          container => container.module || (pod.ready && expected.has(Companions.#split(container.image).repository)),
+        ),
+    );
+    const moduleImage = module => Companions.images(component, artifacts.image.reference, [module])[0];
     const fallback = containers.filter(
-      container => container.image !== expected.get(Companions.#split(container.image).repository),
+      container =>
+        container.image !==
+        (container.module
+          ? moduleImage(container.module)
+          : expected.get(Companions.#split(container.image).repository)),
     );
     if (fallback.length > 0) {
       throw Companions.#unobserved(
         companion,
-        `${fallback.map(container => `${container.pod}/${container.name}`).join(', ')} ran ${[...new Set(fallback.map(container => container.image))].join(', ')} instead; there is no release fallback`,
+        `${Companions.#label(fallback)} ran ${[...new Set(fallback.map(container => container.image))].join(', ')} instead; there is no release fallback`,
       );
     }
     const pulled = containers.filter(container => container.imagePullPolicy !== 'Never');
     if (pulled.length > 0) {
       throw Companions.#unobserved(
         companion,
-        `${pulled.map(container => `${container.pod}/${container.name}`).join(', ')} may pull instead of using the loaded archive (imagePullPolicy is not Never)`,
+        `${Companions.#label(pulled)} may pull instead of using the loaded archive (imagePullPolicy is not Never)`,
       );
     }
-    const required =
-      component === 'mirror-node'
-        ? Companions.images(component, artifacts.image.reference, MIRROR_NODE_RUNNING_MODULES)
-        : artifacts.image.images;
-    // Only a running, ready application container proves its module serves; an importer that already exited, or an
-    // init container using a module image, does not.
-    const serving = containers.filter(container => !container.init && container.running && container.ready);
-    const missing = required.filter(image => !serving.some(container => container.image === image));
+    if (mirror) {
+      // Solo turns the monitor off with the pinger (design §12 step 5), so a deployed monitor fails P3. The candidate's
+      // own chart is the only change from a released deployment; for a companion nothing names the cause.
+      const monitor = containers.filter(
+        container =>
+          container.module === 'monitor' || Companions.#split(container.image).repository.endsWith('-monitor'),
+      );
+      if (monitor.length > 0) {
+        throw new Failure(
+          companion.role === 'candidate' ? 'candidate' : 'unknown',
+          `The ${companion.component} ${companion.role === 'candidate' ? 'candidate' : 'companion'} runs the monitor ` +
+            `(${Companions.#label(monitor)}), which Solo turns off with the pinger`,
+          {probe: 'P3'},
+        );
+      }
+    }
+    // Only a running, ready application container in a Ready pod proves its module serves; an importer that already
+    // exited, or an init container using a module image, does not.
+    const serving = containers.filter(
+      container => !container.init && container.podReady && container.running && container.ready,
+    );
+    const missing = mirror
+      ? MIRROR_NODE_RUNNING_MODULES.filter(module => !serving.some(container => container.module === module)).map(
+          module => moduleImage(module),
+        )
+      : artifacts.image.images.filter(image => !serving.some(container => container.image === image));
     if (missing.length > 0) {
       throw Companions.#unobserved(companion, `no running, Ready application container runs ${missing.join(', ')}`);
     }
     return {
       containers: containers.map(({pod, name, image, imageID}) => ({pod, container: name, image, imageID})),
-      // Solo turns the monitor off with the pinger; the result records that it did (design §12 step 5).
-      ...(component === 'mirror-node' && {
-        monitorRunning: containers.some(container =>
-          Companions.#split(container.image).repository.endsWith('-monitor'),
-        ),
-      }),
+      // Kept for schema version 1: a passing P3 has proven the monitor is off.
+      ...(mirror && {monitorRunning: false}),
     };
   }
 
