@@ -536,6 +536,7 @@ export class BlockNodeCommand extends BaseCommand {
     ComponentCompatibility.assertCompatible(
       {
         ...ComponentCompatibility.deployedVersions(this.remoteConfig),
+        tssEnabled: this.remoteConfig.configuration.state.tssEnabled,
         [ComponentTypes.ConsensusNode]: consensusNodeVersion,
         [ComponentTypes.BlockNode]: blockNodeVersion,
       },

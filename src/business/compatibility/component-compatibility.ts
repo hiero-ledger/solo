@@ -74,13 +74,20 @@ export class ComponentCompatibility {
       },
       reason: 'the consensus node hashes blocks with SHA-256 and proves them with the TSS-Nova library',
     },
+    {
+      when: {component: ComponentTypes.ConsensusNode, minimumVersion: versions.CN_VERSION_REQUIRING_REDEPLOY},
+      requires: {component: ComponentTypes.BlockNode, minimumVersion: versions.MINIMUM_BLOCK_NODE_VERSION_FOR_TSS_NOVA},
+      requiresTss: true,
+      reason: 'the block node must verify the new TSS block signatures and ledger ID',
+    },
   ];
 
   public static readonly TRANSITIONS: readonly ComponentVersionTransition[] = [
     {
       component: ComponentTypes.ConsensusNode,
       boundaryVersion: versions.CN_VERSION_REQUIRING_REDEPLOY,
-      reason: 'the new TSS library does not convert existing keys or proofs',
+      reason:
+        'the new TSS library does not convert existing keys or proofs. For a TSS network, reset block node TSS data together with consensus node state before restarting',
     },
   ];
 
@@ -118,6 +125,9 @@ export class ComponentCompatibility {
     const violations: ComponentCompatibilityViolation[] = [];
 
     for (const constraint of constraints) {
+      if (constraint.requiresTss && !tuple.tssEnabled) {
+        continue;
+      }
       if (involving && constraint.when.component !== involving && constraint.requires.component !== involving) {
         continue;
       }

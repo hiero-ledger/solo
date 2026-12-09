@@ -142,6 +142,9 @@ export const MINIMUM_CN_VERSION_FOR_SHA256_HASHING: string = 'v0.79.0';
 export const MINIMUM_BLOCK_NODE_VERSION_FOR_SHA256_HASHING: string = 'v0.45.0-0';
 export const MINIMUM_MIRROR_NODE_VERSION_FOR_SHA256_HASHING: string = 'v0.166.0-0';
 
+// The BN 0.45 prereleases verify SHA-256 but still use the old TSS block signatures.
+export const MINIMUM_BLOCK_NODE_VERSION_FOR_TSS_NOVA: string = 'v0.45.0';
+
 // Consensus node v0.79.0 adopts the TSS-Nova library (hedera-cryptography 3.23.0, first in v0.79.0-rc.2), which
 // does not convert existing keys or proofs, so a network on an older version cannot be upgraded across this
 // boundary; it has to be redeployed. No '-0' suffix, for the same reason as MINIMUM_CN_VERSION_FOR_SHA256_HASHING.

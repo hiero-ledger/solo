@@ -52,6 +52,20 @@ describe('ComponentCompatibility', (): void => {
       });
     }
 
+    for (const blockNode of ['0.45.0-rc1', '0.45.0-rc2', '0.45.0-sha256.1']) {
+      it(`requires GA TSS proofs but permits SHA-256 without TSS for ${blockNode}`, (): void => {
+        const pair: ComponentVersionTuple = tuple('0.79.0', blockNode);
+        expect(requiredComponents(ComponentCompatibility.findViolations({...pair, tssEnabled: true}))).to.deep.equal([
+          ComponentTypes.BlockNode,
+        ]);
+        expect(ComponentCompatibility.findViolations({...pair, tssEnabled: false})).to.be.empty;
+      });
+    }
+
+    it('accepts a TSS-enabled GA pair', (): void => {
+      expect(ComponentCompatibility.findViolations({...tuple('0.79.0', '0.45.0'), tssEnabled: true})).to.be.empty;
+    });
+
     it('rejects a 16-slot block node with an older consensus node', (): void => {
       expect(requiredComponents(ComponentCompatibility.findViolations(tuple('v0.76.1', '0.41.0')))).to.deep.equal([
         ComponentTypes.ConsensusNode,

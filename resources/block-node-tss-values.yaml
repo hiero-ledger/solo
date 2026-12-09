@@ -8,6 +8,8 @@ resources:
 
 blockNode:
   config:
+    # Block Node 0.45.0+ extracts native TSS libraries into java.io.tmpdir (normally /tmp).
+    # Hardened pod configurations must provide a writable, executable mount at that path.
     # TSS bootstrap can include a large genesis WRAPS proof. Keep JVM heap and direct memory
     # above the block node chart's default max block message size so it can receive and parse
     # the proof without OOM/readiness instability; pod memory remains capped by
