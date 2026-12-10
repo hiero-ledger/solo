@@ -110,24 +110,31 @@ function Get-ReleaseUrl([string]$AssetName) {
   return "$releaseBaseUrl/download/$releaseVersion/$AssetName"
 }
 
-function Save-Asset([string]$AssetName, [string]$Destination) {
+function Save-Asset([string]$AssetName, [string]$Destination, [switch]$AllowMissing) {
   $url = Get-ReleaseUrl $AssetName
   # A file:// base URL serves a release staged on disk, for an air-gapped install or a test.
   # Invoke-WebRequest has no file transport, so copy it directly; a missing file is not retried.
   if (([uri]$url).IsFile) {
-    Copy-Item -LiteralPath ([uri]$url).LocalPath -Destination $Destination -Force
-    return
+    $source = ([uri]$url).LocalPath
+    try {
+      Copy-Item -LiteralPath $source -Destination $Destination -Force -ErrorAction Stop
+    } catch [System.Management.Automation.ItemNotFoundException] {
+      if ($AllowMissing -and $_.TargetObject -eq $source) { return $false }
+      throw
+    }
+    return $true
   }
 
   $lastError = $null
   for ($attempt = 1; $attempt -le 3; $attempt++) {
     try {
       Invoke-WebRequest -Uri $url -OutFile $Destination -UseBasicParsing
-      return
+      return $true
     } catch {
       $lastError = $_
       # An asset the release does not have will never appear; only a transient failure is worth a retry.
       if ($_.Exception.Response -and "$($_.Exception.Response.StatusCode)" -eq 'NotFound') {
+        if ($AllowMissing) { return $false }
         break
       }
       Start-Sleep -Seconds ($attempt * 2)
@@ -169,9 +176,7 @@ function Test-ChecksumsSignature([string]$ChecksumsFile, [string]$WorkDirectory)
   }
 
   $bundle = Join-Path $WorkDirectory "$checksumsAsset.sigstore.json"
-  try {
-    Save-Asset "$checksumsAsset.sigstore.json" $bundle
-  } catch {
+  if (-not (Save-Asset "$checksumsAsset.sigstore.json" $bundle -AllowMissing)) {
     # A release published before the signing workflow ran has no bundle; the checksum still gates it.
     Write-Note "no signature bundle published for ${checksumsAsset}; skipping signature verification"
     return
@@ -194,7 +199,7 @@ function Save-VerifiedBinary([string]$AssetName, [string]$WorkDirectory) {
 
   $checksumsFile = Join-Path $WorkDirectory $checksumsAsset
   try {
-    Save-Asset $checksumsAsset $checksumsFile
+    $null = Save-Asset $checksumsAsset $checksumsFile
   } catch {
     throw "could not download $checksumsAsset for release ${releaseVersion}: $($_.Exception.Message)"
   }
@@ -210,7 +215,7 @@ function Save-VerifiedBinary([string]$AssetName, [string]$WorkDirectory) {
 
   $downloaded = Join-Path $WorkDirectory 'solo.exe'
   try {
-    Save-Asset $AssetName $downloaded
+    $null = Save-Asset $AssetName $downloaded
   } catch {
     throw "could not download $AssetName for release ${releaseVersion}: $($_.Exception.Message)"
   }
@@ -244,12 +249,14 @@ function Test-BinarySignature([string]$BinaryPath, [string]$AssetName) {
 
 # Installs the verified download and returns the installed path.
 function Install-Binary([string]$DownloadedBinary, [string]$InstallDirectory) {
+  # Resolve a relative prefix against PowerShell's current location before using .NET file operations.
+  $InstallDirectory = (New-Item -ItemType Directory -Path $InstallDirectory -Force).FullName
   $target = Join-Path $InstallDirectory 'solo.exe'
-  New-Item -ItemType Directory -Path $InstallDirectory -Force | Out-Null
-  $staged = Join-Path $InstallDirectory ".solo.install.$PID.exe"
-  Copy-Item -LiteralPath $DownloadedBinary -Destination $staged -Force
+  $copyId = [guid]::NewGuid().ToString('N')
+  $staged = Join-Path $InstallDirectory ".solo.install.$copyId.exe"
 
   try {
+    Copy-Item -LiteralPath $DownloadedBinary -Destination $staged -Force
     # Run the new binary before it replaces anything, so one that cannot run here leaves an existing
     # install intact.
     $solo = Invoke-Native $staged @('--version')
@@ -263,18 +270,40 @@ function Install-Binary([string]$DownloadedBinary, [string]$InstallDirectory) {
     # running from the retired copy until they exit. Each retired copy needs a name of its own: `irm | iex`
     # runs in the caller's shell, so $PID is the same on every reinstall from one terminal, and the second
     # would have to replace a retired copy the first deploy's workers still hold open.
+    $backup = $null
     if (Test-Path -LiteralPath $target) {
-      $retired = Join-Path $InstallDirectory ".solo.old.$([guid]::NewGuid().ToString('N')).exe"
-      Move-Item -LiteralPath $target -Destination $retired -Force
+      # Keep the backup outside the cleanup pattern until the new binary is in place.
+      $backup = Join-Path $InstallDirectory ".solo.backup.$copyId.exe"
+      Move-Item -LiteralPath $target -Destination $backup -Force
     }
-    Move-Item -LiteralPath $staged -Destination $target -Force
-  } finally {
-    if (Test-Path -LiteralPath $staged) {
-      Remove-Item -LiteralPath $staged -Force
+    try {
+      # File.Move requires the exact destination to be free, including when another installer is running.
+      [System.IO.File]::Move($staged, $target)
+    } catch {
+      $swapError = $_
+      if ($backup) {
+        try {
+          [System.IO.File]::Move($backup, $target)
+        } catch {
+          throw "could not install the new binary: $swapError. Could not restore the previous binary from ${backup}: $_"
+        }
+      }
+      throw
     }
-    # Best-effort: a retired copy stays locked while its workers run, so leftovers go on a later install.
+
+    if ($backup) {
+      # Retire the now-replaced copy. An in-use copy may remain until a later install.
+      $retired = Join-Path $InstallDirectory ".solo.old.$copyId.exe"
+      try {
+        Move-Item -LiteralPath $backup -Destination $retired -Force -ErrorAction Stop
+      } catch {
+        Write-Note "could not retire the previous binary at ${backup}: $_"
+      }
+    }
     Get-ChildItem -LiteralPath $InstallDirectory -Filter '.solo.old.*.exe' -ErrorAction SilentlyContinue |
       Remove-Item -Force -ErrorAction SilentlyContinue
+  } finally {
+    Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
   }
 
   # solo --version prints a banner; keep only the value of its "Version :" line.

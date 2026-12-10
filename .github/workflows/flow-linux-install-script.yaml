@@ -525,10 +525,8 @@ jobs:
           grep -qF 'downloading solo-darwin-arm64 ' "${RUNNER_TEMP}/rosetta-install.log"
           "${HOME}/.solo/bin/solo" --version
 
-  # There is no script-logic harness for Windows: every case needs a stand-in solo binary, and Windows
-  # cannot launch a shell script named solo.exe the way the POSIX harness does. These steps run the real
-  # SEA binary instead. A one-shot deploy is not included, because Kind needs Linux containers, which a
-  # GitHub-hosted Windows runner cannot run (hiero-ledger/solo#4293 procures the hardware for that).
+  # Exercise the real Windows SEA binary. A one-shot deploy needs Linux containers, which the hosted
+  # Windows runner cannot run (hiero-ledger/solo#4293 tracks the hardware).
   install-script-windows:
     name: 'Install Script (windows, x64)'
     needs: build-sea
@@ -555,6 +553,10 @@ jobs:
         with:
           name: ${{ env.SEA_ASSET }}
           path: sea-binary
+
+      - name: Verify Installer Failure Handling in Windows PowerShell
+        shell: powershell
+        run: ./installers/windows/test-install.ps1 -PreviousBinary "sea-binary/$env:SEA_ASSET"
 
       - name: Stage Local Release
         run: |
