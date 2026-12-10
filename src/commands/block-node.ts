@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import {BlockProofVersions} from '../business/compatibility/block-proof-versions.js';
 import {Listr} from 'listr2';
 import {
   createAndCopyBlockNodeJsonFileForConsensusNode,
@@ -479,9 +480,7 @@ export class BlockNodeCommand extends BaseCommand {
       return tssEnabled;
     }
 
-    return new SemanticVersion<string>(consensusNodeVersion).greaterThanOrEqual(
-      versions.MINIMUM_CN_VERSION_FOR_EMBEDDED_WRAPS_PARAMETERS,
-    );
+    return BlockProofVersions.consensusUsesNova(new SemanticVersion<string>(consensusNodeVersion));
   }
 
   private shouldConfigureRsaMirrorBootstrapSource(): boolean {
