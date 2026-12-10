@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import {type SemanticVersion} from '../utils/semantic-version.js';
 import {type ComponentTypes} from '../../core/config/remote/enumerations/component-types.js';
 
 /**
@@ -18,4 +19,7 @@ export interface ComponentVersionTransition {
    * Why the boundary cannot be crossed in place, shown to the user when an upgrade is rejected.
    */
   readonly reason: string;
+
+  /** Optional feature-based bound for parallel release lines and named prerelease builds. */
+  readonly matchesVersion?: (version: SemanticVersion<string>) => boolean;
 }

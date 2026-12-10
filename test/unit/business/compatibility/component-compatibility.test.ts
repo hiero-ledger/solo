@@ -52,6 +52,50 @@ describe('ComponentCompatibility', (): void => {
       });
     }
 
+    for (const blockNode of ['0.45.0-rc1', '0.45.0-rc2', '0.45.0-sha256.1']) {
+      it(`requires Nova TSS proofs but permits SHA-256 without TSS for ${blockNode}`, (): void => {
+        const pair: ComponentVersionTuple = tuple('0.79.0', blockNode);
+        expect(requiredComponents(ComponentCompatibility.findViolations({...pair, tssEnabled: true}))).to.deep.equal([
+          ComponentTypes.BlockNode,
+        ]);
+        expect(ComponentCompatibility.findViolations({...pair, tssEnabled: false})).to.be.empty;
+      });
+    }
+
+    for (const blockNode of ['0.45.0-rc3', '0.45.0-rc4', '0.45.0-rc5', '0.45.0-rc10', '0.45.0-tssupdate']) {
+      it(`accepts the Nova verifier in ${blockNode} with the first 0.79 and 0.80 Nova builds`, (): void => {
+        for (const consensusNode of ['v0.79.0-rc.2', 'v0.80.0-alpha.4']) {
+          expect(ComponentCompatibility.findViolations({...tuple(consensusNode, blockNode), tssEnabled: true})).to.be
+            .empty;
+        }
+      });
+    }
+
+    it('keeps the early 0.80 alpha releases on the SHA-384 side, with or without TSS', (): void => {
+      for (const consensusNode of ['v0.80.0-alpha.1', 'v0.80.0-alpha.2', 'v0.80.0-alpha.3']) {
+        for (const tssEnabled of [true, false]) {
+          expect(ComponentCompatibility.findViolations({...tuple(consensusNode, '0.44.2'), tssEnabled})).to.be.empty;
+          expect(
+            requiredComponents(
+              ComponentCompatibility.findViolations({...tuple(consensusNode, '0.45.0-rc3'), tssEnabled}),
+            ),
+          ).to.deep.equal([ComponentTypes.ConsensusNode]);
+        }
+      }
+    });
+
+    it('checks TSS separately from SHA-256 for the first 0.79 Nova release candidate', (): void => {
+      const pair: ComponentVersionTuple = tuple('0.79.0-rc.2', '0.45.0-rc2');
+      expect(requiredComponents(ComponentCompatibility.findViolations({...pair, tssEnabled: true}))).to.deep.equal([
+        ComponentTypes.BlockNode,
+      ]);
+      expect(ComponentCompatibility.findViolations({...pair, tssEnabled: false})).to.be.empty;
+    });
+
+    it('accepts a TSS-enabled GA pair', (): void => {
+      expect(ComponentCompatibility.findViolations({...tuple('0.79.0', '0.45.0'), tssEnabled: true})).to.be.empty;
+    });
+
     it('rejects a 16-slot block node with an older consensus node', (): void => {
       expect(requiredComponents(ComponentCompatibility.findViolations(tuple('v0.76.1', '0.41.0')))).to.deep.equal([
         ComponentTypes.ConsensusNode,
@@ -166,6 +210,26 @@ describe('ComponentCompatibility', (): void => {
         .and.matches(/block node 0\.45\.0 or newer/);
     });
 
+    it('names the eligible prereleases in the TSS remedy', (): void => {
+      expect((): void =>
+        ComponentCompatibility.assertCompatible(
+          {...tuple('0.79.0-rc.2', '0.45.0-rc2'), tssEnabled: true},
+          undefined,
+          false,
+          logger,
+        ),
+      )
+        .to.throw(ComponentVersionIncompatibleSoloError)
+        .with.property('message')
+        .that.includes('0.45.0-rc3 or later numbered 0.45.0 RCs, 0.45.0-tssupdate');
+      expect((): void =>
+        ComponentCompatibility.assertCompatible(tuple('0.80.0-alpha.3', '0.45.0'), undefined, false, logger),
+      )
+        .to.throw(ComponentVersionIncompatibleSoloError)
+        .with.property('message')
+        .that.includes('excluding 0.80.0 prereleases before alpha.4');
+    });
+
     it('logs instead of throwing when force is set', (): void => {
       expect((): void =>
         ComponentCompatibility.assertCompatible(tuple('v0.79.0', '0.44.2'), ComponentTypes.BlockNode, true, logger),
@@ -220,8 +284,22 @@ describe('ComponentCompatibility', (): void => {
     });
 
     it('treats the TSS-Nova v0.79.0 release candidate as crossing the boundary from an older pre-release', (): void => {
-      expect(ComponentCompatibility.findCrossedTransition(ComponentTypes.ConsensusNode, 'v0.79.0-rc.1', 'v0.79.0')).to
-        .not.be.undefined;
+      expect(ComponentCompatibility.findCrossedTransition(ComponentTypes.ConsensusNode, 'v0.79.0-rc.1', 'v0.79.0-rc.2'))
+        .to.not.be.undefined;
+    });
+
+    it('rejects a proof-format change on the parallel 0.80 line', (): void => {
+      expect(
+        ComponentCompatibility.findCrossedTransition(
+          ComponentTypes.ConsensusNode,
+          'v0.80.0-alpha.3',
+          'v0.80.0-alpha.4',
+        ),
+      ).to.not.be.undefined;
+      expect(ComponentCompatibility.findCrossedTransition(ComponentTypes.ConsensusNode, 'v0.79.0', 'v0.80.0-alpha.3'))
+        .to.not.be.undefined;
+      expect(ComponentCompatibility.findCrossedTransition(ComponentTypes.ConsensusNode, 'v0.79.0-rc.2', 'v0.79.0')).to
+        .be.undefined;
     });
 
     it('allows upgrades on either side of the boundary', (): void => {
