@@ -309,6 +309,11 @@ The caller builds the candidate with a semver version unique to the run and tags
   BN and Relay that flag is also the chart version, so those lanes also need `candidate-chart-dir` (MN: local run 1a;
   BN and Relay: the chart installs in `src/commands/block-node.ts` and `src/commands/relay.ts`). BN cannot pin a
   released chart instead, because its `--chart-version` and `--block-node-version` are one Solo setting.
+- **BN chart folder:** the lane passes the checkout's `charts` folder, and Solo installs `charts/block-node-server`
+  (its path from v0.30.0 to v0.48.0). With a chart folder, Solo runs `helm dependency update` before the install, so
+  the run needs the chart's other dependencies reachable even though `resources/block-node-values.yaml` keeps them
+  disabled: `kube-prometheus-stack` from `prometheus-community.github.io/helm-charts`, and `loki` and `promtail` from
+  `grafana.github.io/helm-charts`.
 
 ### 5.5 Recording
 
