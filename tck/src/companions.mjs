@@ -32,20 +32,27 @@ export const COMPANIONS = {
     chart: 'hedera-mirror',
   },
   'block-node': {
-    required: ['image', 'archive'],
-    optional: ['chartDir'],
+    // Without a chart folder Solo installs the published chart at the per-run version, which no release carries;
+    // --chart-version is the same Solo setting as --block-node-version, so it cannot pin a released chart instead.
+    required: ['image', 'archive', 'chartDir'],
+    optional: [],
     section: 'blockNode',
     versionFlag: 'block-node-version',
     versionPrefix: '',
     chartFlag: 'block-node-chart-dir',
+    // Solo installs this chart from inside the chart directory it is given.
+    chart: 'block-node-server',
   },
   relay: {
-    required: ['image', 'archive'],
-    optional: ['chartDir'],
+    // Without a chart folder Solo installs the published chart at the per-run version, which no release carries.
+    required: ['image', 'archive', 'chartDir'],
+    optional: [],
     section: 'relayNode',
     versionFlag: 'relay-version',
     versionPrefix: '',
     chartFlag: 'relay-chart-dir',
+    // Solo installs this chart from inside the chart directory it is given.
+    chart: 'hedera-json-rpc',
   },
 };
 // Components each lane deploys; a companion outside its lane's topology could never run.
