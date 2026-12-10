@@ -65,6 +65,7 @@ import {ValueContainer} from './value-container.js';
 import {BlockNodeCommand} from '../../commands/block-node.js';
 import {LocalConfigRuntimeState} from '../../business/runtime-state/config/local/local-config-runtime-state.js';
 import {LocalConfigSource} from '../../data/configuration/impl/local-config-source.js';
+import {RemoteConfigCommand} from '../../commands/remote-config-command.js';
 import {RemoteConfigRuntimeState} from '../../business/runtime-state/config/remote/remote-config-runtime-state.js';
 import {ComponentFactory} from '../config/remote/component-factory.js';
 import {RemoteConfigValidator} from '../config/remote/remote-config-validator.js';
@@ -175,6 +176,7 @@ export class Container {
       new SingletonContainer(InjectTokens.CertificateManager, CertificateManager),
       new SingletonContainer(InjectTokens.LocalConfigRuntimeState, LocalConfigRuntimeState),
       new SingletonContainer(InjectTokens.LocalConfigSource, LocalConfigSource),
+      new SingletonContainer(InjectTokens.RemoteConfigCommand, RemoteConfigCommand),
       new SingletonContainer(InjectTokens.RemoteConfigRuntimeState, RemoteConfigRuntimeState),
       new SingletonContainer(InjectTokens.ClusterChecks, ClusterChecks),
       new SingletonContainer(InjectTokens.NetworkNodes, NetworkNodes),

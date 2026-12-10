@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import {type RemoteConfigLoadOptions} from './remote-config-load-options.js';
 import {
   type ClusterReferenceName,
   type ClusterReferences,
@@ -9,7 +10,7 @@ import {
 } from '../../../types/index.js';
 import {type NamespaceName} from '../../../types/namespace/namespace-name.js';
 import {type ConfigMap} from '../../../integration/kube/resources/config-map/config-map.js';
-import {type AnyObject, type ArgvStruct, type NodeAlias, type NodeAliases} from '../../../types/aliases.js';
+import {type NodeAlias, type NodeAliases} from '../../../types/aliases.js';
 import {type LedgerPhase} from '../../../data/schema/model/remote/ledger-phase.js';
 import {type ConsensusNode} from '../../../core/model/consensus-node.js';
 import {type ComponentFactoryApi} from '../../../core/config/remote/api/component-factory-api.js';
@@ -34,7 +35,7 @@ export interface RemoteConfigRuntimeStateApi {
   persist(): Promise<void>;
 
   create(
-    argv: ArgvStruct,
+    command: string,
     ledgerPhase: LedgerPhase,
     nodeAliases: NodeAliases,
     namespace: NamespaceName,
@@ -43,6 +44,7 @@ export interface RemoteConfigRuntimeStateApi {
     context: Context,
     dnsBaseDomain: string,
     dnsConsensusNodePattern: string,
+    chartVersion?: string,
   ): Promise<void>;
 
   createFromExisting(
@@ -53,7 +55,7 @@ export interface RemoteConfigRuntimeStateApi {
     dnsBaseDomain: string,
     dnsConsensusNodePattern: string,
     existingClusterContext: Context,
-    argv: ArgvStruct,
+    command: string,
     nodeAliases: NodeAliases,
   ): Promise<void>;
 
@@ -63,11 +65,7 @@ export interface RemoteConfigRuntimeStateApi {
   remoteConfigExists(namespace: NamespaceName, context: Context): Promise<boolean>;
   populateFromExisting(namespace: NamespaceName, context: Context): Promise<void>;
 
-  loadAndValidate(
-    argv: {_: string[]} & AnyObject,
-    validate?: boolean,
-    skipConsensusNodesValidation?: boolean,
-  ): Promise<void>;
+  loadAndValidate(options: RemoteConfigLoadOptions): Promise<void>;
 
   extractContextFromConsensusNodes(nodeAlias: NodeAlias): Optional<string>;
 

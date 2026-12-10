@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import {type RemoteConfigCommand} from './remote-config-command.js';
 import {MirrorNodeResourceNames} from '../core/mirror-node-resource-names.js';
 import {SoloErrors} from '../core/errors/solo-errors.js';
 import {SoloError} from '../core/errors/solo-error.js';
@@ -81,9 +82,15 @@ export abstract class BaseCommand extends ShellRunner {
     @inject(InjectTokens.ConfigProvider) private readonly configProvider?: ConfigProvider,
     @inject(InjectTokens.KindBuilder) protected readonly kindBuilder?: DefaultKindClientBuilder,
     @inject(InjectTokens.FeatureFlags) protected readonly featureFlags?: FeatureFlags,
+    @inject(InjectTokens.RemoteConfigCommand) protected readonly remoteConfigCommand?: RemoteConfigCommand,
   ) {
     super();
 
+    this.remoteConfigCommand = patchInject(
+      remoteConfigCommand,
+      InjectTokens.RemoteConfigCommand,
+      this.constructor.name,
+    );
     this.helm = patchInject(helm, InjectTokens.Helm, this.constructor.name);
     this.k8Factory = patchInject(k8Factory, InjectTokens.K8Factory, this.constructor.name);
     this.chartManager = patchInject(chartManager, InjectTokens.ChartManager, this.constructor.name);
@@ -108,7 +115,7 @@ export abstract class BaseCommand extends ShellRunner {
     skipConsensusNodesValidation: boolean = true,
   ): Promise<boolean> {
     try {
-      await this.remoteConfig.loadAndValidate(argv, validate, skipConsensusNodesValidation);
+      await this.remoteConfigCommand.loadAndValidate(argv, validate, skipConsensusNodesValidation);
       return true;
     } catch (error) {
       this.logger.warn(

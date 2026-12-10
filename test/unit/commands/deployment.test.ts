@@ -2,6 +2,7 @@
 
 import fs from 'node:fs';
 import sinon, {type SinonSpy, type SinonStub} from 'sinon';
+import {type RemoteConfigCommand} from '../../../src/commands/remote-config-command.js';
 import {before, beforeEach, afterEach, describe, it} from 'mocha';
 import {expect} from 'chai';
 import {container} from 'tsyringe-neo';
@@ -509,10 +510,15 @@ describe('DeploymentCommand unit tests', (): void => {
   });
 
   describe('ports()', (): void => {
+    beforeEach((): void => {
+      sinon
+        .stub(container.resolve<RemoteConfigCommand>(InjectTokens.RemoteConfigCommand), 'loadAndValidate')
+        .resolves();
+    });
+
     it('should include the chain ID and the static one-shot host ports when the deployment is one-shot', async (): Promise<void> => {
       const deploymentCommand: DeploymentCommand = container.resolve(InjectTokens.DeploymentCommand);
       const remoteConfigStub = {
-        loadAndValidate: sinon.stub().resolves(),
         configuration: {
           state: {
             consensusNodes: [],
@@ -603,7 +609,6 @@ describe('DeploymentCommand unit tests', (): void => {
     it('should report the chain ID as unknown when the deployment has none stored', async (): Promise<void> => {
       const deploymentCommand: DeploymentCommand = container.resolve(InjectTokens.DeploymentCommand);
       (deploymentCommand as unknown as {remoteConfig: unknown}).remoteConfig = {
-        loadAndValidate: sinon.stub().resolves(),
         configuration: {state: {haProxies: [], mirrorNodes: [], relayNodes: [], explorers: [], blockNodes: []}},
       };
       (deploymentCommand as unknown as {localConfig: unknown}).localConfig = {
@@ -630,6 +635,12 @@ describe('DeploymentCommand unit tests', (): void => {
   });
 
   describe('stopPortForwards()', (): void => {
+    beforeEach((): void => {
+      sinon
+        .stub(container.resolve<RemoteConfigCommand>(InjectTokens.RemoteConfigCommand), 'loadAndValidate')
+        .resolves();
+    });
+
     interface FakeComponent {
       id: number;
       cluster: string;
@@ -638,12 +649,10 @@ describe('DeploymentCommand unit tests', (): void => {
     }
 
     function buildRemoteConfigStub(components: {mirrorNodes?: FakeComponent[]; explorers?: FakeComponent[]}): {
-      loadAndValidate: SinonStub;
       persist: SinonStub;
       configuration: {state: Record<string, FakeComponent[]>};
     } {
       return {
-        loadAndValidate: sinon.stub().resolves(),
         persist: sinon.stub().resolves(),
         configuration: {
           state: {

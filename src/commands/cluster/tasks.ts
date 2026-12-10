@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import {type RemoteConfigCommand} from '../remote-config-command.js';
 import {Listr} from 'listr2';
 import {type AnyListrContext, type ArgvStruct, type ConfigBuilder} from '../../types/aliases.js';
 import * as constants from '../../core/constants.js';
@@ -34,7 +35,6 @@ import {MutableFacadeArray} from '../../business/runtime-state/collection/mutabl
 import {Deployment} from '../../business/runtime-state/config/local/deployment.js';
 import {DeploymentSchema} from '../../data/schema/model/local/deployment-schema.js';
 import {Lock} from '../../core/lock/lock.js';
-import {RemoteConfigRuntimeState} from '../../business/runtime-state/config/remote/remote-config-runtime-state.js';
 import {type OneShotState} from '../../core/one-shot-state.js';
 import * as versions from '../../../version.js';
 import {K8} from '../../integration/kube/k8.js';
@@ -71,17 +71,21 @@ export class ClusterCommandTasks {
     @inject(InjectTokens.ChartManager) private readonly chartManager: ChartManager,
     @inject(InjectTokens.LockManager) private readonly leaseManager: LockManager,
     @inject(InjectTokens.ClusterChecks) private readonly clusterChecks: ClusterChecks,
-    @inject(InjectTokens.RemoteConfigRuntimeState) private readonly remoteConfig: RemoteConfigRuntimeState,
+    @inject(InjectTokens.RemoteConfigCommand) private readonly remoteConfigCommand: RemoteConfigCommand,
     @inject(InjectTokens.OneShotState) private readonly oneShotState: OneShotState,
     @inject(InjectTokens.ClusterStateService) private readonly clusterStateService: ClusterStateService,
   ) {
+    this.remoteConfigCommand = patchInject(
+      remoteConfigCommand,
+      InjectTokens.RemoteConfigCommand,
+      this.constructor.name,
+    );
     this.k8Factory = patchInject(k8Factory, InjectTokens.K8Factory, this.constructor.name);
     this.localConfig = patchInject(localConfig, InjectTokens.LocalConfigRuntimeState, this.constructor.name);
     this.logger = patchInject(logger, InjectTokens.SoloLogger, this.constructor.name);
     this.chartManager = patchInject(chartManager, InjectTokens.ChartManager, this.constructor.name);
     this.leaseManager = patchInject(leaseManager, InjectTokens.LockManager, this.constructor.name);
     this.clusterChecks = patchInject(clusterChecks, InjectTokens.ClusterChecks, this.constructor.name);
-    this.remoteConfig = patchInject(remoteConfig, InjectTokens.RemoteConfigRuntimeState, this.constructor.name);
     this.oneShotState = patchInject(oneShotState, InjectTokens.OneShotState, this.constructor.name);
     this.clusterStateService = patchInject(
       clusterStateService,
@@ -270,7 +274,7 @@ export class ClusterCommandTasks {
         await this.localConfig.load();
 
         if (loadRemoteConfig) {
-          await this.remoteConfig.loadAndValidate(argv);
+          await this.remoteConfigCommand.loadAndValidate(argv);
         }
         context_.config = await configInit(argv, context_, task);
       },

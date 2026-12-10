@@ -121,8 +121,9 @@ export async function main(argv: string[], context?: {logger: SoloLogger}): Prom
   logger.debug('Initializing Solo CLI');
   constants.LISTR_DEFAULT_RENDERER_OPTION.logger = new ListrLogger({processOutput: new CustomProcessOutput(logger)});
   const result: AnyObject = await ArgumentProcessor.process(argv);
-  await ImageCacheWarmUp.offerIfFirstRun(argv, logger, async (): Promise<void> => {
-    const programArguments: string[] = argv.slice(0, argv.length - hideBin(argv).length);
+  const commandArguments: string[] = hideBin(argv);
+  await ImageCacheWarmUp.offerIfFirstRun(commandArguments, logger, async (): Promise<void> => {
+    const programArguments: string[] = argv.slice(0, argv.length - commandArguments.length);
     await ArgumentProcessor.process([...programArguments, 'cache', 'image', 'pull']);
   });
   await VersionUpdateNotifier.notifyIfUpdateAvailable(logger);

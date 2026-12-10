@@ -55,6 +55,7 @@ type ExplorerHarness = {
   chartManager: Record<string, unknown>;
   configManager: Record<string, unknown>;
   remoteConfig: Record<string, unknown>;
+  loadRemoteConfig: SinonStub;
   localConfig: LocalConfigRuntimeState;
   clusterChecks: Record<string, unknown>;
   componentFactory: Record<string, unknown>;
@@ -286,7 +287,7 @@ const createHarness: (sandbox: SinonSandbox) => Promise<ExplorerHarness> = async
     },
   } as never);
 
-  sandbox.stub(remoteConfig, 'loadAndValidate').resolves();
+  const loadRemoteConfig: SinonStub = sandbox.stub(command['remoteConfigCommand'], 'loadAndValidate').resolves();
   sandbox.stub(remoteConfig, 'load').resolves();
   sandbox.stub(remoteConfig, 'isLoaded').returns(true);
   sandbox.stub(remoteConfig, 'persist').resolves();
@@ -404,6 +405,7 @@ const createHarness: (sandbox: SinonSandbox) => Promise<ExplorerHarness> = async
     chartManager,
     configManager,
     remoteConfig,
+    loadRemoteConfig,
     localConfig,
     clusterChecks,
     componentFactory,
@@ -551,7 +553,7 @@ describe('ExplorerCommand unit tests', (): void => {
       'Show user messages',
     ]);
 
-    const loadRemoteConfigStub: SinonStub = harness.remoteConfig.loadAndValidate as SinonStub;
+    const loadRemoteConfigStub: SinonStub = harness.loadRemoteConfig;
     const updateConfigStub: SinonStub = harness.configManager.update as SinonStub;
     const executePromptStub: SinonStub = harness.configManager.executePrompt as SinonStub;
 
@@ -707,7 +709,7 @@ describe('ExplorerCommand unit tests', (): void => {
       'Enable port forwarding for explorer',
     ]);
 
-    const loadRemoteConfigStub: SinonStub = harness.remoteConfig.loadAndValidate as SinonStub;
+    const loadRemoteConfigStub: SinonStub = harness.loadRemoteConfig;
     const updateConfigStub: SinonStub = harness.configManager.update as SinonStub;
     const executePromptStub: SinonStub = harness.configManager.executePrompt as SinonStub;
     const getComponentVersionStub: SinonStub = harness.remoteConfig.getComponentVersion as SinonStub;
@@ -826,7 +828,7 @@ describe('ExplorerCommand unit tests', (): void => {
 
     const loadRemoteConfigWarnStub: SinonStub = (harness.command as unknown as {loadRemoteConfigOrWarn: SinonStub})
       .loadRemoteConfigOrWarn;
-    const loadRemoteConfigStub: SinonStub = harness.remoteConfig.loadAndValidate as SinonStub;
+    const loadRemoteConfigStub: SinonStub = harness.loadRemoteConfig;
     const updateConfigStub: SinonStub = harness.configManager.update as SinonStub;
 
     expect(loadRemoteConfigWarnStub).to.have.been.calledTwice;

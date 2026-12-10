@@ -30,6 +30,7 @@ export class InjectTokens {
   public static KeyManager: symbol = Symbol.for('KeyManager');
   public static ProfileManager: symbol = Symbol.for('ProfileManager');
   public static CertificateManager: symbol = Symbol.for('CertificateManager');
+  public static RemoteConfigCommand: symbol = Symbol.for('RemoteConfigCommand');
   public static RemoteConfigRuntimeState: symbol = Symbol.for('RemoteConfigRuntimeState');
   public static ClusterChecks: symbol = Symbol.for('ClusterChecks');
   public static NetworkNodes: symbol = Symbol.for('NetworkNodes');

@@ -876,7 +876,7 @@ export class RelayCommand extends BaseCommand {
           task: async (context_, task): Promise<Listr<AnyListrContext>> => {
             try {
               await this.localConfig.load();
-              await this.remoteConfig.loadAndValidate(argv);
+              await this.remoteConfigCommand.loadAndValidate(argv);
               if (!this.oneShotState.isActive()) {
                 lease = await this.leaseManager.create();
               }
@@ -1017,7 +1017,7 @@ export class RelayCommand extends BaseCommand {
           task: async (context_, task): Promise<Listr<AnyListrContext>> => {
             try {
               await this.localConfig.load();
-              await this.remoteConfig.loadAndValidate(argv);
+              await this.remoteConfigCommand.loadAndValidate(argv);
               if (!this.oneShotState.isActive()) {
                 lease = await this.leaseManager.create();
               }
