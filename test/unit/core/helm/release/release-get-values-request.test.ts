@@ -36,4 +36,15 @@ describe('ReleaseGetValuesRequest', (): void => {
 
     expect(builder.argument).to.not.have.been.calledWith('kube-context');
   });
+
+  it('reads the given revision, and the latest one when none is given', (): void => {
+    const withRevision: HelmExecutionBuilder = buildBuilder();
+    const latest: HelmExecutionBuilder = buildBuilder();
+
+    new ReleaseGetValuesRequest('mirror-1', 'solo-ns', 'kind-ctx', 2).apply(withRevision);
+    new ReleaseGetValuesRequest('mirror-1', 'solo-ns', 'kind-ctx').apply(latest);
+
+    expect(withRevision.argument).to.have.been.calledWith('revision', '2');
+    expect(latest.argument).to.not.have.been.calledWith('revision');
+  });
 });

@@ -3,7 +3,6 @@
 import 'sinon-chai';
 
 import fs from 'node:fs';
-import yaml from 'yaml';
 import {expect} from 'chai';
 import sinon, {type SinonStub} from 'sinon';
 import {beforeEach, describe, it} from 'mocha';
@@ -18,6 +17,7 @@ import {VersionRange} from '../../../../src/business/utils/version-range.js';
 import {SemanticVersion} from '../../../../src/business/utils/semantic-version.js';
 import {type HelmClient} from '../../../../src/integration/helm/helm-client.js';
 import {ReleaseItem} from '../../../../src/integration/helm/model/release/release-item.js';
+import {ReleaseHistoryItem} from '../../../../src/integration/helm/model/release/release-history-item.js';
 import {HelmChartValues} from '../../../../src/integration/helm/model/values.js';
 import {type SoloLogger} from '../../../../src/core/logging/solo-logger.js';
 import {SoloErrors} from '../../../../src/core/errors/solo-errors.js';
@@ -53,12 +53,20 @@ const readValueFiles: (valueArguments: string[]) => Record<string, unknown>[] = 
 ): Record<string, unknown>[] =>
   valueArguments
     .filter((argument: string): boolean => argument.includes('solo-chart-migration-'))
-    .map((path: string): Record<string, unknown> => yaml.parse(fs.readFileSync(path, 'utf8')));
+    .map((path: string): Record<string, unknown> => JSON.parse(fs.readFileSync(path, 'utf8')));
+
+const historyItem: (revision: number, status: string, chart: string) => ReleaseHistoryItem = (
+  revision: number,
+  status: string,
+  chart: string,
+): ReleaseHistoryItem => new ReleaseHistoryItem(revision, '', status, chart, '', '');
 
 describe('ChartMigrator', (): void => {
   let migrations: ChartMigration[];
   let deployedChart: string | undefined;
-  let helm: {listReleases: SinonStub; getValues: SinonStub};
+  let latestStatus: string;
+  let history: ReleaseHistoryItem[];
+  let helm: {listReleases: SinonStub; getValues: SinonStub; releaseHistory: SinonStub};
   let upgradeChart: SinonStub;
   let capturedFiles: Record<string, unknown>[];
 
@@ -101,14 +109,17 @@ describe('ChartMigrator', (): void => {
   beforeEach((): void => {
     migrations = [];
     deployedChart = 'hedera-mirror-0.155.0';
+    latestStatus = 'deployed';
+    history = [];
     capturedFiles = [];
     helm = {
       listReleases: sinon
         .stub()
         .callsFake(async (): Promise<ReleaseItem[]> =>
-          deployedChart ? [new ReleaseItem(RELEASE, 'solo', '1', '', 'deployed', deployedChart, '')] : [],
+          deployedChart ? [new ReleaseItem(RELEASE, 'solo', '1', '', latestStatus, deployedChart, '')] : [],
         ),
       getValues: sinon.stub().resolves({importer: {nodes: [{host: 'bn-1'}]}, web3: {replicas: 2}}),
+      releaseHistory: sinon.stub().callsFake(async (): Promise<ReleaseHistoryItem[]> => history),
     };
     upgradeChart = sinon.stub().callsFake(async (values: ChartUpgradeValues): Promise<void> => {
       capturedFiles = readValueFiles(values.valueArguments);
@@ -161,6 +172,40 @@ describe('ChartMigrator', (): void => {
       expect(context.kubeContext).to.equal('kind-solo');
       expect(context.currentVersion.toString()).to.equal('0.155.0');
       expect(context.targetVersion.toString()).to.equal('0.157.0');
+      expect(helm.releaseHistory).not.to.have.been.called;
+    });
+
+    it('runs from the deployed revision when the latest upgrade failed, so a retry still migrates', async (): Promise<void> => {
+      const beforeUpgrade: SinonStub = sinon.stub().callsFake(async (context: ChartMigrationContext): Promise<void> => {
+        context.carryReleaseValues(await context.releaseValues());
+      });
+      migrations = [migrationOf('block-node-endpoints', '0.152.0', '0.157.0', beforeUpgrade)];
+      // the failed revision already names the target chart; Helm upgrades from revision 2
+      deployedChart = 'hedera-mirror-0.157.0';
+      latestStatus = 'failed';
+      history = [
+        historyItem(1, 'superseded', 'hedera-mirror-0.152.0'),
+        historyItem(2, 'deployed', 'hedera-mirror-0.155.0'),
+        historyItem(3, 'failed', 'hedera-mirror-0.157.0'),
+      ];
+
+      await upgrade('0.157.0', true);
+
+      expect(helm.releaseHistory).to.have.been.calledOnceWith(RELEASE, 'solo', 'kind-solo');
+      expect((beforeUpgrade.firstCall.args[0] as ChartMigrationContext).currentVersion.toString()).to.equal('0.155.0');
+      expect(helm.getValues).to.have.been.calledOnceWithExactly(RELEASE, 'solo', 'kind-solo', 2);
+    });
+
+    it('skips the migrations when the release has no deployed revision', async (): Promise<void> => {
+      const beforeUpgrade: SinonStub = sinon.stub().resolves();
+      migrations = [migrationOf('block-node-endpoints', '0.152.0', '0.157.0', beforeUpgrade)];
+      latestStatus = 'failed';
+      history = [historyItem(1, 'failed', 'hedera-mirror-0.155.0')];
+
+      const values: ChartUpgradeValues = await upgrade('0.157.0', true);
+
+      expect(beforeUpgrade).not.to.have.been.called;
+      expect(values).to.deep.equal({valueArguments: callerArguments, reuseValues: true});
     });
 
     it('matches the migration on the deployed chart name, whatever reference the upgrade uses', async (): Promise<void> => {
@@ -243,6 +288,8 @@ describe('ChartMigrator', (): void => {
       expect(capturedFiles).to.have.length(1);
       expect(capturedFiles[0]).to.include({migratedBy: 'second'});
       expect(helm.getValues).to.have.been.calledOnceWith(RELEASE, 'solo', 'kind-solo');
+      // the latest revision is the deployed one, so the values are read without --revision
+      expect(helm.getValues.firstCall.args[3]).to.be.undefined;
     });
 
     it('keeps --reuse-values for inherited values and layers them over carried values in order', async (): Promise<void> => {
@@ -278,6 +325,23 @@ describe('ChartMigrator', (): void => {
       await upgrade('0.157.0');
 
       expect(capturedFiles).to.deep.equal([{key: 'contributed'}]);
+    });
+
+    it('writes the values as JSON, so Helm does not read strings such as NO or on as booleans', async (): Promise<void> => {
+      migrations = [
+        migrationOf('carry', '0.0.0', '0.157.0', async (context: ChartMigrationContext): Promise<void> => {
+          context.carryReleaseValues({country: 'NO', enabled: 'on', answer: 'y'});
+        }),
+      ];
+      let fileContent: string = '';
+      upgradeChart = sinon.stub().callsFake(async (values: ChartUpgradeValues): Promise<void> => {
+        expect(values.valueArguments[1]).to.match(/\.json$/);
+        fileContent = fs.readFileSync(values.valueArguments[1], 'utf8');
+      });
+
+      await upgrade('0.157.0');
+
+      expect(fileContent).to.equal('{"country":"NO","enabled":"on","answer":"y"}');
     });
 
     it('passes the caller values unchanged when the migrations contribute none', async (): Promise<void> => {

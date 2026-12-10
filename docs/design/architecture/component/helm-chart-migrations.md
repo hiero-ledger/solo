@@ -29,7 +29,8 @@ passes them back as a low-precedence values file. This document describes the fr
 - Every chart upgrade gets this without command-specific wiring: the framework runs inside `ChartManager.upgrade`.
 - Values the user or Solo supplies for the upgrade always win over values a migration contributes.
 - Little cost: while no migration is registered, upgrades make no extra Helm calls; otherwise each upgrade makes one
-  `helm list` call, plus `helm get values` only for a migration that reads the release values.
+  `helm list` call, plus `helm history` only when the latest revision is not deployed and `helm get values` only for a
+  migration that reads the release values.
 
 ## 3. Non-Goals
 
@@ -57,9 +58,10 @@ All types live in `src/business/chart-migration/`.
 The Helm plumbing it relies on:
 
 - `HelmClient.getValues()` (`helm get values -o json`, via `ReleaseGetValuesRequest`) reads the user-supplied values of
-  a deployed release.
-- `ReleaseItem.chartName` and `ReleaseItem.chartVersion` parse the deployed chart name and version from `helm list`
-  output (`<chart name>-<version>`).
+  a release, of a given revision (`--revision`) or the latest one.
+- `HelmClient.releaseHistory()` (`helm history -o json`, via `ReleaseHistoryRequest`) lists the revisions of a release.
+- `ReleaseRevision.chartName` and `ReleaseRevision.chartVersion` parse the chart name and version from the `chart` field
+  that `helm list` (`ReleaseItem`) and `helm history` (`ReleaseHistoryItem`) report (`<chart name>-<version>`).
 
 ### 4.2 When a migration applies
 
@@ -83,12 +85,19 @@ Migrations are matched on the name of the deployed chart as Helm reports it, whi
 release is called and whatever reference the command upgrades from: a repository alias, an OCI URL (as explorer uses),
 a local chart directory or a cached chart archive.
 
-The deployed version comes from the cluster (`helm list`), not from the remote config: it is the version Helm will
-upgrade from, and it is available for every chart, including charts that are not tracked components. The framework
-skips migrations, logging why at debug level, when:
+The deployed version comes from the cluster, not from the remote config: it is the version Helm will upgrade from, and
+it is available for every chart, including charts that are not tracked components. It is the chart of the release's
+newest revision with status `deployed`. That is usually the latest revision, which `helm list` reports. After a failed
+upgrade, though, the latest revision is the failed one, and it already names the target chart. Helm still upgrades from
+the deployed revision, and `--reuse-values` reuses that revision's values. So the framework then looks up the deployed
+revision with `helm history`, and reads the release values from that revision (`helm get values --revision`). A
+retried upgrade, such as `upgradeMirrorNodeChart`'s retries, therefore runs the same migrations from the same values as
+the first attempt.
+
+The framework skips migrations, logging why at debug level, when:
 
 - no migration is registered (no Helm call is made at all), or none for the deployed chart;
-- the release is not installed yet (`helm upgrade --install` of a new release);
+- the release is not installed yet (`helm upgrade --install` of a new release), or none of its revisions is deployed;
 - the deployed chart reports no version, or the target version is empty or not a semantic version.
 
 ### 4.3 Lifecycle
@@ -98,7 +107,7 @@ ChartManager.upgrade
   └─ ChartMigrator.upgrade
        1. select the applicable migrations, ordered by range.end, then range.begin
        2. beforeUpgrade(context) for each migration, in order
-       3. write the contributed values to owner-only files in a temporary directory
+       3. write the contributed values as JSON to owner-only files in a temporary directory
        4. helm upgrade  --values <migration files>  <Solo values>  <user values>
        5. remove the temporary directory (also when the upgrade fails)
        6. afterUpgrade(context) for each migration that defines it, only if the upgrade succeeded
@@ -126,6 +135,10 @@ Helm receives the values in this order, lowest precedence first:
 3. inherited values, in the order they were added
 4. values Solo computes for the upgrade
 5. values files the user supplies
+
+The files are written as JSON rather than YAML. Helm reads values files as YAML 1.1, where unquoted strings such as
+`on`, `yes`, `NO` and `y` are booleans, and a YAML writer that follows YAML 1.2 leaves them unquoted; JSON keeps them
+strings.
 
 Release values can hold secrets such as database passwords, so the files are written owner-only
 (`FilePermissions.restrictToOwner`) to a fresh temporary directory, which is removed as soon as Helm has read them.

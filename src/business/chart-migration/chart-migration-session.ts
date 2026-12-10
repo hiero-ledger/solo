@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import fs from 'node:fs';
-import yaml from 'yaml';
 import {SoloErrors} from '../../core/errors/solo-errors.js';
 import {type NamespaceName} from '../../types/namespace/namespace-name.js';
 import {type HelmClient} from '../../integration/helm/helm-client.js';
@@ -21,12 +20,17 @@ export class ChartMigrationSession implements ChartMigrationContext {
   private carriedValues: Record<string, unknown> | undefined;
   private readonly inheritedValues: Record<string, unknown>[] = [];
 
+  /**
+   * @param deployedRevision - the revision to read the release values from; undefined reads the latest revision,
+   *   for when that is the deployed one
+   */
   public constructor(
     private readonly helm: HelmClient,
     request: ChartMigrationRequest,
     public readonly chartName: string,
     public readonly currentVersion: SemanticVersion<string>,
     public readonly targetVersion: SemanticVersion<string>,
+    private readonly deployedRevision?: number,
   ) {
     this.namespace = request.namespace;
     this.releaseName = request.releaseName;
@@ -68,8 +72,9 @@ export class ChartMigrationSession implements ChartMigrationContext {
     ];
 
     return documents.flatMap((values: Record<string, unknown>, index: number): string[] => {
-      const valuesFilePath: string = PathEx.join(directory, `migration-values-${index}.yaml`);
-      fs.writeFileSync(valuesFilePath, yaml.stringify(values), {mode: 0o600});
+      const valuesFilePath: string = PathEx.join(directory, `migration-values-${index}.json`);
+      // JSON keeps strings such as "on" or "NO" as strings; Helm reads YAML 1.1, where they are booleans
+      fs.writeFileSync(valuesFilePath, JSON.stringify(values), {mode: 0o600});
       FilePermissions.restrictToOwner(valuesFilePath, false);
       return ['--values', valuesFilePath];
     });
@@ -78,7 +83,14 @@ export class ChartMigrationSession implements ChartMigrationContext {
   private async readDeployedValues(): Promise<Record<string, unknown>> {
     if (!this.deployedValues) {
       try {
-        this.deployedValues = {...(await this.helm.getValues(this.releaseName, this.namespace.name, this.kubeContext))};
+        this.deployedValues = {
+          ...(await this.helm.getValues(
+            this.releaseName,
+            this.namespace.name,
+            this.kubeContext,
+            this.deployedRevision,
+          )),
+        };
       } catch (error) {
         throw new SoloErrors.system.helmReleaseValuesReadFailed(this.releaseName, error);
       }
