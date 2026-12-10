@@ -108,7 +108,7 @@ export class FileCommand extends BaseCommand {
   }> {
     // Load configurations
     await this.localConfig.load();
-    await this.remoteConfig.loadAndValidate(argv);
+    await this.remoteConfigCommand.loadAndValidate(argv);
     this.configManager.update(argv);
 
     const filePath: string = argv[flags.filePath.name] as string;

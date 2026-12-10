@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import {type RemoteConfigCommand} from '../../../remote-config-command.js';
 import {inject, injectable} from 'tsyringe-neo';
 import {type Listr, type ListrBaseClassOptions, type ListrContext, type ListrRendererValue} from 'listr2';
 import {ListrInquirerPromptAdapter} from '@listr2/prompt-adapter-inquirer';
@@ -61,7 +62,13 @@ export class DefaultOneShotDestroyOrchestrator implements OneShotDestroyOrchestr
     @inject(InjectTokens.LocalConfigRuntimeState) private readonly localConfig: LocalConfigRuntimeState,
     @inject(InjectTokens.RemoteConfigRuntimeState) private readonly remoteConfig: RemoteConfigRuntimeStateApi,
     @inject(InjectTokens.SoloLogger) private readonly logger: SoloLogger,
+    @inject(InjectTokens.RemoteConfigCommand) private readonly remoteConfigCommand?: RemoteConfigCommand,
   ) {
+    this.remoteConfigCommand = patchInject(
+      remoteConfigCommand,
+      InjectTokens.RemoteConfigCommand,
+      this.constructor.name,
+    );
     this.taskList = patchInject(taskList, InjectTokens.TaskList, this.constructor.name);
     this.eventBus = patchInject(eventBus, InjectTokens.SoloEventBus, this.constructor.name);
     this.configManager = patchInject(configManager, InjectTokens.ConfigManager, this.constructor.name);
@@ -434,7 +441,7 @@ export class DefaultOneShotDestroyOrchestrator implements OneShotDestroyOrchestr
 
   private async loadRemoteConfigOrWarn(argv: ArgvStruct): Promise<boolean> {
     try {
-      await this.remoteConfig.loadAndValidate(argv, true, true);
+      await this.remoteConfigCommand.loadAndValidate(argv, true, true);
       return true;
     } catch (error) {
       this.logger.warn(

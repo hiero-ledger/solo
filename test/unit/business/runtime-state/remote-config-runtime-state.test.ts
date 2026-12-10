@@ -5,7 +5,6 @@ import sinon, {type SinonSandbox, type SinonStub} from 'sinon';
 import {afterEach, beforeEach, describe, it} from 'mocha';
 import {RemoteConfigRuntimeState} from '../../../../src/business/runtime-state/config/remote/remote-config-runtime-state.js';
 import {type LocalConfigRuntimeState} from '../../../../src/business/runtime-state/config/local/local-config-runtime-state.js';
-import {Flags as flags} from '../../../../src/commands/flags.js';
 import {type ConfigManager} from '../../../../src/core/config-manager.js';
 import {RemoteConfigMissingOnKindClusterError} from '../../../../src/core/errors/classes/config/remote-config-missing-on-kind-cluster-error.js';
 import {SoloErrors} from '../../../../src/core/errors/solo-errors.js';
@@ -17,7 +16,6 @@ import {ResourceNotFoundError} from '../../../../src/integration/kube/errors/res
 import {type K8Factory} from '../../../../src/integration/kube/k8-factory.js';
 import {type RemoteConfigValidatorApi} from '../../../../src/core/config/remote/api/remote-config-validator-api.js';
 import {NamespaceName} from '../../../../src/types/namespace/namespace-name.js';
-import {type ArgvStruct} from '../../../../src/types/aliases.js';
 import {ClusterUnreachableError} from '../../../../src/core/errors/classes/system/cluster-unreachable-error.js';
 import {KubernetesApiInvalidResponseSoloError} from '../../../../src/core/errors/classes/system/kubernetes-api-invalid-response-solo-error.js';
 import {KindClusterStoppedError} from '../../../../src/core/errors/classes/system/kind-cluster-stopped-error.js';
@@ -138,26 +136,10 @@ describe('RemoteConfigRuntimeState', (): void => {
   let read: SinonStub;
   let resumeStoppedClusterNode: SinonStub;
 
-  let configManager: ConfigManager;
   let readStub: sinon.SinonStub;
 
-  function newRuntimeState(context: string): RemoteConfigRuntimeState {
-    const flagValues: Map<string, unknown> = new Map<string, unknown>([
-      [flags.namespace.name, namespace.name],
-      [flags.deployment.name, deploymentName],
-      [flags.context.name, context],
-    ]);
-
-    configManager = {
-      getFlag: (flag: {name: string}): unknown => flagValues.get(flag.name),
-      setFlag: (flag: {name: string}, value: unknown): void => {
-        flagValues.set(flag.name, value);
-      },
-      hasFlag: (flag: {name: string}): boolean => flagValues.has(flag.name),
-    } as unknown as ConfigManager;
-
-    // No deployment in local config sends populateClusterReferences down its fallback path, which
-    // resolves the namespace and context from the flags above.
+  function newRuntimeState(): RemoteConfigRuntimeState {
+    // Without a local deployment the loader must use the namespace and context from the request.
     const localConfig: LocalConfigRuntimeState = {
       configuration: {
         deploymentByName: (): never => {
@@ -185,7 +167,7 @@ describe('RemoteConfigRuntimeState', (): void => {
       k8Factory,
       logger,
       localConfig,
-      configManager,
+      {} as ConfigManager,
       {} as unknown as RemoteConfigValidatorApi,
       {} as unknown as ObjectMapper,
       {resumeStoppedClusterNode} as unknown as ContainerEngineClient,
@@ -203,17 +185,22 @@ describe('RemoteConfigRuntimeState', (): void => {
     sandbox.restore();
   });
 
-  const argv: ArgvStruct = {_: ['mirror', 'node', 'add']} as unknown as ArgvStruct;
+  const command: string = 'mirror node add';
 
   it('reports a missing remote config on a kind cluster as recoverable', async (): Promise<void> => {
     readStub.rejects(
       new ResourceNotFoundError(ResourceOperation.READ, ResourceType.CONFIG_MAP, namespace, 'solo-remote-config'),
     );
 
-    const runtimeState: RemoteConfigRuntimeState = newRuntimeState('kind-solo');
+    const runtimeState: RemoteConfigRuntimeState = newRuntimeState();
 
     try {
-      await runtimeState.loadAndValidate(argv);
+      await runtimeState.loadAndValidate({
+        deployment: deploymentName,
+        namespace,
+        context: 'kind-solo',
+        commandHistory: command,
+      });
       expect.fail('loadAndValidate should have thrown');
     } catch (error) {
       expect(error).to.be.instanceOf(RemoteConfigMissingOnKindClusterError);
@@ -228,9 +215,16 @@ describe('RemoteConfigRuntimeState', (): void => {
   it('reports a nullish remote config read on a kind cluster as recoverable', async (): Promise<void> => {
     readStub.resolves();
 
-    const runtimeState: RemoteConfigRuntimeState = newRuntimeState('kind-solo');
+    const runtimeState: RemoteConfigRuntimeState = newRuntimeState();
 
-    await expect(runtimeState.loadAndValidate(argv)).to.be.rejectedWith(RemoteConfigMissingOnKindClusterError);
+    await expect(
+      runtimeState.loadAndValidate({
+        deployment: deploymentName,
+        namespace,
+        context: 'kind-solo',
+        commandHistory: command,
+      }),
+    ).to.be.rejectedWith(RemoteConfigMissingOnKindClusterError);
   });
 
   it('fails fast on a missing remote config outside a kind cluster', async (): Promise<void> => {
@@ -242,10 +236,15 @@ describe('RemoteConfigRuntimeState', (): void => {
     );
     readStub.rejects(notFound);
 
-    const runtimeState: RemoteConfigRuntimeState = newRuntimeState('gke_my-project_us-central1_my-cluster');
+    const runtimeState: RemoteConfigRuntimeState = newRuntimeState();
 
     try {
-      await runtimeState.loadAndValidate(argv);
+      await runtimeState.loadAndValidate({
+        deployment: deploymentName,
+        namespace,
+        context: 'gke_my-project_us-central1_my-cluster',
+        commandHistory: command,
+      });
       expect.fail('loadAndValidate should have thrown');
     } catch (error) {
       expect(error).to.not.be.instanceOf(RemoteConfigMissingOnKindClusterError);
@@ -256,10 +255,15 @@ describe('RemoteConfigRuntimeState', (): void => {
   it('leaves an unrelated load failure untouched on a kind cluster', async (): Promise<void> => {
     readStub.rejects(new Error('connection refused'));
 
-    const runtimeState: RemoteConfigRuntimeState = newRuntimeState('kind-solo');
+    const runtimeState: RemoteConfigRuntimeState = newRuntimeState();
 
     try {
-      await runtimeState.loadAndValidate(argv);
+      await runtimeState.loadAndValidate({
+        deployment: deploymentName,
+        namespace,
+        context: 'kind-solo',
+        commandHistory: command,
+      });
       expect.fail('loadAndValidate should have thrown');
     } catch (error) {
       expect(error).to.not.be.instanceOf(RemoteConfigMissingOnKindClusterError);
@@ -462,7 +466,7 @@ describe('RemoteConfigRuntimeState', (): void => {
         .resolves();
 
       await runtimeState.create(
-        argv,
+        command,
         LedgerPhase.UNINITIALIZED,
         ['node1'],
         namespace,
@@ -474,6 +478,7 @@ describe('RemoteConfigRuntimeState', (): void => {
       );
 
       const remoteConfig: RemoteConfigSchema = populateFromConfigMap.firstCall.args[1] as RemoteConfigSchema;
+      expect(remoteConfig.history.commands).to.deep.equal([command]);
       expect(remoteConfig.ledger.realm).to.equal(1);
       expect(remoteConfig.ledger.shard).to.equal(2);
       expect(remoteConfig.ledger.chainId).to.equal(1234);

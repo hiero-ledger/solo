@@ -384,7 +384,7 @@ export class DeploymentCommand extends BaseCommand {
           task: async (context_: Context, task): Promise<void> => {
             await this.localConfig.load();
             try {
-              await this.remoteConfig.loadAndValidate(argv);
+              await this.remoteConfigCommand.loadAndValidate(argv);
             } catch {
               // Guard
             }
@@ -1066,7 +1066,7 @@ export class DeploymentCommand extends BaseCommand {
           title: 'Initialize',
           task: async (context_): Promise<void> => {
             await this.localConfig.load();
-            await this.remoteConfig.loadAndValidate(argv);
+            await this.remoteConfigCommand.loadAndValidate(argv);
 
             this.configManager.update(argv);
 
@@ -1202,7 +1202,7 @@ export class DeploymentCommand extends BaseCommand {
           title: 'Initialize',
           task: async (context_: ImagesContext): Promise<void> => {
             await this.localConfig.load();
-            await this.remoteConfig.loadAndValidate(argv);
+            await this.remoteConfigCommand.loadAndValidate(argv);
             this.configManager.update(argv);
 
             const deployment: DeploymentName = this.configManager.getFlag<DeploymentName>(flags.deployment);
@@ -1548,11 +1548,11 @@ export class DeploymentCommand extends BaseCommand {
               dnsBaseDomain,
               dnsConsensusNodePattern,
               existingClusterContext,
-              argv,
+              argv._.join(' '),
               nodeAliases,
             )
           : this.remoteConfig.create(
-              argv,
+              argv._.join(' '),
               ledgerPhase,
               nodeAliases,
               namespace,
@@ -1561,6 +1561,7 @@ export class DeploymentCommand extends BaseCommand {
               context,
               dnsBaseDomain,
               dnsConsensusNodePattern,
+              argv[flags.soloChartVersion.name] as string | undefined,
             ));
       },
     };
@@ -1821,7 +1822,7 @@ export class DeploymentCommand extends BaseCommand {
           title: 'Initialize',
           task: async (context_): Promise<void> => {
             await this.localConfig.load();
-            await this.remoteConfig.loadAndValidate(argv);
+            await this.remoteConfigCommand.loadAndValidate(argv);
 
             this.configManager.update(argv);
 

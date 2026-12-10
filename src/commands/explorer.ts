@@ -814,7 +814,7 @@ export class ExplorerCommand extends BaseCommand {
           title: 'Initialize',
           task: async (context_, task): Promise<Listr<AnyListrContext>> => {
             await this.localConfig.load();
-            await this.remoteConfig.loadAndValidate(argv);
+            await this.remoteConfigCommand.loadAndValidate(argv);
             if (!this.oneShotState.isActive()) {
               lease = await this.leaseManager.create();
             }
@@ -936,7 +936,7 @@ export class ExplorerCommand extends BaseCommand {
           title: 'Initialize',
           task: async (context_, task): Promise<Listr<AnyListrContext>> => {
             await this.localConfig.load();
-            await this.remoteConfig.loadAndValidate(argv);
+            await this.remoteConfigCommand.loadAndValidate(argv);
             if (!this.oneShotState.isActive()) {
               lease = await this.leaseManager.create();
             }
@@ -1174,7 +1174,7 @@ export class ExplorerCommand extends BaseCommand {
           await this.loadRemoteConfigOrWarn(argv);
           return;
         }
-        await this.remoteConfig.loadAndValidate(argv);
+        await this.remoteConfigCommand.loadAndValidate(argv);
       },
     };
   }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import {type RemoteConfigCommand} from '../remote-config-command.js';
 import {SoloErrors} from '../../core/errors/solo-errors.js';
 import {type AccountManager} from '../../core/account-manager.js';
 import {type ConfigManager} from '../../core/config-manager.js';
@@ -385,7 +386,13 @@ export class NodeCommandTasks {
     @inject(InjectTokens.GitClient) private readonly gitClient: GitClient,
     @inject(InjectTokens.ConfigProvider) configProvider: ConfigProvider,
     @inject(InjectTokens.SoloEventBus) private readonly eventBus: SoloEventBus,
+    @inject(InjectTokens.RemoteConfigCommand) private readonly remoteConfigCommand?: RemoteConfigCommand,
   ) {
+    this.remoteConfigCommand = patchInject(
+      remoteConfigCommand,
+      InjectTokens.RemoteConfigCommand,
+      this.constructor.name,
+    );
     this.logger = patchInject(logger, InjectTokens.SoloLogger, this.constructor.name);
     this.accountManager = patchInject(accountManager, InjectTokens.AccountManager, this.constructor.name);
     this.configManager = patchInject(configManager, InjectTokens.ConfigManager, this.constructor.name);
@@ -1677,7 +1684,7 @@ export class NodeCommandTasks {
       title: 'Load configuration',
       task: async () => {
         await this.localConfig.load();
-        await this.remoteConfig.loadAndValidate(argv, validateRemoteConfig);
+        await this.remoteConfigCommand.loadAndValidate(argv, validateRemoteConfig);
         if (!this.oneShotState.isActive()) {
           leaseWrapper.lease = await leaseManager.create();
         }
@@ -5599,7 +5606,7 @@ export class NodeCommandTasks {
       title: 'Initialize',
       task: async (context_, task): Promise<SoloListr<AnyListrContext> | void> => {
         await this.localConfig.load();
-        await this.remoteConfig.loadAndValidate(argv, validateRemoteConfig);
+        await this.remoteConfigCommand.loadAndValidate(argv, validateRemoteConfig);
 
         if (argv[flags.debugMode.name]) {
           this.logger.setDevMode(true);

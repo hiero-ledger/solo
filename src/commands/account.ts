@@ -466,7 +466,7 @@ export class AccountCommand extends BaseCommand {
           title: 'Initialize',
           task: async (context_: Context, task: SoloListrTaskWrapper<Context>): Promise<void> => {
             await this.localConfig.load();
-            await this.remoteConfig.loadAndValidate(argv);
+            await this.remoteConfigCommand.loadAndValidate(argv);
 
             this.configManager.update(argv);
 
@@ -646,7 +646,7 @@ export class AccountCommand extends BaseCommand {
           title: 'Identify nodes',
           task: async (context_, task: SoloListrTaskWrapper<ResetContext>): Promise<void> => {
             await this.localConfig.load();
-            await this.remoteConfig.loadAndValidate(argv);
+            await this.remoteConfigCommand.loadAndValidate(argv);
             this.configManager.update(argv);
 
             const deployment: DeploymentName =
@@ -1181,7 +1181,7 @@ export class AccountCommand extends BaseCommand {
           title: 'Initialize',
           task: async (context_: Context, task: SoloListrTaskWrapper<Context>): Promise<void> => {
             await this.localConfig.load();
-            await this.remoteConfig.loadAndValidate(argv);
+            await this.remoteConfigCommand.loadAndValidate(argv);
 
             this.configManager.update(argv);
 
@@ -1285,7 +1285,7 @@ export class AccountCommand extends BaseCommand {
             task: SoloListrTaskWrapper<UpdateAccountContext>,
           ): Promise<void> => {
             await this.localConfig.load();
-            await this.remoteConfig.loadAndValidate(argv);
+            await this.remoteConfigCommand.loadAndValidate(argv);
 
             this.configManager.update(argv);
 
@@ -1387,7 +1387,7 @@ export class AccountCommand extends BaseCommand {
           title: 'Initialize',
           task: async (context_, task): Promise<void> => {
             await this.localConfig.load();
-            await this.remoteConfig.loadAndValidate(argv);
+            await this.remoteConfigCommand.loadAndValidate(argv);
 
             this.configManager.update(argv);
 
@@ -1600,7 +1600,7 @@ export class AccountCommand extends BaseCommand {
           title: 'Initialize',
           task: async (context_: Context, task: SoloListrTaskWrapper<Context>): Promise<void> => {
             await this.localConfig.load();
-            await this.remoteConfig.loadAndValidate(argv);
+            await this.remoteConfigCommand.loadAndValidate(argv);
 
             this.configManager.update(argv);
             await this.configManager.executePrompt(task, [flags.accountId]);

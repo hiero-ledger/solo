@@ -339,7 +339,7 @@ export class BackupRestoreCommand extends BaseCommand {
   public async backup(argv: ArgvStruct): Promise<boolean> {
     // Load configurations
     await this.localConfig.load();
-    await this.remoteConfig.loadAndValidate(argv);
+    await this.remoteConfigCommand.loadAndValidate(argv);
 
     this.configManager.update(argv);
 
@@ -1406,7 +1406,7 @@ export class BackupRestoreCommand extends BaseCommand {
    */
   public async bridgeImportGap(argv: ArgvStruct): Promise<boolean> {
     await this.localConfig.load();
-    await this.remoteConfig.loadAndValidate(argv, false);
+    await this.remoteConfigCommand.loadAndValidate(argv, false);
     this.configManager.update(argv);
 
     const bridged: boolean = await this.bridgeBlockGapWithSyntheticRecordFileRows();
@@ -2096,7 +2096,7 @@ export class BackupRestoreCommand extends BaseCommand {
     await this.localConfig.load();
     // Restore can run while some components are temporarily down/missing (for example importer scaled to zero).
     // Load remote config without strict pod validation and let restore tasks reconcile runtime state.
-    await this.remoteConfig.loadAndValidate(argv, false);
+    await this.remoteConfigCommand.loadAndValidate(argv, false);
 
     this.configManager.update(argv);
 

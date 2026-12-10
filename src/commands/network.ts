@@ -2011,7 +2011,7 @@ export class NetworkCommand extends BaseCommand {
    */
   private async loadAndValidateRemoteConfigForDeploy(argv: ArgvStruct): Promise<void> {
     try {
-      await this.remoteConfig.loadAndValidate(argv, true, true);
+      await this.remoteConfigCommand.loadAndValidate(argv, true, true);
     } catch (error) {
       const isMissingRemoteConfig: boolean =
         error instanceof ResourceNotFoundError ||
