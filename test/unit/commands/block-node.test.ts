@@ -46,7 +46,7 @@ interface BlockNodeCommandInternal {
     getK8: (context: string) => BlockNodeK8Stub;
   };
   remoteConfig: {
-    getClusterRefs?: () => Record<string, string>;
+    getClusterRefs?: () => Map<string, string>;
     getConsensusNodes?: () => Array<{name: string}>;
     configuration: {
       clusters: ClusterSchema[];
@@ -597,8 +597,8 @@ describe('BlockNodeCommand unit tests', (): void => {
       },
     };
     blockNodeCommandInternal.remoteConfig = {
-      getClusterRefs: (): Record<string, string> => {
-        return {'cluster-a': 'kind-cluster-a'};
+      getClusterRefs: (): Map<string, string> => {
+        return new Map([['cluster-a', 'kind-cluster-a']]);
       },
       configuration: {
         clusters: [new ClusterSchema('cluster-a', 'solo-ns', 'deployment', 'cluster.local')],
@@ -673,8 +673,8 @@ describe('BlockNodeCommand unit tests', (): void => {
       },
     };
     blockNodeCommandInternal.remoteConfig = {
-      getClusterRefs: (): Record<string, string> => {
-        return {'cluster-a': 'kind-cluster-a'};
+      getClusterRefs: (): Map<string, string> => {
+        return new Map([['cluster-a', 'kind-cluster-a']]);
       },
       configuration: {
         clusters: [new ClusterSchema('cluster-a', 'solo-ns', 'deployment', 'cluster.local')],
@@ -731,8 +731,8 @@ describe('BlockNodeCommand unit tests', (): void => {
       },
     };
     blockNodeCommandInternal.remoteConfig = {
-      getClusterRefs: (): Record<string, string> => {
-        return {'cluster-a': 'kind-cluster-a'};
+      getClusterRefs: (): Map<string, string> => {
+        return new Map([['cluster-a', 'kind-cluster-a']]);
       },
       configuration: {
         clusters: [new ClusterSchema('cluster-a', 'solo-ns', 'deployment', 'cluster.local')],

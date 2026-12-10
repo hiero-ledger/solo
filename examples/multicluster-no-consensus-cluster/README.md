@@ -30,6 +30,8 @@ task            # deploy and verify
 task destroy    # clean up
 ```
 
+In CI the default task also runs destroy. It checks that Solo removes its namespace in both clusters before deleting the Kind clusters.
+
 ## Files
 
 - `Taskfile.yml` — deploy, verify and destroy tasks

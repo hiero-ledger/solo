@@ -21,8 +21,8 @@ import {type DeploymentPhase} from '../../../data/schema/model/remote/deployment
 export interface RemoteConfigRuntimeStateApi {
   configuration?: RemoteConfig;
 
-  getClusterRefs(): ClusterReferences;
-  getContexts(): Context[];
+  getClusterRefs(scope?: 'deployment' | 'consensus'): ClusterReferences;
+  getContexts(scope?: 'deployment' | 'consensus'): Context[];
   getConsensusNodes(): ConsensusNode[];
   deleteComponents(): Promise<void>;
   getNamespace(): NamespaceName;
