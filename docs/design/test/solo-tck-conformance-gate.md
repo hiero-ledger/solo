@@ -142,7 +142,7 @@ distributed from its Git ref.
 | `candidate-version`      | MN, BN, Relay, CN         | Semver of the candidate, unique to the run and built into it (§5.4)                     |
 | `candidate-image`        | MN, BN, Relay             | Image reference whose tag equals `candidate-version`. For MN, the prefix Solo expands   |
 | `candidate-archive`      | with `candidate-image`    | A `docker save` archive holding every candidate image                                   |
-| `candidate-chart-dir`    | MN; optional for BN, Relay | The PR's chart folder, passed as the lane's `--*-chart-dir` flag                       |
+| `candidate-chart-dir`    | MN, BN, Relay              | The PR's chart folder, passed as the lane's `--*-chart-dir` flag                       |
 | `candidate-packages`     | `js-sdk`                  | Folder of `pnpm pack` tarballs: the SDK and the workspace packages it depends on        |
 | `candidate-build-path`   | `consensus-node`          | The built `data` folder (`apps` and `lib`), passed as `--local-build-path`              |
 | `candidate-solo`         | `solo`                    | The Solo PR build, as an `npm pack` tarball                                              |
@@ -176,8 +176,8 @@ Each entry has `component`, `source.repository`, `source.commit` and a unique se
 | --- | --- | --- |
 | `consensus-node` | `buildPath`, containing `apps` and `lib` | `setup` section `--local-build-path`; top-level `--consensus-node-version` |
 | `mirror-node` | `image`, `archive`, `chartDir` | `mirrorNode` section `--component-image`, `--component-image-archive`, `--mirror-node-chart-dir`; top-level `--mirror-node-version` |
-| `block-node` | `image`, `archive`; optional `chartDir` | `blockNode` section image/archive and optional chart-dir; top-level `--block-node-version` |
-| `relay` | `image`, `archive`; optional `chartDir` | `relayNode` section image/archive and optional chart-dir; top-level `--relay-version` |
+| `block-node` | `image`, `archive`, `chartDir` | `blockNode` section `--component-image`, `--component-image-archive`, `--block-node-chart-dir`; top-level `--block-node-version` |
+| `relay` | `image`, `archive`, `chartDir` | `relayNode` section `--component-image`, `--component-image-archive`, `--relay-chart-dir`; top-level `--relay-version` |
 
 Paths resolve relative to the manifest's directory. Image tags equal `version`; MN archives contain the full module
 set. The caller builds each entry from its recorded source commit and records that checkout in its build output.
@@ -305,8 +305,10 @@ The caller builds the candidate with a semver version unique to the run and tags
   retagged BN image cannot start (local run 2b,
   [block-node L1058-L1066](https://github.com/hiero-ledger/solo/blob/bb9eb7659f7e894c496a66935d032d70157c9869/src/commands/block-node.ts#L1058-L1066)).
   MN tolerates a retag, but one rule for all lanes is simpler.
-- The kit passes it as the component's version flag, for example `--mirror-node-version v0.166.0-tck.38712.1`. For MN
-  that flag is also the chart version, so the MN lane also needs `candidate-chart-dir` (local run 1a).
+- The kit passes it as the component's version flag, for example `--mirror-node-version v0.166.0-tck.38712.1`. For MN,
+  BN and Relay that flag is also the chart version, so those lanes also need `candidate-chart-dir` (MN: local run 1a;
+  BN and Relay: the chart installs in `src/commands/block-node.ts` and `src/commands/relay.ts`). BN cannot pin a
+  released chart instead, because its `--chart-version` and `--block-node-version` are one Solo setting.
 
 ### 5.5 Recording
 
