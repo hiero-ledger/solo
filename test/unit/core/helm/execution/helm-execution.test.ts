@@ -5,6 +5,7 @@ import {HelmExecutionException} from '../../../../../src/integration/helm/helm-e
 import {HelmParserException} from '../../../../../src/integration/helm/helm-parser-exception.js';
 import {Repository} from '../../../../../src/integration/helm/model/repository.js';
 import {Release} from '../../../../../src/integration/helm/model/chart/release.js';
+import {ReleaseItem} from '../../../../../src/integration/helm/model/release/release-item.js';
 import {Duration} from '../../../../../src/core/time/duration.js';
 import {expect} from 'chai';
 import sinon from 'sinon';
@@ -87,6 +88,19 @@ describe('HelmExecution', (): void => {
     const repositories: Repository[] = await execution.responseAsList(Repository);
 
     expect(repositories).to.deep.equal([{name: 'solo', url: 'https://example.com/charts'}]);
+  });
+
+  it('deserializes list items as instances of the response class, so its getters work', async (): Promise<void> => {
+    const listOutput: string = JSON.stringify([
+      {name: 'mirror-1', namespace: 'solo', revision: '2', status: 'deployed', chart: 'hedera-mirror-0.152.0'},
+    ]);
+    const execution: HelmExecution = createNodeExecution(listOutput);
+
+    const releases: ReleaseItem[] = await execution.responseAsList(ReleaseItem);
+
+    expect(releases[0]).to.be.instanceOf(ReleaseItem);
+    expect(releases[0].chartName).to.equal('hedera-mirror');
+    expect(releases[0].chartVersion).to.equal('0.152.0');
   });
 
   describe('redactCommand', (): void => {

@@ -285,6 +285,7 @@ import {HelmRepoSetupFailedSoloError} from './classes/system/helm-repo-setup-fai
 import {HelmRepoCheckFailedSoloError} from './classes/system/helm-repo-check-failed-solo-error.js';
 import {HelmChartListFailedSoloError} from './classes/system/helm-chart-list-failed-solo-error.js';
 import {HelmReleaseValuesReadFailedSoloError} from './classes/system/helm-release-values-read-failed-solo-error.js';
+import {HelmChartMigrationFailedSoloError} from './classes/system/helm-chart-migration-failed-solo-error.js';
 import {HelmChartGenericInstallFailedSoloError} from './classes/system/helm-chart-generic-install-failed-solo-error.js';
 import {HelmChartUninstallFailedSoloError} from './classes/system/helm-chart-uninstall-failed-solo-error.js';
 import {HelmChartUpgradeFailedSoloError} from './classes/system/helm-chart-upgrade-failed-solo-error.js';
@@ -898,10 +899,11 @@ export class SoloErrors {
     readonly helmRepoSetupFailed: typeof HelmRepoSetupFailedSoloError;
     readonly helmRepoCheckFailed: typeof HelmRepoCheckFailedSoloError;
     readonly helmChartListFailed: typeof HelmChartListFailedSoloError;
-    readonly helmReleaseValuesReadFailed: typeof HelmReleaseValuesReadFailedSoloError;
     readonly helmChartGenericInstallFailed: typeof HelmChartGenericInstallFailedSoloError;
     readonly helmChartUninstallFailed: typeof HelmChartUninstallFailedSoloError;
     readonly helmChartUpgradeFailed: typeof HelmChartUpgradeFailedSoloError;
+    readonly helmReleaseValuesReadFailed: typeof HelmReleaseValuesReadFailedSoloError;
+    readonly helmChartMigrationFailed: typeof HelmChartMigrationFailedSoloError;
     readonly helmChartPullNoArchive: typeof HelmChartPullNoArchiveSoloError;
     readonly containerEngineNotFound: typeof ContainerEngineNotFoundSoloError;
     readonly containerEngineStartFailed: typeof ContainerEngineStartFailedSoloError;
@@ -1005,10 +1007,11 @@ export class SoloErrors {
     helmRepoSetupFailed: HelmRepoSetupFailedSoloError,
     helmRepoCheckFailed: HelmRepoCheckFailedSoloError,
     helmChartListFailed: HelmChartListFailedSoloError,
-    helmReleaseValuesReadFailed: HelmReleaseValuesReadFailedSoloError,
     helmChartGenericInstallFailed: HelmChartGenericInstallFailedSoloError,
     helmChartUninstallFailed: HelmChartUninstallFailedSoloError,
     helmChartUpgradeFailed: HelmChartUpgradeFailedSoloError,
+    helmReleaseValuesReadFailed: HelmReleaseValuesReadFailedSoloError,
+    helmChartMigrationFailed: HelmChartMigrationFailedSoloError,
     helmChartPullNoArchive: HelmChartPullNoArchiveSoloError,
     containerEngineNotFound: ContainerEngineNotFoundSoloError,
     containerEngineStartFailed: ContainerEngineStartFailedSoloError,
