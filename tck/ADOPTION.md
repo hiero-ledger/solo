@@ -42,7 +42,9 @@ The kit needs no secrets and only `contents: read`, so the same workflow runs fo
           run: |
             candidate=true
             if [[ -n "${NUMBER}" ]]; then
-              gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${NUMBER}/files" --jq '.[].filename' > files
+              # a renamed file counts under both names: moving a source file into docs/ still changes the build
+              gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${NUMBER}/files" \
+                --jq '.[] | .filename, (.previous_filename // empty)' > files
               grep -qvE '^docs/|\.md$' files || candidate=false
             fi
             echo "candidate=${candidate}" >> "${GITHUB_OUTPUT}"
@@ -82,7 +84,7 @@ pull request, so there is no fork exception.
 The status-check rulesets below were read from the GitHub API on 2026-12-04. The rulesets' bypass actors and admins
 are visible only to repository admins, so they are confirmed with each repository's admins.
 
-| Repository | Lane | Runners that already deploy Solo there | Ruleset for the required check | Merge queue |
+| Repository | Lane | Runners that already deploy Solo there | Existing status-check ruleset | Merge queue |
 | --- | --- | --- | --- | --- |
 | `hiero-sdk-js` | `js-sdk` | `hiero-client-sdk-linux-large` (`build.yml`) | 650010 `[Branch] Layer 4: Test Status Check Requirements` | no |
 | `hiero-mirror-node` | `mirror-node` | `hiero-mirror-node-linux-large` (`wrb-differential.yaml`) | 613873 `[Branch] Layer 4: Test Status Check Requirements` | no |
@@ -90,9 +92,10 @@ are visible only to repository admins, so they are confirmed with each repositor
 | `hiero-consensus-node` | `consensus-node` | `hl-cn-*-lin-lg`, for example `hl-cn-mn-regression-lin-lg` (`820-call-mirror-node-regression.yaml`) | 498478 `[Branch] Layer 4: Test Status Check Requirements` | no |
 | `hiero-block-node` | `block-node` | `hl-bn-lin-lg` (`solo-e2e-test.yml`) | 780873 `[Branch] Layer 4: Test Status Check Requirements` | no |
 
-Each of these rulesets targets the default branch and `release/**`. For each repository, CI and release engineering
-confirm that the runner meets the size above, accepts pull request jobs from forks, and has capacity for one more job
-per pull request and per `main` push.
+Each of these rulesets targets the default branch and `release/**`. The lane gets a ruleset of its own with the same
+targets (see [Making it required](#making-it-required)); the existing ruleset is not changed. For each repository, CI
+and release engineering confirm that the runner meets the size above, accepts pull request jobs from forks, and has
+capacity for one more job per pull request and per `main` push.
 
 ## Observation gate
 
@@ -102,12 +105,12 @@ Copy this checklist into the lane's adoption issue and fill it from the lane's r
 - [ ] Kit pin: `hiero-ledger/solo/tck@<sha>` (Solo `<version>`), a release that passed verification
 - [ ] Window start (first run with that pin): <date>
 - [ ] At least 10 working days since the start: <end date>
-- [ ] At least 20 runs, on pull requests and on `main`: <PR runs> + <main runs>
-- [ ] No false red: every red run below is attributed, and none is a red that no fix to the candidate would clear
-- [ ] 90th percentile full-workflow time under 30 minutes, build included: <p90>
+- [ ] At least 20 completed attempts of the lane job, on pull requests and on `main` pushes: <PR> + <main>
+- [ ] No false red: every red attempt below is attributed, and none is a red that no fix to the candidate would clear
+- [ ] 90th percentile lane job time under 30 minutes, build included: <p90>
 - [ ] Reviewed by the component team: <name>, <date>
 
-| Run | Event | Reason | Attribution | Linked issue |
+| Run and attempt | Event | Reason | Attribution | Linked issue |
 | --- | --- | --- | --- | --- |
 ```
 
@@ -115,23 +118,51 @@ A false red is any red that no fix to the candidate would clear, whatever its re
 re-run clears counts, because that is what a required check would have blocked. A red the candidate caused is not a
 false red. Any change of kit pin restarts the window.
 
-The counts and the 90th percentile come from the workflow's runs:
+The gate counts attempts of the lane job, not workflow runs:
+
+* **The lane job, by name.** A run whose lane was skipped by the `changes` filter is green without the lane having
+  run, so it is not counted.
+* **Every attempt.** A re-run replaces the run's conclusion with the latest attempt's, so a green re-run would hide
+  the red attempt before it. Each attempt counts on its own.
+* **`main` pushes only.** The workflow also runs on pushes to `release/**`; those are neither pull requests nor
+  `main`, so they do not count toward the `main` runs.
+
+The counts and the 90th percentile come from the lane job's attempts. The lane job's time includes the build; the
+`changes` job before it takes seconds.
 
 ```bash
-gh run list --repo hiero-ledger/<repo> --workflow solo-tck.yaml --created ">=<window start>" --limit 200 \
-  --json event,conclusion,startedAt,updatedAt \
-  --jq '[.[] | select(.conclusion | IN("success", "failure", "timed_out"))
-         | {event, conclusion, minutes: (((.updatedAt | fromdate) - (.startedAt | fromdate)) / 60)}]
-        | {runs: length, pullRequests: map(select(.event == "pull_request")) | length,
-           main: map(select(.event == "push")) | length, red: map(select(.conclusion != "success")) | length,
-           p90: (map(.minutes) | sort | .[((length * 0.9) | ceil) - 1])}'
+repo=hiero-ledger/<repo>
+job='<lane job name>' # the lane job's `name:`, for example 'Solo TCK (mirror node)'
+gh api --paginate -X GET "repos/${repo}/actions/workflows/solo-tck.yaml/runs" \
+  -f created='>=<window start>' -f per_page=100 \
+  --jq '.workflow_runs[] | select(.event == "pull_request" or (.event == "push" and .head_branch == "main"))
+        | "\(.id) \(.run_attempt) \(.event)"' |
+  while read -r id attempts event; do
+    for ((attempt = 1; attempt <= attempts; attempt++)); do
+      gh api "repos/${repo}/actions/runs/${id}/attempts/${attempt}/jobs" \
+        --jq ".jobs[] | {run: ${id}, event: \"${event}\", name, conclusion, started_at, completed_at}"
+    done
+  done |
+  jq -s --arg job "${job}" '
+    [unique_by([.run, .name, .started_at])[]
+     | select(.name == $job and (.conclusion | IN("success", "failure", "timed_out")))
+     | {event, conclusion, minutes: (((.completed_at | fromdate) - (.started_at | fromdate)) / 60)}]
+    | {attempts: length, pullRequests: map(select(.event == "pull_request")) | length,
+       main: map(select(.event == "push")) | length, red: map(select(.conclusion != "success")) | length,
+       p90: (map(.minutes) | sort | .[((length * 0.9) | ceil) - 1])}'
 ```
+
+"Re-run failed jobs" lists the jobs it did not re-run under the new attempt too, with a new job id but the same start
+time, so the attempts are de-duplicated by run, job name and start time.
 
 ## Making it required
 
-When the gate is met, the component team asks CI and release engineering for one ruleset change: add the lane job's
-check name to the repository's ruleset above, and add that repository's bypass group (below) as a bypass actor with
-mode "pull requests only". Both happen in the same change; a required lane is never live without its bypass group.
+When the gate is met, the component team asks CI and release engineering for one change: a new ruleset dedicated to
+the lane, with the same targets as the repository's existing status-check ruleset above. It requires only the lane
+job's check name, and its only bypass actor is that repository's bypass group (below), with mode "pull requests
+only". The existing ruleset is not changed, so the bypass group can bypass the lane and nothing else, and the lane
+ruleset's rule insights list only lane bypasses. The ruleset and its bypass actor are created together; a required
+lane is never live without its bypass group.
 
 ## Triage routing
 
@@ -177,8 +208,16 @@ repository admins can read, so the audit uses what any workflow can read: a pull
 required lane was not green can only have been merged through a bypass.
 
 On each `push` to `main` or `release/**`, the caller workflow runs an audit job that finds the merged pull request
-for the pushed commit and reads the lane's check run on that pull request's head commit. If the check run did not
-succeed and the pull request's description has no `Solo TCK bypass: hiero-ledger/solo#<number>` link to an
+for the pushed commit and reads the lane's check run on the commit GitHub evaluated for the merge: the pull
+request's last head commit or, in a repository with a merge queue, the pushed commit itself, which is the commit the
+queue tested. Like GitHub, it takes the latest check run with the lane job's name on that commit. The merge was not a
+bypass when that check run:
+
+* succeeded, or
+* was skipped, and the pull request's files, checked with the same filter as the `changes` job, are docs only. A skip
+  the filter does not explain counts as not green.
+
+Otherwise, if the pull request's description has no `Solo TCK bypass: hiero-ledger/solo#<number>` link to an
 existing issue, the audit job fails. A red audit on `main` is visible to the repository and is the trigger for the
 bypass group to add the link. The audit needs only `contents: read`, `pull-requests: read` and `checks: read`.
 
