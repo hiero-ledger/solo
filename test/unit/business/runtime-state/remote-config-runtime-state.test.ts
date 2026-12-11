@@ -94,6 +94,7 @@ function buildLeaseRuntimeState(
   );
   // a deployment spanning two clusters; the remote config is the same on both clusters
   sandbox.stub(runtimeState, 'configuration').get((): unknown => ({
+    state: {consensusNodes: [{cluster: 'cluster-1'}]},
     clusters: [
       {name: 'cluster-1', namespace: 'solo-ns'},
       {name: 'cluster-2', namespace: 'solo-ns'},
@@ -361,6 +362,49 @@ describe('RemoteConfigRuntimeState', (): void => {
     // The initial read, then one read per resume attempt, sleeping between the attempts but not before the first.
     expect(read.callCount).to.equal(31);
     expect(sleep.callCount).to.equal(29);
+  });
+
+  describe('deployment cluster targeting', (): void => {
+    it('includes the cluster without consensus nodes and excludes unrelated local contexts', (): void => {
+      const runtimeState: RemoteConfigRuntimeState = buildLeaseRuntimeState(
+        sandbox,
+        new Map([
+          ['cluster-1', 'context-1'],
+          ['cluster-2', 'context-2'],
+          ['elsewhere', 'unrelated'],
+        ]),
+      );
+      expect([...runtimeState.getClusterRefs()]).to.deep.equal([
+        ['cluster-1', 'context-1'],
+        ['cluster-2', 'context-2'],
+      ]);
+      expect(runtimeState.getContexts()).to.deep.equal(['context-1', 'context-2']);
+      expect([...runtimeState.getClusterRefs('consensus')]).to.deep.equal([['cluster-1', 'context-1']]);
+      expect(runtimeState.getContexts('consensus')).to.deep.equal(['context-1']);
+    });
+
+    it('returns a shared context once while retaining both references', (): void => {
+      const runtimeState: RemoteConfigRuntimeState = buildLeaseRuntimeState(
+        sandbox,
+        new Map([
+          ['cluster-1', 'shared'],
+          ['cluster-2', 'shared'],
+        ]),
+      );
+      expect(runtimeState.getClusterRefs().size).to.equal(2);
+      expect(runtimeState.getContexts()).to.deep.equal(['shared']);
+    });
+
+    it('rejects a missing local mapping for a cluster without consensus nodes', (): void => {
+      const runtimeState: RemoteConfigRuntimeState = buildLeaseRuntimeState(
+        sandbox,
+        new Map([['cluster-1', 'context-1']]),
+      );
+      expect((): string[] => runtimeState.getContexts()).to.throw(
+        SoloErrors.deployment.clusterRefNotFound,
+        'cluster-2',
+      );
+    });
   });
 
   describe('getLeaseContext', (): void => {

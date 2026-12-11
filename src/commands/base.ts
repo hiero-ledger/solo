@@ -2,7 +2,6 @@
 
 import {MirrorNodeResourceNames} from '../core/mirror-node-resource-names.js';
 import {SoloErrors} from '../core/errors/solo-errors.js';
-import {SoloError} from '../core/errors/solo-error.js';
 import {ShellRunner} from '../core/shell-runner.js';
 import {type LockManager} from '../core/lock/lock-manager.js';
 import {type ChartManager} from '../core/chart-manager.js';
@@ -256,8 +255,11 @@ export abstract class BaseCommand extends ShellRunner {
         }
       }
     } catch (error) {
-      // If it's our SoloError about multiple clusters, re-throw it
-      if (error instanceof SoloError && error.message.includes('Multiple clusters found')) {
+      // Falling back after a deployment targeting error could target the wrong cluster.
+      if (
+        error instanceof SoloErrors.deployment.clusterRefNotFound ||
+        error instanceof SoloErrors.validation.multipleClustersFound
+      ) {
         throw error;
       }
       // Otherwise, fall through to default behavior

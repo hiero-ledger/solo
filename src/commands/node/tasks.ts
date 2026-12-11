@@ -3298,9 +3298,10 @@ export class NodeCommandTasks {
 
         const profileValuesFile: Record<ClusterReferenceName, string> = {};
 
+        const consensusClusterReferences: ClusterReferences = this.remoteConfig.getClusterRefs('consensus');
         const clusterReferences: ClusterReferenceName[] = [];
 
-        for (const [clusterReference] of this.remoteConfig.getClusterRefs()) {
+        for (const [clusterReference] of consensusClusterReferences) {
           clusterReferences.push(clusterReference);
 
           const cachedValuesFile: string = PathEx.join(config.cacheDir, `solo-${clusterReference}.yaml`);
@@ -3309,7 +3310,7 @@ export class NodeCommandTasks {
         }
 
         const valuesFiles: Record<ClusterReferenceName, HelmChartValues> = this.prepareHelmChartValuesFilesMap(
-          this.remoteConfig.getClusterRefs(),
+          consensusClusterReferences,
           config.chartDirectory,
           profileValuesFile,
           config.valuesFile,
@@ -4638,7 +4639,7 @@ export class NodeCommandTasks {
         // Prepare parameter and update the network node chart
         const config: NodeDestroyConfigClass | NodeAddConfigClass | NodeUpdateConfigClass = context_.config;
         const consensusNodes: ConsensusNode[] = context_.config.consensusNodes;
-        const clusterReferences: ClusterReferences = this.remoteConfig.getClusterRefs();
+        const clusterReferences: ClusterReferences = this.remoteConfig.getClusterRefs('consensus');
 
         // Make sure valuesArgMap is initialized with empty strings
         const nodeChartValuesMap: Record<ClusterReferenceName, HelmChartValues> = {};
@@ -5622,7 +5623,7 @@ export class NodeCommandTasks {
         const config: AnyListrContext = await configInit(argv, context_, task, shouldLoadNodeClient);
         context_.config = config;
         config.consensusNodes = this.remoteConfig.getConsensusNodes();
-        config.contexts = this.remoteConfig.getContexts();
+        config.contexts = this.remoteConfig.getContexts('consensus');
 
         for (const flag of required) {
           if (config[flag.constName] === undefined) {

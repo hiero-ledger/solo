@@ -235,6 +235,14 @@ tasks:
           $SOLO_COMMAND block node destroy --deployment {{.SOLO_DEPLOYMENT}} --cluster-ref {{.CLUSTER_REF_2}} --force --dev
           $SOLO_COMMAND consensus network destroy --deployment {{.SOLO_DEPLOYMENT}} --force --dev --delete-pvcs --delete-secrets -q
       - cmd: |
+          for cluster in {{.CLUSTER_NAME_1}} {{.CLUSTER_NAME_2}}; do
+            context="kind-${cluster}"
+            namespace=$(kubectl --context "${context}" get namespace {{.SOLO_NAMESPACE}} --ignore-not-found -o name) || exit 1
+            if [ -n "${namespace}" ]; then
+              kubectl --context "${context}" wait --for=delete namespace/{{.SOLO_NAMESPACE}} --timeout=120s || exit 1
+            fi
+          done
+      - cmd: |
           kind delete cluster -n {{.CLUSTER_NAME_1}}
           kind delete cluster -n {{.CLUSTER_NAME_2}}
           docker network rm -f kind 2>/dev/null || true
@@ -243,3 +251,5 @@ tasks:
     desc: Run the complete deploy + verify workflow
     cmds:
       - task: deploy
+      - cmd: |
+          if [ "${CI:-}" = "true" ]; then task destroy; fi

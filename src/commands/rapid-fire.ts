@@ -150,12 +150,13 @@ export class RapidFireCommand extends BaseCommand {
       flags.maxRtt,
       flags.minTps,
       flags.mirrorNamespace,
+      flags.clusterRef,
     ],
   };
 
   public static readonly STOP_FLAGS_LIST: CommandFlags = {
     required: [flags.performanceTest],
-    optional: [flags.deployment, flags.debugMode, flags.force, flags.quiet, flags.packageName],
+    optional: [flags.deployment, flags.debugMode, flags.force, flags.quiet, flags.packageName, flags.clusterRef],
   };
 
   public static readonly DESTROY_FLAGS_LIST: CommandFlags = {

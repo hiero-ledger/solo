@@ -1021,7 +1021,7 @@ export class AccountManager {
     };
 
     try {
-      const contexts: Context[] = this.remoteConfig.getContexts();
+      const contexts: Context[] = this.remoteConfig.getContexts('consensus');
       for (const context of contexts) {
         const secretName: string = Templates.renderAccountKeySecretName(accountId);
         const secretLabels: {'solo.hedera.com/account-id': string} =

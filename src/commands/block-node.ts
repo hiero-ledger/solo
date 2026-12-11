@@ -647,7 +647,7 @@ export class BlockNodeCommand extends BaseCommand {
   }
 
   private async buildBlockNodeHostAliases(targetBlockNode: BlockNodeStateSchema): Promise<BlockNodeHostAlias[]> {
-    const k8: K8 = this.k8Factory.getK8(this.remoteConfig.getClusterRefs()[targetBlockNode.cluster]);
+    const k8: K8 = this.k8Factory.getK8(this.remoteConfig.getClusterRefs().get(targetBlockNode.cluster));
     const hostAliases: BlockNodeHostAlias[] = [];
 
     const peerBlockNodes: BlockNodeStateSchema[] = this.remoteConfig.configuration.state.blockNodes.filter(
@@ -682,7 +682,7 @@ export class BlockNodeCommand extends BaseCommand {
     const targetBlockNodes: BlockNodeStateSchema[] = this.remoteConfig.configuration.state.blockNodes.filter(
       (blockNode): boolean => blockNode.cluster === clusterReference,
     );
-    const k8: K8 = this.k8Factory.getK8(this.remoteConfig.getClusterRefs()[clusterReference]);
+    const k8: K8 = this.k8Factory.getK8(this.remoteConfig.getClusterRefs().get(clusterReference));
     let patched: boolean = false;
 
     for (const targetBlockNode of targetBlockNodes) {
