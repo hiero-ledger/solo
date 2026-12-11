@@ -313,6 +313,10 @@ jobs:
     # The called workflow only uses the automatically provided GITHUB_TOKEN;
     # forwarding every repository secret is unnecessary and unsafe.
 
+  tck:
+    name: Solo TCK
+    uses: $/.github/workflows/zxc-tck-nightly.yaml
+
   # Single place that alerts Slack when any job fails, including matrix tests and jobs that call
   # reusable workflows (those cannot reach a Slack step inside this file and are not given the
   # webhook). Every new top-level job must be added to `needs` so its failures are reported.
@@ -334,6 +338,7 @@ jobs:
       - flow-performance-test
       - windows-one-shot-redeployment
       - self-update
+      - tck
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0

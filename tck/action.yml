@@ -20,6 +20,9 @@ inputs:
   companion-builds:
     description: Path to a companion-builds manifest of branch-built companions (schema version 1)
     required: false
+  artifact-name:
+    description: Name of the uploaded evidence; set it to a unique value when one workflow run calls the kit more than once
+    required: false
 outputs:
   outcome:
     description: pass or fail
@@ -59,6 +62,6 @@ runs:
       if: ${{ always() && steps.run.outputs.result-dir != '' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: solo-tck-js-sdk-${{ github.run_attempt }}
+        name: ${{ inputs.artifact-name || format('solo-tck-{0}-{1}', inputs.component, github.run_attempt) }}
         path: ${{ steps.run.outputs.result-dir }}
         if-no-files-found: error
