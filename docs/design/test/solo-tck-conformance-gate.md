@@ -382,7 +382,9 @@ The Solo release workflow must establish:
 1. Identify the exact kit ref, metadata, Solo artifacts and supported list being verified.
 2. Run every implemented lane against every supported Solo release with released components as candidates. Verify
    identity using the same archive/build contract as callers; no untested retagging substitutes for a real build.
-3. Run the negative controls. Each must fail with the expected reason:
+3. Run the negative controls. Each must fail with the expected exit code and reason, and with an error naming the
+   rejection the control is for. Several controls share exit 2 `invalid`, so a control that failed for an unrelated
+   reason would otherwise pass:
 
    | Control                                      | Expected        |
    | -------------------------------------------- | --------------- |
