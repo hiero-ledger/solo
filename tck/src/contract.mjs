@@ -3,15 +3,28 @@
 import {parseArgs} from 'node:util';
 
 export const PROBES = ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8'];
+// Reported when the run failed before its component named a supported lane.
+export const UNKNOWN_LANE = 'unknown lane';
 // `solo`: a deployed value does not match its input; P3 assigns it to a branch companion that never ran.
 export const EXIT = {candidate: 1, invalid: 2, environment: 3, kit: 4, unknown: 5, solo: 6};
-// Probes that run and are recorded but cannot fail the run. None in this lane yet.
+// Probes that run and are recorded but cannot fail the run. None in any lane yet.
 export const REPORT_ONLY = [];
 // Raise when a tck-result.json field is removed, renamed or changes meaning.
 export const SCHEMA_VERSION = 1;
 export const PACKAGES = ['@hiero-ledger/sdk', '@hiero-ledger/proto', '@hiero-ledger/cryptography'];
-// Solo one-shot's fixed Mirror REST port; never read from run state, so probes cannot be redirected.
+// Solo one-shot's fixed Mirror REST and Explorer ports; never read from run state, so probes cannot be redirected.
 export const MIRROR_URL = 'http://127.0.0.1:38081';
+export const EXPLORER_URL = 'http://127.0.0.1:38080';
+// Each lane's candidate inputs, the companion override it may not take (its own component) and its topology.
+export const LANES = {
+  'js-sdk': {inputs: ['candidate-packages'], explorer: false},
+  'mirror-node': {
+    inputs: ['candidate-version', 'candidate-image', 'candidate-archive', 'candidate-chart-dir'],
+    ownVersion: 'mirror-node-version',
+    explorer: true,
+  },
+};
+const CANDIDATE_INPUTS = [...new Set(Object.values(LANES).flatMap(lane => lane.inputs))];
 export const LIMITS = {
   total: 1_200_000,
   cleanup: 180_000,
@@ -27,6 +40,8 @@ export class Failure extends Error {
     this.reason = reason;
     // The probe a failure belongs to when its stage alone does not identify it.
     this.probe = options?.probe;
+    // The lane a rejected input belongs to, so a run that fails input validation still reports its lane.
+    this.lane = options?.lane;
   }
 }
 
@@ -39,7 +54,7 @@ export class Contract {
         options: Object.fromEntries(
           [
             'component',
-            'candidate-packages',
+            ...CANDIDATE_INPUTS,
             'solo-version',
             'solo-tarball',
             'cluster-name',
@@ -52,33 +67,44 @@ export class Contract {
     } catch (error) {
       throw new Failure('invalid', error.message);
     }
-    if (values.component !== 'js-sdk' || !values['candidate-packages']) {
-      throw new Failure('invalid', 'This kit implements component js-sdk and requires candidate-packages.');
+    if (!Object.hasOwn(LANES, values.component ?? '')) {
+      throw new Failure(
+        'invalid',
+        `Unsupported component ${values.component}; this kit implements ${Object.keys(LANES).join(', ')}.`,
+      );
+    }
+    const lane = LANES[values.component];
+    const invalid = message => new Failure('invalid', message, {lane: values.component});
+    const missing = lane.inputs.filter(name => !values[name]);
+    if (missing.length > 0) {
+      throw invalid(`The ${values.component} lane requires ${missing.join(', ')}.`);
+    }
+    const foreign = CANDIDATE_INPUTS.filter(name => values[name] && !lane.inputs.includes(name));
+    if (foreign.length > 0) {
+      throw invalid(`The ${values.component} lane does not take ${foreign.join(', ')}.`);
+    }
+    if (lane.ownVersion && values[lane.ownVersion]) {
+      throw invalid(
+        `--${lane.ownVersion} would override the ${values.component} candidate; the lane always deploys the candidate.`,
+      );
     }
     const version = values['solo-version'] || policy.default;
     const commit = typeof version === 'string' && /^[0-9a-f]{40}$/.test(version);
     if (!commit && !policy.supported.includes(version)) {
-      throw new Failure(
-        'invalid',
+      throw invalid(
         `Unsupported Solo ${version ?? '(no default yet)'}. Supported: ${policy.supported.join(', ') || 'none; use an explicit Solo commit SHA during development'}.`,
       );
     }
     if (values['solo-tarball'] && !commit) {
-      throw new Failure(
-        'invalid',
-        'The local-only solo-tarball option requires its explicit 40-character solo-version source SHA.',
-      );
+      throw invalid('The local-only solo-tarball option requires its explicit 40-character solo-version source SHA.');
     }
     const cluster = values['cluster-name'] || 'solo-cluster';
     if (cluster !== 'solo-cluster' && !/^solo-tck-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(cluster)) {
-      throw new Failure(
-        'invalid',
-        'Local cluster-name must start with solo-tck- and contain lowercase letters, digits and hyphens.',
-      );
+      throw invalid('Local cluster-name must start with solo-tck- and contain lowercase letters, digits and hyphens.');
     }
     for (const name of ['consensus-node-version', 'mirror-node-version']) {
       if (values[name] && !/^v?\d+\.\d+\.\d+(?:-[\da-zA-Z.-]+)?$/.test(values[name])) {
-        throw new Failure('invalid', `Invalid ${name}: ${values[name]}`);
+        throw invalid(`Invalid ${name}: ${values[name]}`);
       }
     }
     return {...values, 'solo-version': version, cluster, unreleased: commit};
@@ -125,6 +151,15 @@ export class Contract {
     }
   }
 
+  // The probe a failure in the probes or load stage is charged to when nothing recorded it. A failed account setup
+  // outside the js-sdk lane is not a probe: the result records it as `sdk.setup`, and P5-P8 stay unreached.
+  static unattributedProbe(result, stage) {
+    if (result.sdk?.setup?.status === 'fail' || Object.values(result.probes).some(probe => probe.status === 'fail')) {
+      return;
+    }
+    return stage === 'load' ? 'P8' : 'P7';
+  }
+
   static #xml(text) {
     return (
       String(text)
@@ -139,11 +174,14 @@ export class Contract {
   }
 
   static junit(result) {
+    const lane = result.lane ?? UNKNOWN_LANE;
     const reportOnly = result.reportOnly ?? [];
     let failures = 0;
     let skipped = 0;
-    const cases = PROBES.map(id => {
-      const probe = result.probes[id];
+    // Account setup outside the js-sdk lane is reported as its own case when it ran, so its failure is not lost.
+    const setup = result.sdk?.setup;
+    const cases = [...(setup ? ['setup'] : []), ...PROBES].map(id => {
+      const probe = id === 'setup' ? setup : result.probes[id];
       let content = '';
       if (probe?.status === 'fail' && reportOnly.includes(id)) {
         // A report-only probe must not read as passed, nor fail the suite.
@@ -156,8 +194,8 @@ export class Contract {
         skipped++;
         content = '<skipped message="Not reached; overall run failed"/>';
       }
-      return `<testcase classname="solo-tck.js-sdk" name="${id}" time="${(probe?.milliseconds || 0) / 1000}">${content}</testcase>`;
+      return `<testcase classname="solo-tck.${lane}" name="${id}" time="${(probe?.milliseconds || 0) / 1000}">${content}</testcase>`;
     });
-    return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="Solo TCK js-sdk" tests="8" failures="${failures}" skipped="${skipped}">${cases.join('')}</testsuite>\n`;
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="Solo TCK ${lane}" tests="${cases.length}" failures="${failures}" skipped="${skipped}">${cases.join('')}</testsuite>\n`;
   }
 }

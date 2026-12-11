@@ -867,7 +867,9 @@ export class Flags {
         'All container images referenced by the chart must already be pullable (e.g. published to a registry or loaded ' +
         'into the cluster with `kind load docker-image`). Using a local branch chart with SNAPSHOT image tags will ' +
         'cause pods to fail with ImagePullBackOff unless those images have been built and pushed to a registry or ' +
-        'loaded into the cluster.',
+        'loaded into the cluster. When the directory is the charts folder of a mirror node checkout, the shared ' +
+        "database is initialized with that checkout's importer/src/main/resources/db/scripts/init.sh instead of the " +
+        'release-tagged script.',
       defaultValue: '',
       type: 'string',
     },

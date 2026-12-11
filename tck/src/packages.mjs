@@ -103,6 +103,19 @@ export class Packages {
       }
       evidence.push({name, version: copies[0][1].version, integrity: copies[0][1].integrity, location: copies[0][0]});
     }
+    const {required, imported, soloVersion} = await Packages.sdk(directory, runtime);
+    const expected = realpathSync(path.join(directory, 'node_modules/@hiero-ledger/sdk'));
+    for (const file of [required, imported]) {
+      if (Packages.#packageRoot(file, '@hiero-ledger/sdk') !== expected) {
+        throw new Failure('candidate', `Solo resolves the wrong SDK: ${file}`);
+      }
+    }
+    return {packages: evidence, required, imported, soloVersion};
+  }
+
+  // The SDK Solo's own `require` and `import` resolve. Outside the js-sdk lane it is the probe SDK: the one the
+  // selected Solo release ships, so it is pinned by the Solo version rather than chosen by the caller.
+  static async sdk(directory, runtime) {
     const solo = path.join(directory, 'node_modules/@hiero-ledger/solo');
     const required = createRequire(path.join(solo, 'package.json')).resolve('@hiero-ledger/sdk');
     const resolved = await Processes.command(
@@ -111,16 +124,12 @@ export class Packages {
       {...runtime, cwd: solo},
     );
     const imported = fileURLToPath(resolved.trim());
-    const expected = realpathSync(path.join(directory, 'node_modules/@hiero-ledger/sdk'));
-    for (const file of [required, imported]) {
-      if (Packages.#packageRoot(file, '@hiero-ledger/sdk') !== expected) {
-        throw new Failure('candidate', `Solo resolves the wrong SDK: ${file}`);
-      }
-    }
     return {
-      packages: evidence,
       required,
       imported,
+      version: JSON.parse(
+        readFileSync(path.join(Packages.#packageRoot(imported, '@hiero-ledger/sdk'), 'package.json'), 'utf8'),
+      ).version,
       soloVersion: JSON.parse(readFileSync(path.join(solo, 'package.json'), 'utf8')).version,
     };
   }

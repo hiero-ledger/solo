@@ -106,19 +106,28 @@ export class PodState {
       name,
       uid: pod.metadata.uid,
       phase: pod.status?.phase,
+      // The workload a pod belongs to, as its chart labels it; P3 identifies Mirror Node modules by it.
+      component: pod.metadata.labels?.['app.kubernetes.io/component'],
       ready:
         pod.status?.phase === 'Succeeded' ||
         pod.status?.conditions?.some(condition => condition.type === 'Ready' && condition.status === 'True'),
       restarts: Object.fromEntries(containers.map(container => [container.name, container.restartCount])),
       unready,
-      containers: specs.map(container => ({
-        name: container.name,
-        image: container.image,
-        imagePullPolicy: container.imagePullPolicy,
-        imageID: containers.find(status => status.name === container.name)?.imageID,
-        candidate: candidates.has(container.name),
-        resources: container.resources,
-      })),
+      containers: specs.map(container => {
+        const status = containers.find(entry => entry.name === container.name);
+        return {
+          name: container.name,
+          image: container.image,
+          imagePullPolicy: container.imagePullPolicy,
+          imageID: status?.imageID,
+          candidate: candidates.has(container.name),
+          // An init container, or one that has exited, is no evidence that its module serves (P3).
+          init: (pod.spec?.initContainers || []).includes(container),
+          running: Boolean(status?.state?.running),
+          ready: Boolean(status?.ready),
+          resources: container.resources,
+        };
+      }),
     });
   }
 
@@ -165,7 +174,6 @@ export class PodState {
 }
 
 export class PodWatcher {
-  state = new PodState();
   metrics = {samples: 0, peaks: {}, errors: []};
   controller = new AbortController();
 
@@ -233,7 +241,8 @@ export class PodWatcher {
     return {cpuCores: cores, memoryBytes: Number(match[1]) * scale};
   }
 
-  constructor(runtime, onFailure) {
+  constructor(runtime, onFailure, candidateImages = []) {
+    this.state = new PodState(candidateImages);
     this.runtime = runtime;
     this.onFailure = error => {
       if (!this.error) {
