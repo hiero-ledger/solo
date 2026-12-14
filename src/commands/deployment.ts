@@ -384,7 +384,7 @@ export class DeploymentCommand extends BaseCommand {
           task: async (context_: Context, task): Promise<void> => {
             await this.localConfig.load();
             try {
-              await this.remoteConfigCommand.loadAndValidate(argv);
+              await this.remoteConfigLoader.loadAndValidate(argv);
             } catch {
               // Guard
             }
@@ -1066,7 +1066,7 @@ export class DeploymentCommand extends BaseCommand {
           title: 'Initialize',
           task: async (context_): Promise<void> => {
             await this.localConfig.load();
-            await this.remoteConfigCommand.loadAndValidate(argv);
+            await this.remoteConfigLoader.loadAndValidate(argv);
 
             this.configManager.update(argv);
 
@@ -1202,7 +1202,7 @@ export class DeploymentCommand extends BaseCommand {
           title: 'Initialize',
           task: async (context_: ImagesContext): Promise<void> => {
             await this.localConfig.load();
-            await this.remoteConfigCommand.loadAndValidate(argv);
+            await this.remoteConfigLoader.loadAndValidate(argv);
             this.configManager.update(argv);
 
             const deployment: DeploymentName = this.configManager.getFlag<DeploymentName>(flags.deployment);
@@ -1822,7 +1822,7 @@ export class DeploymentCommand extends BaseCommand {
           title: 'Initialize',
           task: async (context_): Promise<void> => {
             await this.localConfig.load();
-            await this.remoteConfigCommand.loadAndValidate(argv);
+            await this.remoteConfigLoader.loadAndValidate(argv);
 
             this.configManager.update(argv);
 

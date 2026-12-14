@@ -287,7 +287,7 @@ const createHarness: (sandbox: SinonSandbox) => Promise<ExplorerHarness> = async
     },
   } as never);
 
-  const loadRemoteConfig: SinonStub = sandbox.stub(command['remoteConfigCommand'], 'loadAndValidate').resolves();
+  const loadRemoteConfig: SinonStub = sandbox.stub(command['remoteConfigLoader'], 'loadAndValidate').resolves();
   sandbox.stub(remoteConfig, 'load').resolves();
   sandbox.stub(remoteConfig, 'isLoaded').returns(true);
   sandbox.stub(remoteConfig, 'persist').resolves();

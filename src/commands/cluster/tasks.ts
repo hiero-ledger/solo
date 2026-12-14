@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import {type RemoteConfigCommand} from '../remote-config-command.js';
+import {type RemoteConfigLoader} from '../remote-config-loader.js';
 import {Listr} from 'listr2';
 import {type AnyListrContext, type ArgvStruct, type ConfigBuilder} from '../../types/aliases.js';
 import * as constants from '../../core/constants.js';
@@ -71,13 +71,13 @@ export class ClusterCommandTasks {
     @inject(InjectTokens.ChartManager) private readonly chartManager: ChartManager,
     @inject(InjectTokens.LockManager) private readonly leaseManager: LockManager,
     @inject(InjectTokens.ClusterChecks) private readonly clusterChecks: ClusterChecks,
-    @inject(InjectTokens.RemoteConfigCommand) private readonly remoteConfigCommand: RemoteConfigCommand,
+    @inject(InjectTokens.RemoteConfigLoader) private readonly remoteConfigLoader: RemoteConfigLoader,
     @inject(InjectTokens.OneShotState) private readonly oneShotState: OneShotState,
     @inject(InjectTokens.ClusterStateService) private readonly clusterStateService: ClusterStateService,
   ) {
-    this.remoteConfigCommand = patchInject(
-      remoteConfigCommand,
-      InjectTokens.RemoteConfigCommand,
+    this.remoteConfigLoader = patchInject(
+      remoteConfigLoader,
+      InjectTokens.RemoteConfigLoader,
       this.constructor.name,
     );
     this.k8Factory = patchInject(k8Factory, InjectTokens.K8Factory, this.constructor.name);
@@ -274,7 +274,7 @@ export class ClusterCommandTasks {
         await this.localConfig.load();
 
         if (loadRemoteConfig) {
-          await this.remoteConfigCommand.loadAndValidate(argv);
+          await this.remoteConfigLoader.loadAndValidate(argv);
         }
         context_.config = await configInit(argv, context_, task);
       },

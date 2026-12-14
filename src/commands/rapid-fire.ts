@@ -1077,7 +1077,7 @@ export class RapidFireCommand extends BaseCommand {
           title: 'Initialize',
           task: async (context_, task): Promise<Listr<AnyListrContext>> => {
             await this.localConfig.load();
-            await this.remoteConfigCommand.loadAndValidate(argv);
+            await this.remoteConfigLoader.loadAndValidate(argv);
             if (!this.oneShotState.isActive()) {
               leaseReference.lease = await this.leaseManager.create();
             }
@@ -1142,7 +1142,7 @@ export class RapidFireCommand extends BaseCommand {
       title: 'Initialize',
       task: async (context_, task): Promise<Listr<AnyListrContext>> => {
         await this.localConfig.load();
-        await this.remoteConfigCommand.loadAndValidate(argv);
+        await this.remoteConfigLoader.loadAndValidate(argv);
         if (!this.oneShotState.isActive()) {
           leaseReference.lease = await this.leaseManager.create();
         }

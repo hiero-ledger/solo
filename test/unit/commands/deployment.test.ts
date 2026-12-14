@@ -2,7 +2,7 @@
 
 import fs from 'node:fs';
 import sinon, {type SinonSpy, type SinonStub} from 'sinon';
-import {type RemoteConfigCommand} from '../../../src/commands/remote-config-command.js';
+import {type RemoteConfigLoader} from '../../../src/commands/remote-config-loader.js';
 import {before, beforeEach, afterEach, describe, it} from 'mocha';
 import {expect} from 'chai';
 import {container} from 'tsyringe-neo';
@@ -512,7 +512,7 @@ describe('DeploymentCommand unit tests', (): void => {
   describe('ports()', (): void => {
     beforeEach((): void => {
       sinon
-        .stub(container.resolve<RemoteConfigCommand>(InjectTokens.RemoteConfigCommand), 'loadAndValidate')
+        .stub(container.resolve<RemoteConfigLoader>(InjectTokens.RemoteConfigLoader), 'loadAndValidate')
         .resolves();
     });
 
@@ -637,7 +637,7 @@ describe('DeploymentCommand unit tests', (): void => {
   describe('stopPortForwards()', (): void => {
     beforeEach((): void => {
       sinon
-        .stub(container.resolve<RemoteConfigCommand>(InjectTokens.RemoteConfigCommand), 'loadAndValidate')
+        .stub(container.resolve<RemoteConfigLoader>(InjectTokens.RemoteConfigLoader), 'loadAndValidate')
         .resolves();
     });
 

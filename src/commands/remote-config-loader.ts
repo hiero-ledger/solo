@@ -22,7 +22,7 @@ import {Flags as flags} from './flags.js';
 
 /** Resolves command-line defaults before loading remote deployment state. */
 @injectable()
-export class RemoteConfigCommand {
+export class RemoteConfigLoader {
   public constructor(
     @inject(InjectTokens.RemoteConfigRuntimeState) private readonly remoteConfig: RemoteConfigRuntimeStateApi,
     @inject(InjectTokens.ConfigManager) private readonly configManager: ConfigManager,

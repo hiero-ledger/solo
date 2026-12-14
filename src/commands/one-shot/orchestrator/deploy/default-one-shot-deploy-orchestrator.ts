@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import {type RemoteConfigCommand} from '../../../remote-config-command.js';
+import {type RemoteConfigLoader} from '../../../remote-config-loader.js';
 import {inject, injectable} from 'tsyringe-neo';
 import {type Listr, type ListrBaseClassOptions, type ListrContext, type ListrRendererValue} from 'listr2';
 import {AccountId, HbarUnit, PublicKey, TopicId} from '@hiero-ledger/sdk';
@@ -126,11 +126,11 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
     private readonly containerEngineResourceInspector: ContainerEngineResourceInspector,
     @inject(InjectTokens.ClusterTaskManager) private readonly clusterTaskManager: ClusterTaskManager,
     @inject(InjectTokens.FeatureFlags) private readonly featureFlags?: FeatureFlags,
-    @inject(InjectTokens.RemoteConfigCommand) private readonly remoteConfigCommand?: RemoteConfigCommand,
+    @inject(InjectTokens.RemoteConfigLoader) private readonly remoteConfigLoader?: RemoteConfigLoader,
   ) {
-    this.remoteConfigCommand = patchInject(
-      remoteConfigCommand,
-      InjectTokens.RemoteConfigCommand,
+    this.remoteConfigLoader = patchInject(
+      remoteConfigLoader,
+      InjectTokens.RemoteConfigLoader,
       this.constructor.name,
     );
     this.taskList = patchInject(taskList, InjectTokens.TaskList, this.constructor.name);
@@ -792,7 +792,7 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
         task: SoloListrTaskWrapper<OneShotSingleDeployContext>,
       ): Promise<Listr<OneShotSingleDeployContext>> => {
         await this.localConfig.load();
-        await this.remoteConfigCommand.loadAndValidate(config.argv);
+        await this.remoteConfigLoader.loadAndValidate(config.argv);
 
         const subTasks: SoloListrTask<OneShotSingleDeployContext>[] = [];
 

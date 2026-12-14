@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import {type RemoteConfigCommand} from '../remote-config-command.js';
+import {type RemoteConfigLoader} from '../remote-config-loader.js';
 import {SoloErrors} from '../../core/errors/solo-errors.js';
 import {type AccountManager} from '../../core/account-manager.js';
 import {type ConfigManager} from '../../core/config-manager.js';
@@ -386,11 +386,11 @@ export class NodeCommandTasks {
     @inject(InjectTokens.GitClient) private readonly gitClient: GitClient,
     @inject(InjectTokens.ConfigProvider) configProvider: ConfigProvider,
     @inject(InjectTokens.SoloEventBus) private readonly eventBus: SoloEventBus,
-    @inject(InjectTokens.RemoteConfigCommand) private readonly remoteConfigCommand?: RemoteConfigCommand,
+    @inject(InjectTokens.RemoteConfigLoader) private readonly remoteConfigLoader?: RemoteConfigLoader,
   ) {
-    this.remoteConfigCommand = patchInject(
-      remoteConfigCommand,
-      InjectTokens.RemoteConfigCommand,
+    this.remoteConfigLoader = patchInject(
+      remoteConfigLoader,
+      InjectTokens.RemoteConfigLoader,
       this.constructor.name,
     );
     this.logger = patchInject(logger, InjectTokens.SoloLogger, this.constructor.name);
@@ -1684,7 +1684,7 @@ export class NodeCommandTasks {
       title: 'Load configuration',
       task: async () => {
         await this.localConfig.load();
-        await this.remoteConfigCommand.loadAndValidate(argv, validateRemoteConfig);
+        await this.remoteConfigLoader.loadAndValidate(argv, validateRemoteConfig);
         if (!this.oneShotState.isActive()) {
           leaseWrapper.lease = await leaseManager.create();
         }
@@ -5606,7 +5606,7 @@ export class NodeCommandTasks {
       title: 'Initialize',
       task: async (context_, task): Promise<SoloListr<AnyListrContext> | void> => {
         await this.localConfig.load();
-        await this.remoteConfigCommand.loadAndValidate(argv, validateRemoteConfig);
+        await this.remoteConfigLoader.loadAndValidate(argv, validateRemoteConfig);
 
         if (argv[flags.debugMode.name]) {
           this.logger.setDevMode(true);
