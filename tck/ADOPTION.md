@@ -207,18 +207,46 @@ Every bypass must be traceable to a Solo issue. GitHub records bypasses in the r
 repository admins can read, so the audit uses what any workflow can read: a pull request that was merged while its
 required lane was not green can only have been merged through a bypass.
 
-On each `push` to `main` or `release/**`, the caller workflow runs an audit job that finds the merged pull request
-for the pushed commit and reads the lane's check run on the commit GitHub evaluated for the merge: the pull
-request's last head commit or, in a repository with a merge queue, the pushed commit itself, which is the commit the
-queue tested. Like GitHub, it takes the latest check run with the lane job's name on that commit. The merge was not a
-bypass when that check run:
+The kit provides the audit as a second action, `hiero-ledger/solo/tck/audit`, pinned to the same Solo commit as the
+lane. The caller workflow runs it in its own job on each `push`, beside the lane, from the day the lane is added, so
+the audit is proven before the lane becomes required:
+
+```yaml
+  bypass-audit:
+    name: Solo TCK bypass audit
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+    steps:
+      - uses: hiero-ledger/solo/tck/audit@<same SHA as the lane>
+        with:
+          check: Solo TCK (mirror node) # the lane job's `name:`
+          filter: '^docs/|\.md$' # the `changes` job's filter, as a JavaScript regular expression
+          # merge-queue: 'true' # only on a branch that uses a merge queue
+```
+
+The audit finds the pull request whose merge commit is the pushed commit and reads the lane's check run on the commit
+GitHub evaluated for the merge: the pull request's last head commit or, with `merge-queue: 'true'`, the pushed commit
+itself, which is the commit the queue tested. Like GitHub, it takes the latest check run with the lane job's name that
+had started before the merge; a re-run after the merge, or the lane run of the push itself, did not decide it. The
+merge was not a bypass when that check run finished before the merge and:
 
 * succeeded, or
-* was skipped, and the pull request's files, checked with the same filter as the `changes` job, are docs only. A skip
-  the filter does not explain counts as not green.
+* was skipped, and the pull request's files, including the old name of a renamed file, all match `filter`. A skip the
+  filter does not explain counts as not green, and so does a file list GitHub cut short at 3000 files.
 
-Otherwise, if the pull request's description has no `Solo TCK bypass: hiero-ledger/solo#<number>` link to an
-existing issue, the audit job fails. A red audit on `main` is visible to the repository and is the trigger for the
-bypass group to add the link. The audit needs only `contents: read`, `pull-requests: read` and `checks: read`.
+Otherwise, if the pull request's description has no `Solo TCK bypass: hiero-ledger/solo#<number>` link to an existing
+issue (not a pull request), the audit job fails. A red audit on `main` is visible to the repository and is the trigger
+for the bypass group to add the link and re-run the audit job, which reads the description as it is then.
 
-The kit provides this job; it is added before the first lane becomes required.
+A commit pushed without a pull request is read the same way on the pushed commit, against the time of the push. It
+fails the audit unless the lane was green on it before the push: there is no description to link an issue from, so
+the reason goes on the lane's adoption issue. The bypass group's "pull requests only" mode means it cannot be one of
+theirs.
+
+The audit fails with exit 1 for an unlinked bypass, 2 for invalid inputs (including any event but `push`) and 3 when
+the GitHub API cannot be read; a re-run settles the last.

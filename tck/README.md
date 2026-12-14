@@ -103,7 +103,8 @@ and supported CLI releases, which can differ from the action version. Only Solo'
 release verification below; nobody edits it by hand. Until a release has passed verification, the file has no default
 and an empty `supported` list, so an explicit full Solo SHA is required. A released version cannot bypass this check.
 The SDK caller switch is a separate change. [ADOPTION.md](ADOPTION.md) covers how a component repository makes a
-lane a required check: triggers, forks, the observation gate, triage, the bypass and its audit.
+lane a required check: triggers, forks, the observation gate, triage, the bypass and its audit. The audit is a
+second action, `tck/audit/action.yml`, which the caller runs on each push.
 
 ## Release verification
 
