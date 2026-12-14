@@ -6,4 +6,4 @@ import {type ComponentTypes} from '../../core/config/remote/enumerations/compone
  * The versions of the components that run (or will run) together in one deployment. A component that is absent
  * from the tuple is not deployed, and constraints that involve it are not evaluated.
  */
-export type ComponentVersionTuple = Readonly<Partial<Record<ComponentTypes, string>>>;
+export type ComponentVersionTuple = Readonly<Partial<Record<ComponentTypes, string>> & {tssEnabled?: boolean}>;
