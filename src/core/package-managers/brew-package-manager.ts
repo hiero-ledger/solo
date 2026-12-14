@@ -16,6 +16,7 @@ export class BrewPackageManager extends ShellRunner implements PackageManager {
     'https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh';
   private static readonly UNINSTALL_SCRIPT_URL: string =
     'https://raw.githubusercontent.com/Homebrew/install/HEAD/uninstall.sh';
+  private static readonly PINNED_TAP: string = 'solo/pinned';
   private static readonly LINUXBREW_BIN: string = '/home/linuxbrew/.linuxbrew/bin';
 
   // Homebrew does not require sudo elevation; the sudo callbacks are no-ops so that
@@ -30,6 +31,29 @@ export class BrewPackageManager extends ShellRunner implements PackageManager {
 
   public async installPackages(dependencies: string[]): Promise<void> {
     await this.run('brew', ['install', ...dependencies], {commandProfile: SubprocessCommandProfile.BREW});
+  }
+
+  /**
+   * Installs a bottled formula from an immutable homebrew-core revision. A Solo tap keeps the
+   * original formula name and checksums so brew can fetch the published bottle and its dependencies.
+   */
+  public async installPinnedPackage(formula: string, version: string, coreRevision: string): Promise<void> {
+    const tap: string = `${BrewPackageManager.PINNED_TAP}-${formula}-${version.replaceAll('.', '-')}`;
+    const profile: {commandProfile: SubprocessCommandProfile} = {commandProfile: SubprocessCommandProfile.BREW};
+    const [tapDirectory]: string[] = await this.run('brew', ['--repository', tap], profile);
+    const formulaDirectory: string = PathEx.join(tapDirectory, 'Formula');
+    fs.mkdirSync(formulaDirectory, {recursive: true});
+    const temporaryDirectory: string = fs.mkdtempSync(PathEx.join(tapDirectory, '.download-'));
+    const formulaFileName: string = `${formula}.rb`;
+    const temporaryFile: string = PathEx.join(temporaryDirectory, formulaFileName);
+    try {
+      const url: string = `https://raw.githubusercontent.com/Homebrew/homebrew-core/${coreRevision}/Formula/${formula[0]}/${formulaFileName}`;
+      await this.run('curl', ['-fsSL', '--retry', '3', '--output', temporaryFile, url]);
+      fs.renameSync(temporaryFile, PathEx.join(formulaDirectory, formulaFileName));
+      await this.run('brew', ['install', '--force-bottle', `${tap}/${formula}`], profile);
+    } finally {
+      fs.rmSync(temporaryDirectory, {recursive: true, force: true});
+    }
   }
 
   public async uninstallPackages(dependencies: string[]): Promise<void> {
