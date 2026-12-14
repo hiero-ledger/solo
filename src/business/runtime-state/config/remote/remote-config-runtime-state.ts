@@ -696,8 +696,11 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
   //* Common Commands
 
   /**
-   * Get the consensus nodes from the remoteConfig and use the localConfig to get the context
+   * Get the consensus nodes from the remoteConfig and use the localConfig to get the context. Each node's context is
+   * resolved through {@link getClusterRefs} so it agrees with {@link getContexts}('consensus') for the same deployment.
    * @returns an array of ConsensusNode objects
+   * @throws ClusterReferenceNotFoundError if a consensus cluster has no context in the local config (see
+   *   {@link getClusterRefs}).
    */
   public getConsensusNodes(): ConsensusNode[] {
     if (!this.isLoaded()) {
@@ -705,14 +708,13 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
     }
 
     const consensusNodes: ConsensusNode[] = [];
+    const consensusClusterContexts: ClusterReferences = this.getClusterRefs('consensus');
 
     for (const node of Object.values(this.configuration.state.consensusNodes)) {
       const cluster: ClusterSchema = this.configuration.clusters.find(
         (cluster: ClusterSchema): boolean => cluster.name === node.cluster,
       );
-      const context: Context =
-        this.localConfig.configuration.clusterRefs.get(node.cluster)?.toString() ??
-        this.configManager.getFlag(flags.context);
+      const context: Context = consensusClusterContexts.get(node.cluster);
       const nodeAlias: NodeAlias = Templates.renderNodeAliasFromNumber(node.id);
       const nodeId: NodeId = Templates.renderNodeIdFromComponentId(node.id);
 
@@ -748,7 +750,12 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
     return [...new Set(this.getClusterRefs(scope).values())];
   }
 
-  /** Map the deployment's cluster references to this user's kubeconfig contexts. */
+  /**
+   * Map the deployment's cluster references to this user's kubeconfig contexts.
+   *
+   * @throws ClusterReferenceNotFoundError if a cluster in scope has no context in the local config (a `--context` flag
+   *   only resolves a single-cluster deployment, since another cluster might own that context).
+   */
   public getClusterRefs(scope: 'deployment' | 'consensus' = 'deployment'): ClusterReferences {
     const clusters: readonly ClusterSchema[] = this.configuration.clusters;
     const names: Set<ClusterReferenceName> = new Set(
