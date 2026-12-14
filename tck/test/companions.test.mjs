@@ -253,6 +253,7 @@ test('manifest rejection: the candidate component, a conflicting version overrid
 function mirrorPods(overrides = {}) {
   return MIRROR_NODE_RUNNING_MODULES.map(module => ({
     name: `mirror-1-${module}-0`,
+    component: module,
     ready: true,
     containers: [
       {
@@ -260,6 +261,8 @@ function mirrorPods(overrides = {}) {
         image: `gcr.io/mirrornode/hedera-mirror-${module}:${mirrorVersion}`,
         imagePullPolicy: 'Never',
         imageID: `sha256:${module}`,
+        running: true,
+        ready: true,
         ...overrides[module],
       },
     ],
@@ -294,6 +297,8 @@ test('a Mirror Node companion is observed only when every running module runs it
     ['released fallback', mirrorPods({importer: {image: 'gcr.io/mirrornode/hedera-mirror-importer:0.164.2'}})],
     ['pullable image', mirrorPods({rest: {imagePullPolicy: 'IfNotPresent'}})],
     ['pod not Ready', mirrorPods().map(pod => ({...pod, ready: !pod.name.includes('grpc')}))],
+    ['module exited', mirrorPods({importer: {running: false, ready: false}})],
+    ['module not Ready', mirrorPods({rest: {ready: false}})],
     ['no pods', []],
   ]) {
     assert.throws(() => Companions.observeImages(mirrorCompanion, scenario), unobserved, name);
