@@ -511,9 +511,7 @@ describe('DeploymentCommand unit tests', (): void => {
 
   describe('ports()', (): void => {
     beforeEach((): void => {
-      sinon
-        .stub(container.resolve<RemoteConfigLoader>(InjectTokens.RemoteConfigLoader), 'loadAndValidate')
-        .resolves();
+      sinon.stub(container.resolve<RemoteConfigLoader>(InjectTokens.RemoteConfigLoader), 'loadAndValidate').resolves();
     });
 
     it('should include the chain ID and the static one-shot host ports when the deployment is one-shot', async (): Promise<void> => {
@@ -636,9 +634,7 @@ describe('DeploymentCommand unit tests', (): void => {
 
   describe('stopPortForwards()', (): void => {
     beforeEach((): void => {
-      sinon
-        .stub(container.resolve<RemoteConfigLoader>(InjectTokens.RemoteConfigLoader), 'loadAndValidate')
-        .resolves();
+      sinon.stub(container.resolve<RemoteConfigLoader>(InjectTokens.RemoteConfigLoader), 'loadAndValidate').resolves();
     });
 
     interface FakeComponent {

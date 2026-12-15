@@ -86,11 +86,7 @@ export abstract class BaseCommand extends ShellRunner {
   ) {
     super();
 
-    this.remoteConfigLoader = patchInject(
-      remoteConfigLoader,
-      InjectTokens.RemoteConfigLoader,
-      this.constructor.name,
-    );
+    this.remoteConfigLoader = patchInject(remoteConfigLoader, InjectTokens.RemoteConfigLoader, this.constructor.name);
     this.helm = patchInject(helm, InjectTokens.Helm, this.constructor.name);
     this.k8Factory = patchInject(k8Factory, InjectTokens.K8Factory, this.constructor.name);
     this.chartManager = patchInject(chartManager, InjectTokens.ChartManager, this.constructor.name);

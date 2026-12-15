@@ -346,7 +346,10 @@ export class HelmExecution {
 
     const output: string = this.standardOutput();
     try {
-      return HelmExecution.parseJsonOutput(output) as T[];
+      const parsed: object[] = HelmExecution.parseJsonOutput(output) as object[];
+      // attach the class prototype, so getters such as ReleaseItem.chartVersion exist on each item; the constructor
+      // is not run because some validate their arguments (Repository rejects a blank name)
+      return parsed.map((item: object): T => Object.assign(Object.create(responseClass.prototype) as T, item));
     } catch (error) {
       throw new HelmParserException(
         HelmExecution.MSG_LIST_DESERIALIZATION_ERROR.replace('%s', responseClass.name),

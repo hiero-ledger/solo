@@ -4,7 +4,7 @@ import {readFileSync, renameSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
-import {Contract, Failure, EXIT, MIRROR_URL} from './contract.mjs';
+import {Contract, Failure, EXIT, EXPLORER_URL, MIRROR_URL} from './contract.mjs';
 import {Processes} from './process.mjs';
 
 export class Probe {
@@ -63,6 +63,100 @@ export class Probe {
       Probe.mirror(base, transactions.message.path, body => Probe.messageMatches(body, transactions.message)),
     ]);
   }
+
+  // Who a failed probe points at when its error does not say. In the js-sdk lane the candidate is the client, so a
+  // failed transaction names it, while Solo's account setup (P7) does not. In the mirror-node lane the consensus side
+  // and Solo are released, so only a failed mirror read names the candidate.
+  static reason(lane, probe) {
+    if (lane === 'js-sdk') {
+      return probe === 'P7' ? 'unknown' : 'candidate';
+    }
+    return ['P6', 'P7'].includes(probe) ? 'candidate' : 'unknown';
+  }
+
+  // A contract whose runtime code returns the 32-byte word 42, so a web3 call can only answer from this run's state.
+  // Init code copies the 10-byte runtime (PUSH1 0x2a, PUSH1 0, MSTORE, PUSH1 0x20, PUSH1 0, RETURN) and returns it.
+  static CONTRACT_INIT_CODE = '600a600c600039600a6000f3602a60005260206000f3';
+  static CONTRACT_RESULT = `0x${'2a'.padStart(64, '0')}`;
+
+  static topicMatches(body, topicId) {
+    return body.topic_id === topicId;
+  }
+
+  static callMatches(body) {
+    return body.result?.toLowerCase() === Probe.CONTRACT_RESULT;
+  }
+
+  // POSTs a web3 contract call until it returns the expected result or the deadline passes.
+  static async call(base, request, timeout = 60_000) {
+    const end = Date.now() + timeout;
+    let last;
+    while (Date.now() < end) {
+      try {
+        const response = await fetch(`${base}/api/v1/contracts/call`, {
+          method: 'POST',
+          headers: {'content-type': 'application/json'},
+          body: JSON.stringify(request),
+          signal: AbortSignal.timeout(Math.min(5000, Math.max(1, end - Date.now()))),
+        });
+        const body = await response.json().catch(() => ({}));
+        last = `HTTP ${response.status} ${JSON.stringify(body).slice(0, 200)}`;
+        if (response.ok && Probe.callMatches(body)) {
+          return body;
+        }
+      } catch (error) {
+        last = error.message; /* Retry until the importer has ingested the contract or the deadline passes. */
+      }
+      await delay(Math.min(1000, Math.max(0, end - Date.now())));
+    }
+    throw new Failure(
+      'candidate',
+      `web3 contracts/call did not return ${Probe.CONTRACT_RESULT} within ${timeout}ms (${last})`,
+    );
+  }
+
+  // Subscribes through the mirror gRPC module and resolves once it streams the expected topic message.
+  static subscribe(sdk, client, expected, timeout = 60_000) {
+    return new Promise((resolve, reject) => {
+      // The handle exists only after subscribe() returns; an error reported during the call has nothing to close.
+      const subscription = {};
+      const finish = error => {
+        clearTimeout(timer);
+        subscription.handle?.unsubscribe();
+        if (error) {
+          reject(error);
+        } else {
+          resolve();
+        }
+      };
+      const timer = setTimeout(
+        () =>
+          finish(
+            new Failure(
+              'candidate',
+              `Mirror gRPC did not stream topic message ${expected.sequence} within ${timeout}ms`,
+            ),
+          ),
+        timeout,
+      );
+      subscription.handle = new sdk.TopicMessageQuery()
+        .setTopicId(expected.topicId)
+        .setStartTime(0)
+        .setMaxAttempts(5)
+        .subscribe(
+          client,
+          (_message, error) => finish(new Failure('candidate', `Mirror gRPC subscription failed: ${error.message}`)),
+          message => {
+            if (
+              message.sequenceNumber.toString() === expected.sequence &&
+              Buffer.from(message.contents).toString('utf8') === expected.message
+            ) {
+              finish();
+            }
+          },
+        );
+    });
+  }
 }
 
 async function worker(mode, directory) {
@@ -78,35 +172,148 @@ async function worker(mode, directory) {
     writeFileSync(`${evidenceFile}.tmp`, JSON.stringify(evidence, null, 2));
     renameSync(`${evidenceFile}.tmp`, evidenceFile);
   };
+  // Account setup outside the js-sdk lane is timed like a probe but is not one of P1-P8.
+  const record = (id, value) => {
+    if (id === 'setup') {
+      evidence.setup = value;
+    } else {
+      evidence.probes[id] = value;
+    }
+  };
   const probe = async (id, operation) => {
     evidence.currentProbe = id;
     save();
     const started = performance.now();
     try {
       const value = await operation();
-      evidence.probes[id] = {status: 'pass', milliseconds: Math.round(performance.now() - started)};
+      record(id, {status: 'pass', milliseconds: Math.round(performance.now() - started)});
       save();
       return value;
     } catch (error) {
-      evidence.probes[id] = {
+      record(id, {
         status: 'fail',
         milliseconds: Math.round(performance.now() - started),
         message: Contract.redact(error.message, [key?.toStringDer()]),
-      };
+      });
       throw error;
     }
   };
-  const connect = () =>
-    sdk.Client.forNetwork({'127.0.0.1:35211': '0.0.3'})
+  const lane = configuration.lane;
+  // A consensus-side failure names the candidate only when the candidate is the client.
+  const consensus = Probe.reason(lane, 'P5');
+  // getReceipt retries a receipt that reads UNKNOWN until consensus, about a second on a one-node network, within the
+  // client's attempts. Three attempts back off for under a second, so a contract create often ran out. Ten, the SDK
+  // default, back off for about 40 seconds.
+  const connect = () => {
+    const value = sdk.Client.forNetwork({'127.0.0.1:35211': '0.0.3'})
       .setOperator(account, key)
-      .setMaxAttempts(3)
+      .setMaxAttempts(10)
       .setRequestTimeout(15_000);
+    if (configuration.mirrorGrpcPort) {
+      value.setMirrorNetwork([`127.0.0.1:${configuration.mirrorGrpcPort}`]);
+    }
+    return value;
+  };
   const receipt = async response => {
     const value = await response.getReceipt(client);
     if (value.status.toString() !== 'SUCCESS') {
-      throw new Failure('candidate', `Receipt ${response.transactionId}: ${value.status}`);
+      throw new Failure(consensus, `Receipt ${response.transactionId}: ${value.status}`);
     }
     return value;
+  };
+  // Solo creates a funded account and installs a new ED25519 key, which then signs every probe transaction.
+  const setup = async () => {
+    const output = await Processes.command(
+      configuration.soloBinary,
+      ['ledger', 'account', 'create', '--deployment', 'solo-tck', '--hbar-amount', '100'],
+      {
+        env: process.env,
+        timeout: 60_000,
+        secret: true,
+        group: false,
+      },
+    );
+    const id = /"accountId"\s*:\s*"(\d+\.\d+\.\d+)"/.exec(output)?.[1];
+    if (!id) {
+      throw new Failure('unknown', 'Solo account create returned no accountId');
+    }
+    account = sdk.AccountId.fromString(id);
+    key = sdk.PrivateKey.generateED25519();
+    await Processes.command(
+      configuration.soloBinary,
+      [
+        'ledger',
+        'account',
+        'update',
+        '--deployment',
+        'solo-tck',
+        '--account-id',
+        id,
+        '--ed25519-private-key',
+        key.toStringDer(),
+      ],
+      {env: process.env, timeout: 60_000, secret: true, group: false},
+    );
+    writeFileSync(stateFile, JSON.stringify({accountId: id, key: key.toStringDer()}), {mode: 0o600});
+    client = connect();
+    const info = await new sdk.AccountInfoQuery().setAccountId(account).execute(client);
+    if (info.key.toString() !== key.publicKey.toString()) {
+      throw new Failure(consensus, 'AccountInfoQuery does not contain the key Solo installed');
+    }
+    evidence.accountId = id;
+  };
+  // The mirror-node lane's own probes: each module the candidate runs answers with this run's data (lane spec P7).
+  const mirrorModules = async () => {
+    const checks = (evidence.mirrorModules = {});
+    const timed = async (name, operation) => {
+      const started = performance.now();
+      checks[name] = {...(await operation()), milliseconds: Math.round(performance.now() - started)};
+      save();
+    };
+    await timed('grpc', async () => {
+      await Probe.subscribe(sdk, client, {topicId: evidence.topicId, ...evidence.message});
+      return {topicId: evidence.topicId, sequence: evidence.message.sequence};
+    });
+    await timed('restJava', async () => {
+      await Probe.mirror(
+        MIRROR_URL,
+        `/api/v1/topics/${evidence.topicId}`,
+        body => Probe.topicMatches(body, evidence.topicId),
+        60_000,
+      );
+      return {path: `/api/v1/topics/${evidence.topicId}`};
+    });
+    await timed('web3', async () => {
+      let contractId;
+      try {
+        const response = await new sdk.ContractCreateTransaction()
+          .setBytecode(Buffer.from(Probe.CONTRACT_INIT_CODE, 'hex'))
+          .setGas(200_000)
+          .execute(client);
+        const created = await receipt(response);
+        contractId = created.contractId;
+      } catch (error) {
+        // Creating the contract is consensus work, so its failure says nothing about the mirror node.
+        throw new Failure('unknown', `Contract create for the web3 probe failed: ${error.message}`, {cause: error});
+      }
+      const to = `0x${contractId.toEvmAddress()}`;
+      await Probe.call(MIRROR_URL, {to, data: '0x', estimate: false, block: 'latest'});
+      return {contractId: contractId.toString(), to, result: Probe.CONTRACT_RESULT};
+    });
+    await timed('explorer', async () => {
+      try {
+        await Probe.mirror(
+          EXPLORER_URL,
+          evidence.transfer.path,
+          body => Probe.transferMatches(body, evidence.transfer),
+          60_000,
+        );
+      } catch (error) {
+        // Mirror REST already returned this transfer (P6), so a failed proxied read points at Explorer, not the candidate.
+        throw new Failure('unknown', `Explorer ${error.message}`, {cause: error});
+      }
+      return {path: evidence.transfer.path};
+    });
   };
   const transfer = async amount => {
     const response = await new sdk.TransferTransaction()
@@ -127,56 +334,21 @@ async function worker(mode, directory) {
   };
   try {
     if (mode === 'probes') {
-      await probe('P7', async () => {
-        const output = await Processes.command(
-          configuration.soloBinary,
-          ['ledger', 'account', 'create', '--deployment', 'solo-tck', '--hbar-amount', '100'],
-          {
-            env: process.env,
-            timeout: 60_000,
-            secret: true,
-            group: false,
-          },
-        );
-        const id = /"accountId"\s*:\s*"(\d+\.\d+\.\d+)"/.exec(output)?.[1];
-        if (!id) {
-          throw new Failure('unknown', 'Solo account create returned no accountId');
-        }
-        account = sdk.AccountId.fromString(id);
-        key = sdk.PrivateKey.generateED25519();
-        await Processes.command(
-          configuration.soloBinary,
-          [
-            'ledger',
-            'account',
-            'update',
-            '--deployment',
-            'solo-tck',
-            '--account-id',
-            id,
-            '--ed25519-private-key',
-            key.toStringDer(),
-          ],
-          {env: process.env, timeout: 60_000, secret: true, group: false},
-        );
-        writeFileSync(stateFile, JSON.stringify({accountId: id, key: key.toStringDer()}), {mode: 0o600});
-        client = connect();
-        const info = await new sdk.AccountInfoQuery().setAccountId(account).execute(client);
-        if (info.key.toString() !== key.publicKey.toString()) {
-          throw new Failure('candidate', 'AccountInfoQuery does not contain the key Solo installed');
-        }
-        evidence.accountId = id;
-      });
+      // In the js-sdk lane Solo's account work is the lane probe; elsewhere it only prepares the signer.
+      await (lane === 'js-sdk' ? probe('P7', setup) : probe('setup', setup));
       await probe('P5', async () => {
         evidence.transfer = await transfer(100_000_000);
         const topic = await receipt(await new sdk.TopicCreateTransaction().execute(client));
         if (!topic.topicId) {
-          throw new Failure('candidate', 'Topic creation returned no topic ID');
+          throw new Failure(consensus, 'Topic creation returned no topic ID');
         }
         evidence.topicId = topic.topicId.toString();
         evidence.message = await message(evidence.topicId, `solo-tck ${configuration.candidateSha} ${Date.now()}`);
       });
       await probe('P6', () => Probe.readbacks(MIRROR_URL, evidence));
+      if (lane === 'mirror-node') {
+        await probe('P7', mirrorModules);
+      }
     } else if (mode === 'load') {
       const stored = JSON.parse(readFileSync(stateFile, 'utf8'));
       account = sdk.AccountId.fromString(stored.accountId);
@@ -219,7 +391,7 @@ async function worker(mode, directory) {
         }
         await delay(Math.max(0, started + 120_000 - performance.now()));
         if (load.submitted !== 2400 || load.successful !== 2400) {
-          throw new Failure('candidate', 'Not all 2400 load transactions received SUCCESS');
+          throw new Failure(consensus, 'Not all 2400 load transactions received SUCCESS');
         }
         await Probe.readbacks(MIRROR_URL, {transfer: load.lastTransfer, message: load.lastMessage});
         load.elapsedMilliseconds = Math.round(performance.now() - started);
@@ -228,7 +400,7 @@ async function worker(mode, directory) {
       throw new Failure('kit', `Unknown probe worker mode ${mode}`);
     }
   } catch (error) {
-    evidence.reason = error.reason || (evidence.currentProbe === 'P7' ? 'unknown' : 'candidate');
+    evidence.reason = error.reason || Probe.reason(configuration.lane, evidence.currentProbe);
     evidence.error = Contract.redact(error.message, [key?.toStringDer()]);
     process.exitCode = EXIT[evidence.reason];
   } finally {

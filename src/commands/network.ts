@@ -2094,9 +2094,11 @@ export class NetworkCommand extends BaseCommand {
 
             // Validate before persisting so a rejected deploy does not leave remote config pointing at the
             // unsupported version. --force is read from argv for the same singleton race described above.
+            let tssEnabled: boolean = this.configManager.getFlag(flags.tssEnabled);
             ComponentCompatibility.assertCompatible(
               {
                 ...ComponentCompatibility.deployedVersions(this.remoteConfig),
+                tssEnabled,
                 [ComponentTypes.ConsensusNode]: releaseTag.toString(),
               },
               ComponentTypes.ConsensusNode,
@@ -2117,7 +2119,6 @@ export class NetworkCommand extends BaseCommand {
               this.remoteConfig.configuration.versions.consensusNode.toString(),
             );
 
-            let tssEnabled: boolean = this.configManager.getFlag(flags.tssEnabled);
             const minimumVersion: SemanticVersion<string> = new SemanticVersion<string>(
               versions.MINIMUM_HIERO_PLATFORM_VERSION_FOR_TSS,
             );

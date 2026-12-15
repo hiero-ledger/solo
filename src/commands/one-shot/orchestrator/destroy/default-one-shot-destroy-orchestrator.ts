@@ -64,11 +64,7 @@ export class DefaultOneShotDestroyOrchestrator implements OneShotDestroyOrchestr
     @inject(InjectTokens.SoloLogger) private readonly logger: SoloLogger,
     @inject(InjectTokens.RemoteConfigLoader) private readonly remoteConfigLoader?: RemoteConfigLoader,
   ) {
-    this.remoteConfigLoader = patchInject(
-      remoteConfigLoader,
-      InjectTokens.RemoteConfigLoader,
-      this.constructor.name,
-    );
+    this.remoteConfigLoader = patchInject(remoteConfigLoader, InjectTokens.RemoteConfigLoader, this.constructor.name);
     this.taskList = patchInject(taskList, InjectTokens.TaskList, this.constructor.name);
     this.eventBus = patchInject(eventBus, InjectTokens.SoloEventBus, this.constructor.name);
     this.configManager = patchInject(configManager, InjectTokens.ConfigManager, this.constructor.name);

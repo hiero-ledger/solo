@@ -75,11 +75,7 @@ export class ClusterCommandTasks {
     @inject(InjectTokens.OneShotState) private readonly oneShotState: OneShotState,
     @inject(InjectTokens.ClusterStateService) private readonly clusterStateService: ClusterStateService,
   ) {
-    this.remoteConfigLoader = patchInject(
-      remoteConfigLoader,
-      InjectTokens.RemoteConfigLoader,
-      this.constructor.name,
-    );
+    this.remoteConfigLoader = patchInject(remoteConfigLoader, InjectTokens.RemoteConfigLoader, this.constructor.name);
     this.k8Factory = patchInject(k8Factory, InjectTokens.K8Factory, this.constructor.name);
     this.localConfig = patchInject(localConfig, InjectTokens.LocalConfigRuntimeState, this.constructor.name);
     this.logger = patchInject(logger, InjectTokens.SoloLogger, this.constructor.name);

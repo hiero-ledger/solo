@@ -388,11 +388,7 @@ export class NodeCommandTasks {
     @inject(InjectTokens.SoloEventBus) private readonly eventBus: SoloEventBus,
     @inject(InjectTokens.RemoteConfigLoader) private readonly remoteConfigLoader?: RemoteConfigLoader,
   ) {
-    this.remoteConfigLoader = patchInject(
-      remoteConfigLoader,
-      InjectTokens.RemoteConfigLoader,
-      this.constructor.name,
-    );
+    this.remoteConfigLoader = patchInject(remoteConfigLoader, InjectTokens.RemoteConfigLoader, this.constructor.name);
     this.logger = patchInject(logger, InjectTokens.SoloLogger, this.constructor.name);
     this.accountManager = patchInject(accountManager, InjectTokens.AccountManager, this.constructor.name);
     this.configManager = patchInject(configManager, InjectTokens.ConfigManager, this.constructor.name);

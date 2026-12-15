@@ -21,4 +21,7 @@ export interface ComponentVersionConstraint {
    * Why the constraint exists, shown to the user when it is violated.
    */
   readonly reason: string;
+
+  /** Whether this rule applies only to networks that produce TSS block signatures. */
+  readonly requiresTss?: boolean;
 }

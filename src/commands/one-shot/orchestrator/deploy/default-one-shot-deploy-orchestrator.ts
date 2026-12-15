@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {type RemoteConfigLoader} from '../../../remote-config-loader.js';
+import {BlockProofVersions} from '../../../../business/compatibility/block-proof-versions.js';
 import {inject, injectable} from 'tsyringe-neo';
 import {type Listr, type ListrBaseClassOptions, type ListrContext, type ListrRendererValue} from 'listr2';
 import {AccountId, HbarUnit, PublicKey, TopicId} from '@hiero-ledger/sdk';
@@ -91,11 +92,7 @@ import {DeployArgvBuilders} from './deploy-argv-builders.js';
 import {ComponentCompatibility} from '../../../../business/compatibility/component-compatibility.js';
 import {OrchestratorPipeline} from '../orchestrator-pipeline.js';
 import {SINGLE_DESTROY_COMMAND} from '../../one-shot-command-paths.js';
-import {
-  MINIMUM_CN_VERSION_FOR_EMBEDDED_WRAPS_PARAMETERS,
-  MINIMUM_CN_VERSION_FOR_SMALL_MEMORY,
-  MINIMUM_CN_VERSION_FOR_STATE_ON_DISK,
-} from '../../../../../version.js';
+import {MINIMUM_CN_VERSION_FOR_SMALL_MEMORY, MINIMUM_CN_VERSION_FOR_STATE_ON_DISK} from '../../../../../version.js';
 import {CacheCommandDefinition} from '../../../command-definitions/cache-command-definition.js';
 import {MessageLevel} from '../../../../core/logging/message-level.js';
 import {isDeploymentPhaseAtLeast} from '../../../../data/schema/model/remote/deployment-phase-helper.js';
@@ -128,11 +125,7 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
     @inject(InjectTokens.FeatureFlags) private readonly featureFlags?: FeatureFlags,
     @inject(InjectTokens.RemoteConfigLoader) private readonly remoteConfigLoader?: RemoteConfigLoader,
   ) {
-    this.remoteConfigLoader = patchInject(
-      remoteConfigLoader,
-      InjectTokens.RemoteConfigLoader,
-      this.constructor.name,
-    );
+    this.remoteConfigLoader = patchInject(remoteConfigLoader, InjectTokens.RemoteConfigLoader, this.constructor.name);
     this.taskList = patchInject(taskList, InjectTokens.TaskList, this.constructor.name);
     this.eventBus = patchInject(eventBus, InjectTokens.SoloEventBus, this.constructor.name);
     this.accountManager = patchInject(accountManager, InjectTokens.AccountManager, this.constructor.name);
@@ -341,7 +334,7 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
               if (useStateOnDisk) {
                 helmOverrideFiles.push(PathEx.join(stateOnDiskDirectory, 'helm-overrides.yaml'));
               }
-              if (cnVersion.greaterThanOrEqual(MINIMUM_CN_VERSION_FOR_EMBEDDED_WRAPS_PARAMETERS)) {
+              if (BlockProofVersions.consensusUsesNova(cnVersion)) {
                 helmOverrideFiles.push(PathEx.join(stateOnDiskDirectory, 'helm-overrides-wraps-proving.yaml'));
               }
               const existingHelmOverrideFiles: string[] = helmOverrideFiles.filter((file: string): boolean =>

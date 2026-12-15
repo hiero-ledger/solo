@@ -811,7 +811,7 @@ describe('BlockNodeCommand unit tests', (): void => {
   describe('component version compatibility', (): void => {
     interface CompatibilityInternal {
       remoteConfig: {
-        configuration: {versions: {consensusNode: string}};
+        configuration: {versions: {consensusNode: string}; state: {tssEnabled?: boolean}};
         getComponentPhasesMap: () => Map<ComponentTypes, DeploymentPhase>;
         getComponentVersion: (type: ComponentTypes) => SemanticVersion<string>;
       };
@@ -819,12 +819,13 @@ describe('BlockNodeCommand unit tests', (): void => {
       assertBlockNodeCompatibility: (blockNodeVersion: string, consensusNodeVersion: string, force: boolean) => void;
     }
 
-    const internal: (deployedConsensusNodeVersion: string) => CompatibilityInternal = (
+    const internal: (deployedConsensusNodeVersion: string, tssEnabled?: boolean) => CompatibilityInternal = (
       deployedConsensusNodeVersion: string,
+      tssEnabled?: boolean,
     ): CompatibilityInternal => {
       const compatibilityInternal: CompatibilityInternal = blockNodeCommand as unknown as CompatibilityInternal;
       compatibilityInternal.remoteConfig = {
-        configuration: {versions: {consensusNode: deployedConsensusNodeVersion}},
+        configuration: {versions: {consensusNode: deployedConsensusNodeVersion}, state: {tssEnabled}},
         getComponentPhasesMap: (): Map<ComponentTypes, DeploymentPhase> =>
           new Map([[ComponentTypes.ConsensusNode, DeploymentPhase.STARTED]]),
         getComponentVersion: (): SemanticVersion<string> => new SemanticVersion<string>(deployedConsensusNodeVersion),
@@ -883,6 +884,17 @@ describe('BlockNodeCommand unit tests', (): void => {
 
       expect((): void => compatibilityInternal.assertBlockNodeCompatibility('0.44.2', 'v0.79.0', false)).to.throw(
         /block node 0\.45\.0 or newer/,
+      );
+    });
+
+    it('checks the TSS verifier once the consensus network has recorded its TSS setting', (): void => {
+      for (const tssEnabled of [undefined, false]) {
+        expect((): void =>
+          internal('0.79.0', tssEnabled).assertBlockNodeCompatibility('0.45.0-rc2', '0.79.0', false),
+        ).to.not.throw();
+      }
+      expect((): void => internal('0.79.0', true).assertBlockNodeCompatibility('0.45.0-rc2', '0.79.0', false)).to.throw(
+        /TSS block signatures/,
       );
     });
 
