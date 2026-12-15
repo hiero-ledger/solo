@@ -21,6 +21,7 @@ import {AddRepoOptionsBuilder} from '../integration/helm/model/add/add-repo-opti
 import {AddRepoOptions} from '../integration/helm/model/add/add-repo-options.js';
 import {UnInstallChartOptions} from '../integration/helm/model/install/un-install-chart-options.js';
 import {HelmChartValues} from '../integration/helm/model/values.js';
+import {HelmExecutionException} from '../integration/helm/helm-execution-exception.js';
 import fs from 'node:fs/promises';
 import {type Stats} from 'node:fs';
 import {CacheTarget} from '../integration/cache/models/impl/cache-target.js';
@@ -53,11 +54,20 @@ export class ChartManager {
   /** Wait before the first retry of a download; it doubles on each later retry. */
   private static readonly DOWNLOAD_RETRY_BASE_DELAY: Duration = Duration.ofSeconds(2);
 
-  /** Helm errors for a repository index or chart download that hit HTTP 429/5xx or a network error. */
-  private static readonly TRANSIENT_DOWNLOAD_ERRORS: readonly RegExp[] = [
+  /** Helm errors for a repository index or chart download whose server answered HTTP 429/5xx. */
+  private static readonly SERVER_UNAVAILABLE_ERRORS: readonly RegExp[] = [
     /failed to fetch \S+ : (?:429|5\d\d)\b/,
     /unexpected status from (?:HEAD|GET) request to \S+: (?:429|5\d\d)\b/,
+  ];
+
+  /** Helm errors for a repository index or chart download that could not reach the server at all. */
+  private static readonly NETWORK_UNREACHABLE_ERRORS: readonly RegExp[] = [
     /(?:Get "[^"]*(?:\.tgz|\/index\.yaml)[^"]*"|failed to do request: (?:Head|Get) "[^"]+"): [^\n]*?(?:no such host|i\/o timeout|connection reset by peer|TLS handshake timeout|server misbehaving)/,
+  ];
+
+  private static readonly TRANSIENT_DOWNLOAD_ERRORS: readonly RegExp[] = [
+    ...ChartManager.SERVER_UNAVAILABLE_ERRORS,
+    ...ChartManager.NETWORK_UNREACHABLE_ERRORS,
   ];
 
   public constructor(
@@ -147,7 +157,8 @@ export class ChartManager {
   /**
    * Updates only the repositories Solo manages, so a broken third-party repository in the user's Helm
    * configuration cannot fail a Solo command. A managed repository that fails to update is removed and
-   * re-added once before the failure is surfaced.
+   * re-added once before the failure is surfaced — unless the repositories are unreachable over the network,
+   * in which case the existing configuration is kept and the command continues with the current chart indexes.
    */
   private async updateManagedRepositories(repoURLs: Map<string, string>): Promise<void> {
     const names: string[] = [...repoURLs.keys()];
@@ -158,6 +169,16 @@ export class ChartManager {
       await this.helm.updateRepositories(...names);
       return;
     } catch (error) {
+      // The remove-and-re-add repair needs the network too: when its re-add fails it leaves the
+      // repository it just removed missing from the Helm configuration. An unreachable network says
+      // nothing about the configuration, so keep it and continue with the current chart indexes.
+      if (ChartManager.isNetworkUnreachableError(error)) {
+        this.logger.warn(
+          `Helm repo update failed for [${names.join(', ')}] (network unreachable); keeping the existing ` +
+            `repository configuration and continuing with the current chart indexes: ${error.message}`,
+        );
+        return;
+      }
       this.logger.warn(
         `Helm repo update failed for [${names.join(', ')}], re-adding the repositories: ${error.message}`,
       );
@@ -216,8 +237,34 @@ export class ChartManager {
   }
 
   private static isTransientDownloadError(error: unknown): boolean {
-    const message: string = error instanceof Error ? error.message : String(error);
-    return ChartManager.TRANSIENT_DOWNLOAD_ERRORS.some((pattern: RegExp): boolean => pattern.test(message));
+    return ChartManager.matchesAny(ChartManager.TRANSIENT_DOWNLOAD_ERRORS, ChartManager.errorMessage(error));
+  }
+
+  /**
+   * True when a repository update failure is caused by a DNS or TCP failure rather than by the repository
+   * configuration. Such failures must not trigger the remove-and-re-add repair, which needs the network and
+   * corrupts the Helm configuration when its re-add fails. A server answering 429/5xx is reachable, so it
+   * still takes the repair, whose downloads retry transient errors.
+   *
+   * `helm repo update` reports only the aggregate failure on stderr ("failed to update the following
+   * repositories: [...]"), which becomes the exception message; helm prints the per-repository cause
+   * (`Get ".../index.yaml": dial tcp: lookup ...: no such host`) to stdout, which
+   * {@link HelmExecutionException} captures separately.
+   */
+  private static isNetworkUnreachableError(error: unknown): boolean {
+    const patterns: readonly RegExp[] = ChartManager.NETWORK_UNREACHABLE_ERRORS;
+    return (
+      ChartManager.matchesAny(patterns, ChartManager.errorMessage(error)) ||
+      (error instanceof HelmExecutionException && ChartManager.matchesAny(patterns, error.getStdOut()))
+    );
+  }
+
+  private static matchesAny(patterns: readonly RegExp[], text: string): boolean {
+    return patterns.some((pattern: RegExp): boolean => pattern.test(text));
+  }
+
+  private static errorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
   }
 
   /** List available clusters
