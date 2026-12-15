@@ -53,6 +53,14 @@ interface BlockNodeCommandInternal {
       versions?: {
         consensusNode: SemanticVersion<string> | string;
       };
+      components?: {
+        state: {
+          blockNodes: {
+            id: number;
+            cluster: string;
+          }[];
+        };
+      };
       state: {
         tssEnabled: boolean;
         blockNodes: {
@@ -65,6 +73,7 @@ interface BlockNodeCommandInternal {
       };
     };
   };
+  inferBlockNodeId: (id: number | undefined, clusterReference?: string) => number;
   patchBlockNodePeerHostAliases: (clusterReference: string, patchEmptyAliases: boolean) => Promise<boolean>;
   inferDestroyData: (
     id: number,
@@ -132,6 +141,31 @@ describe('BlockNodeCommand unit tests', (): void => {
     expect(valueArguments).to.include(`blockNode.backfill.sources[0].port=${constants.BLOCK_NODE_PORT}`);
     expect(valueArguments).to.include('blockNode.backfill.sources[0].priority=1');
     expect(valueArguments).to.not.include('blockNode.sources[0].address=block-node-1.solo-ns.svc.cluster.local');
+  });
+
+  it('infers the block node on the targeted cluster when destroying without an explicit id', (): void => {
+    const blockNodeCommandInternal: BlockNodeCommandInternal = blockNodeCommand as unknown as BlockNodeCommandInternal;
+    blockNodeCommandInternal.remoteConfig = {
+      configuration: {
+        clusters: [],
+        components: {
+          state: {
+            blockNodes: [
+              {id: 1, cluster: 'cluster-alpha'},
+              {id: 2, cluster: 'cluster-beta'},
+            ],
+          },
+        },
+        state: {tssEnabled: false, blockNodes: []},
+      },
+    } as unknown as BlockNodeCommandInternal['remoteConfig'];
+
+    // `--cluster-ref <c>` picks that cluster's block node, not the first one in the list.
+    expect(blockNodeCommandInternal.inferBlockNodeId(undefined, 'cluster-beta')).to.equal(2);
+    expect(blockNodeCommandInternal.inferBlockNodeId(undefined, 'cluster-alpha')).to.equal(1);
+    // An explicit id always wins, and an unknown cluster falls back to the first block node.
+    expect(blockNodeCommandInternal.inferBlockNodeId(5, 'cluster-alpha')).to.equal(5);
+    expect(blockNodeCommandInternal.inferBlockNodeId(undefined, 'cluster-gamma')).to.equal(1);
   });
 
   it('should use the compatible readiness port for block node chart versions', (): void => {

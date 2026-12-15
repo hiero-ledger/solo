@@ -1241,6 +1241,7 @@ export class BlockNodeCommand extends BaseCommand {
               config.id,
               config.namespace,
               config.context,
+              config.clusterRef,
             );
 
             config.id = id;
@@ -1393,7 +1394,7 @@ export class BlockNodeCommand extends BaseCommand {
             config.clusterRef = this.getClusterReference();
             config.context = this.getClusterContext(config.clusterRef);
 
-            config.id = this.inferBlockNodeId(config.id);
+            config.id = this.inferBlockNodeId(config.id, config.clusterRef);
 
             await this.throwIfNamespaceIsMissing(config.context, config.namespace);
 
@@ -1474,7 +1475,7 @@ export class BlockNodeCommand extends BaseCommand {
             config.clusterRef = this.getClusterReference();
             config.context = this.getClusterContext(config.clusterRef);
 
-            config.id = this.inferBlockNodeId(config.id);
+            config.id = this.inferBlockNodeId(config.id, config.clusterRef);
 
             config.isLegacyChartInstalled = await this.checkIfLegacyChartIsInstalled(
               config.id,
@@ -2186,16 +2187,24 @@ export class BlockNodeCommand extends BaseCommand {
 
   public async close(): Promise<void> {} // no-op
 
-  private inferBlockNodeId(id: Optional<ComponentId>): ComponentId {
+  private inferBlockNodeId(id: Optional<ComponentId>, clusterReference?: ClusterReferenceName): ComponentId {
     if (typeof id === 'number') {
       return id;
     }
 
-    if (this.remoteConfig.configuration.components.state.blockNodes.length === 0) {
+    const blockNodes: BlockNodeStateSchema[] = this.remoteConfig.configuration.components.state.blockNodes;
+    if (blockNodes.length === 0) {
       throw new SoloErrors.system.blockNodeNotInRemoteConfig(id);
     }
 
-    return this.remoteConfig.configuration.components.state.blockNodes[0].id;
+    // Prefer a block node on the targeted cluster. `block node destroy --cluster-ref <c>` without an explicit id must
+    // not pick a block node on another cluster: that would remove the wrong component while leaving <c>'s block node in
+    // place, and the destroy's host-aliases patch would then wait on a pod that never reaches ready.
+    const onTargetCluster: BlockNodeStateSchema | undefined = clusterReference
+      ? blockNodes.find((blockNode): boolean => blockNode.cluster === clusterReference)
+      : undefined;
+
+    return (onTargetCluster ?? blockNodes[0]).id;
   }
 
   private inferExternalBlockNodeId(id: Optional<ComponentId>): ComponentId {
@@ -2220,8 +2229,13 @@ export class BlockNodeCommand extends BaseCommand {
       : false;
   }
 
-  private async inferDestroyData(id: ComponentId, namespace: NamespaceName, context: Context): Promise<InferredData> {
-    id = this.inferBlockNodeId(id);
+  private async inferDestroyData(
+    id: ComponentId,
+    namespace: NamespaceName,
+    context: Context,
+    clusterReference?: ClusterReferenceName,
+  ): Promise<InferredData> {
+    id = this.inferBlockNodeId(id, clusterReference);
     const releaseName: string = this.renderReleaseName(id);
     const isChartInstalled: boolean = await this.chartManager.isChartInstalled(namespace, releaseName, context);
 
