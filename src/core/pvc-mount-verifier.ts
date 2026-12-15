@@ -8,6 +8,7 @@ import {type K8Factory} from '../integration/kube/k8-factory.js';
 import {type NamespaceName} from '../types/namespace/namespace-name.js';
 import {type Context} from '../types/index.js';
 import {type Pod} from '../integration/kube/resources/pod/pod.js';
+import {type ContainerStatus} from '../integration/kube/resources/pod/container-status.js';
 import {type PodVolumeMount} from '../integration/kube/resources/pod/pod-volume-mount.js';
 import {type PvcDetail} from '../integration/kube/resources/pvc/pvc-detail.js';
 import {type Container} from '../integration/kube/resources/container/container.js';
@@ -135,6 +136,11 @@ export class PvcMountVerifier {
     }
 
     for (const [containerName, containerMounts] of mountsByContainerName) {
+      if (!PvcMountVerifier.shouldProbeContainer(pod, containerName)) {
+        this.logger.debug(`PVC mount verification skipping container ${containerName} of ${podName}: not running`);
+        continue;
+      }
+
       const totalBytesByMountPath: Map<string, number> | undefined = await this.probeContainer(
         namespace,
         context,
@@ -168,6 +174,26 @@ export class PvcMountVerifier {
     }
 
     return findings;
+  }
+
+  /**
+   * Whether a container with PVC mounts should be probed. Exec into a container that Kubernetes
+   * reports as terminated or waiting fails with "unable to upgrade connection: container not
+   * found", which the exec layer retries as a transient failure (30 attempts, ~30s), stalling
+   * verification for minutes on pods whose init containers have completed. Every claim path an
+   * init container mounts is also mounted by a running container, so skipping those containers
+   * loses no coverage. Containers with no reported status are probed (best effort).
+   */
+  private static shouldProbeContainer(pod: Pod, containerName: string): boolean {
+    const status: ContainerStatus | undefined = pod.allContainerStatuses?.find(
+      (candidate: ContainerStatus): boolean => candidate.name === containerName,
+    );
+    return (
+      status === undefined ||
+      (status.waitingReason === undefined &&
+        status.terminatedReason === undefined &&
+        status.terminatedExitCode === undefined)
+    );
   }
 
   /**

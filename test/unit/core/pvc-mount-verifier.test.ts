@@ -12,6 +12,8 @@ import {PodName} from '../../../src/integration/kube/resources/pod/pod-name.js';
 import {PvcReference} from '../../../src/integration/kube/resources/pvc/pvc-reference.js';
 import {PvcName} from '../../../src/integration/kube/resources/pvc/pvc-name.js';
 import {type Pod} from '../../../src/integration/kube/resources/pod/pod.js';
+import {type ContainerStatus} from '../../../src/integration/kube/resources/pod/container-status.js';
+import {type ContainerReference} from '../../../src/integration/kube/resources/container/container-reference.js';
 import {type PvcDetail} from '../../../src/integration/kube/resources/pvc/pvc-detail.js';
 import {resetForTest} from '../../test-container.js';
 
@@ -40,6 +42,28 @@ function buildClaim(requestedStorageBytes: number): PvcDetail {
     requestedStorageBytes,
     storageClassName: 'local-path',
   };
+}
+
+/** A pod whose init container mounts the same claim as the running container. */
+function buildPodWithInitContainer(initStatus: ContainerStatus): Pod {
+  return {
+    podReference: PodReference.of(NAMESPACE, PodName.of('network-node1-0')),
+    persistentVolumeClaimMounts: [
+      {
+        claimName: 'hgcapp-data-saved-network-node1-0',
+        volumeName: 'hgcapp-data-saved',
+        containerName: 'init-copier',
+        mountPath: '/opt/hgcapp/services-hedera/HapiApp2.0/data/saved',
+      },
+      {
+        claimName: 'hgcapp-data-saved-network-node1-0',
+        volumeName: 'hgcapp-data-saved',
+        containerName: 'root-container',
+        mountPath: '/opt/hgcapp/services-hedera/HapiApp2.0/data/saved',
+      },
+    ],
+    allContainerStatuses: [initStatus, {name: 'root-container', ready: true}],
+  } as Pod;
 }
 
 describe('PvcMountVerifier', (): void => {
@@ -157,5 +181,93 @@ describe('PvcMountVerifier', (): void => {
     expect(findings).to.be.empty;
     expect(readAllPvcsStub).to.not.have.been.called;
     expect(execContainerStub).to.not.have.been.called;
+  });
+});
+
+describe('PvcMountVerifier container selection', (): void => {
+  let listPodsStub: SinonStub;
+  let readAllPvcsStub: SinonStub;
+  let execContainerStub: SinonStub;
+  let probedContainerNames: string[];
+  let verifier: PvcMountVerifier;
+
+  beforeEach((): void => {
+    resetForTest();
+    probedContainerNames = [];
+    listPodsStub = sinon.stub();
+    readAllPvcsStub = sinon.stub().resolves([buildClaim(500 * GIBIBYTE)]);
+    // 440GiB system disk standing in for a data array that never mounted, against a 500Gi claim.
+    execContainerStub = sinon.stub().resolves(`/opt/hgcapp/services-hedera/HapiApp2.0/data/saved\t${440 * GIBIBYTE}\n`);
+
+    const k8Factory: object = {
+      getK8: (): object => ({
+        pods: (): object => ({list: listPodsStub}),
+        pvcs: (): object => ({readAll: readAllPvcsStub}),
+        containers: (): object => ({
+          readByRef: (reference: ContainerReference): object => {
+            probedContainerNames.push(reference.name.toString());
+            return {execContainer: execContainerStub};
+          },
+        }),
+      }),
+    };
+
+    verifier = new PvcMountVerifier(undefined, k8Factory as never);
+  });
+
+  afterEach((): void => {
+    sinon.restore();
+  });
+
+  it('does not probe a completed init container, and still verifies the running one', async (): Promise<void> => {
+    // A completed init container reports exit code 0, which is falsy: the skip must test for
+    // undefined, not truthiness, or the terminated status would be missed.
+    listPodsStub.resolves([
+      buildPodWithInitContainer({name: 'init-copier', terminatedReason: 'Completed', terminatedExitCode: 0}),
+    ]);
+
+    const findings: PvcMountFinding[] = await verifier.verify(NAMESPACE, 'context-1', ['app=network-node']);
+
+    expect(probedContainerNames).to.deep.equal(['root-container']);
+    expect(findings).to.have.lengthOf(1);
+    expect(findings[0].kind).to.equal(PvcMountFindingKind.UnderProvisioned);
+    expect(findings[0].claimName).to.equal('hgcapp-data-saved-network-node1-0');
+  });
+
+  it('does not probe a container that has not started yet', async (): Promise<void> => {
+    listPodsStub.resolves([buildPodWithInitContainer({name: 'init-copier', waitingReason: 'ContainerCreating'})]);
+
+    const findings: PvcMountFinding[] = await verifier.verify(NAMESPACE, 'context-1', ['app=network-node']);
+
+    expect(probedContainerNames).to.deep.equal(['root-container']);
+    expect(findings).to.have.lengthOf(1);
+  });
+
+  it('probes every container with mounts when the pod reports no statuses', async (): Promise<void> => {
+    listPodsStub.resolves([
+      {
+        podReference: PodReference.of(NAMESPACE, PodName.of('network-node1-0')),
+        persistentVolumeClaimMounts: [
+          {
+            claimName: 'hgcapp-data-saved-network-node1-0',
+            volumeName: 'hgcapp-data-saved',
+            containerName: 'init-copier',
+            mountPath: '/opt/hgcapp/services-hedera/HapiApp2.0/data/saved',
+          },
+          {
+            claimName: 'hgcapp-data-saved-network-node1-0',
+            volumeName: 'hgcapp-data-saved',
+            containerName: 'root-container',
+            mountPath: '/opt/hgcapp/services-hedera/HapiApp2.0/data/saved',
+          },
+        ],
+      } as Pod,
+    ]);
+
+    const findings: PvcMountFinding[] = await verifier.verify(NAMESPACE, 'context-1', ['app=network-node']);
+
+    // Both containers get probed, so the under-provisioned claim is reported once per container.
+    expect(probedContainerNames).to.deep.equal(['init-copier', 'root-container']);
+    expect(findings).to.have.lengthOf(2);
   });
 });
