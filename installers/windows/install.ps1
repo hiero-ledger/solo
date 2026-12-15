@@ -435,7 +435,9 @@ function Install-Solo {
     $downloadedBinary = Save-VerifiedBinary $assetName $workDirectory
     Test-BinarySignature $downloadedBinary $assetName
     $target = Install-Binary $downloadedBinary $installDirectory
-    Set-SoloPath $installDirectory
+    # Install-Binary resolves a relative -Prefix to an absolute path; use the resolved parent of $target so the PATH
+    # entry is absolute and the "not added to PATH" check compares the same path.
+    Set-SoloPath (Split-Path -Parent $target)
     Write-ShadowWarning $target
     Initialize-ImageCache $target
     Write-Info 'done'
