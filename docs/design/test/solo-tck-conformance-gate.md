@@ -149,6 +149,7 @@ distributed from its Git ref.
 | `solo-version`           | no                        | Default: the kit's pinned Solo release. A supported release or a full Solo commit SHA (§5.2) |
 | `consensus-node-version`, `mirror-node-version`, `block-node-version`, `relay-version`, `explorer-version` | no | Companion overrides (§5.3). Not allowed for the lane's own component |
 | `companion-builds` | no | JSON manifest of branch-built companions, as defined below |
+| `artifact-name` | no | Name of the uploaded evidence (§4.2). Needed when one workflow run calls the kit more than once |
 
 **Branch-built companions:** `companion-builds` is an optional path to a JSON manifest. It supplies built
 companions in addition to the lane's candidate. Schema version 1 uses this shape:
@@ -207,7 +208,8 @@ and so on ([`mirror-node-module-images.ts`](https://github.com/hiero-ledger/solo
 | `reason`      | empty on a pass; `candidate`, `solo`, `invalid`, `environment`, `kit` or `unknown` (§10.2) |
 | `result-file` | path of `tck-result.json`                                                     |
 
-The kit uploads these files as the artifact `solo-tck-<component>-<run attempt>`:
+The kit uploads these files as the artifact `solo-tck-<component>-<run attempt>`, or under `artifact-name` when the
+caller sets it:
 
 - `tck-result.json`: a `schemaVersion` integer, starting at 1; kit version, lane, outcome, reason, failed stage and probe; requested versions (inputs, defaults
   and overrides); observed versions (every container image from `kubectl`, the chart versions Solo records); the

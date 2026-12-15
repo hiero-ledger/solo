@@ -229,10 +229,12 @@ describe('Helpers', (): void => {
       // TSS_LIB_WRAPS_ARTIFACTS_PATH
       expect(Helpers.shouldProvisionWraps(true, 'v0.79.0-alpha.2')).to.be.true;
       expect(Helpers.shouldProvisionWraps(true, 'v0.79.0-rc.1')).to.be.true;
+      expect(Helpers.shouldProvisionWraps(true, 'v0.80.0-alpha.3')).to.be.true;
     });
 
     it('does not provision WRAPS from the release that embeds the proving parameters', (): void => {
       expect(Helpers.shouldProvisionWraps(true, 'v0.79.0')).to.be.false;
+      expect(Helpers.shouldProvisionWraps(true, 'v0.79.0-rc.2')).to.be.false;
       expect(Helpers.shouldProvisionWraps(true, 'v0.79.2')).to.be.false;
       expect(Helpers.shouldProvisionWraps(true, 'v0.80.0-alpha.4')).to.be.false;
     });

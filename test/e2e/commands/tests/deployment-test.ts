@@ -114,7 +114,7 @@ export class DeploymentTest extends BaseCommandTest {
       // Verify each cluster received the expected number of nodes (not a fixed index mapping).
       const nodeCountsByCluster: Map<string, number> = new Map();
       for (const node of Object.values(consensusNodes)) {
-        const cluster: string = node.metadata.cluster;
+        const cluster: string = node.cluster;
         nodeCountsByCluster.set(cluster, (nodeCountsByCluster.get(cluster) ?? 0) + 1);
       }
       for (const [index, element] of clusterReferenceNameArray.entries()) {

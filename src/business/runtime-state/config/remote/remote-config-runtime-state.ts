@@ -30,7 +30,6 @@ import {
   type NodeId,
 } from '../../../../types/aliases.js';
 import {NamespaceName} from '../../../../types/namespace/namespace-name.js';
-import {ComponentStateMetadataSchema} from '../../../../data/schema/model/remote/state/component-state-metadata-schema.js';
 import {Templates} from '../../../../core/templates.js';
 import {DeploymentPhase, DEPLOYMENT_PHASE_ORDER} from '../../../../data/schema/model/remote/deployment-phase.js';
 import {getSoloVersion} from '../../../../../version.js';
@@ -228,14 +227,12 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
 
     const consensusNodeStates: ConsensusNodeStateSchema[] = nodeAliases.map(
       (nodeAlias: NodeAlias): ConsensusNodeStateSchema => {
-        return new ConsensusNodeStateSchema(
-          new ComponentStateMetadataSchema(
-            Templates.renderComponentIdFromNodeAlias(nodeAlias),
-            namespace.name,
-            clusterReference,
-            DeploymentPhase.REQUESTED,
-          ),
-        );
+        return new ConsensusNodeStateSchema({
+          id: Templates.renderComponentIdFromNodeAlias(nodeAlias),
+          namespace: namespace.name,
+          cluster: clusterReference,
+          phase: DeploymentPhase.REQUESTED,
+        });
       },
     );
 
@@ -321,9 +318,7 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
       );
 
       if (!consensusNodeAdded) {
-        this.logger.info(
-          `Consensus node with id: ${consensusNodeComponent.metadata.id} already exists, skipping creation`,
-        );
+        this.logger.info(`Consensus node with id: ${consensusNodeComponent.id} already exists, skipping creation`);
       }
     }
 
@@ -713,28 +708,28 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
 
     for (const node of Object.values(this.configuration.state.consensusNodes)) {
       const cluster: ClusterSchema = this.configuration.clusters.find(
-        (cluster: ClusterSchema): boolean => cluster.name === node.metadata.cluster,
+        (cluster: ClusterSchema): boolean => cluster.name === node.cluster,
       );
       const context: Context =
-        this.localConfig.configuration.clusterRefs.get(node.metadata.cluster)?.toString() ??
+        this.localConfig.configuration.clusterRefs.get(node.cluster)?.toString() ??
         this.configManager.getFlag(flags.context);
-      const nodeAlias: NodeAlias = Templates.renderNodeAliasFromNumber(node.metadata.id);
-      const nodeId: NodeId = Templates.renderNodeIdFromComponentId(node.metadata.id);
+      const nodeAlias: NodeAlias = Templates.renderNodeAliasFromNumber(node.id);
+      const nodeId: NodeId = Templates.renderNodeIdFromComponentId(node.id);
 
       consensusNodes.push(
         new ConsensusNode(
           nodeAlias,
           nodeId,
-          node.metadata.namespace,
-          node.metadata.cluster,
+          node.namespace,
+          node.cluster,
           context,
           cluster.dnsBaseDomain,
           cluster.dnsConsensusNodePattern,
           Templates.renderConsensusNodeFullyQualifiedDomainName(
             nodeAlias,
             nodeId,
-            node.metadata.namespace,
-            node.metadata.cluster,
+            node.namespace,
+            node.cluster,
             cluster.dnsBaseDomain,
             cluster.dnsConsensusNodePattern,
           ),
@@ -922,7 +917,7 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
         continue;
       }
       const phases: DeploymentPhase[] = components
-        .map((component: BaseStateSchema): DeploymentPhase | undefined => component.metadata?.phase)
+        .map((component: BaseStateSchema): DeploymentPhase | undefined => component.phase)
         .filter((phase: DeploymentPhase | undefined): phase is DeploymentPhase => phase !== undefined);
       if (phases.length === 0) {
         continue;

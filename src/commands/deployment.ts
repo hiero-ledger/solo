@@ -142,12 +142,12 @@ export class DeploymentCommand extends BaseCommand {
     const entries: PortEntry[] = [];
 
     for (const component of components) {
-      const portForwardConfigs: PortForwardConfig[] = component.metadata?.portForwardConfigs || [];
+      const portForwardConfigs: PortForwardConfig[] = component.portForwardConfigs || [];
       const syntheticEntries: PortEntry[] = DeploymentCommand.isOneShotDeploymentPortForward(type, deploymentName);
 
       for (const portForwardConfig of portForwardConfigs) {
         entries.push({
-          componentId: component.metadata.id,
+          componentId: component.id,
           localPort: portForwardConfig.localPort,
           podPort: portForwardConfig.podPort,
         });
@@ -155,7 +155,7 @@ export class DeploymentCommand extends BaseCommand {
 
       for (const syntheticEntry of syntheticEntries) {
         entries.push({
-          componentId: component.metadata.id,
+          componentId: component.id,
           localPort: syntheticEntry.localPort,
           podPort: syntheticEntry.podPort,
         });
@@ -1708,13 +1708,13 @@ export class DeploymentCommand extends BaseCommand {
                   type,
                   context_.config.deployment,
                 );
-                const configuredPortEntries: PortForwardConfig[] = component.metadata?.portForwardConfigs || [];
+                const configuredPortEntries: PortForwardConfig[] = component.portForwardConfigs || [];
 
                 if (configuredPortEntries.length === 0 && syntheticOneShotPortEntries.length === 0) {
                   continue;
                 }
 
-                const {cluster: clusterReference, namespace} = component.metadata;
+                const {cluster: clusterReference, namespace} = component;
                 const context: string | undefined = this.localConfig.configuration.clusterRefs
                   .get(clusterReference)
                   ?.toString();
@@ -1735,7 +1735,7 @@ export class DeploymentCommand extends BaseCommand {
                 for (const portEntry of combinedEntryConfigs) {
                   totalChecked++;
                   const {localPort, podPort, isSynthetic} = portEntry;
-                  const componentLabel: string = `${type} ${component.metadata.id}`;
+                  const componentLabel: string = `${type} ${component.id}`;
 
                   const isRunning: boolean = isSynthetic
                     ? true
@@ -1845,11 +1845,11 @@ export class DeploymentCommand extends BaseCommand {
 
             for (const {type, components} of componentsToCheck) {
               for (const component of components) {
-                if (!component.metadata?.portForwardConfigs || component.metadata.portForwardConfigs.length === 0) {
+                if (!component.portForwardConfigs || component.portForwardConfigs.length === 0) {
                   continue;
                 }
 
-                const {cluster: clusterReference} = component.metadata;
+                const {cluster: clusterReference} = component;
                 const context: string | undefined = this.localConfig.configuration.clusterRefs
                   .get(clusterReference)
                   ?.toString();
@@ -1858,10 +1858,10 @@ export class DeploymentCommand extends BaseCommand {
                 // Only entries that fail to stop are retained so a later refresh can retry them.
                 const remainingConfigs: PortForwardConfig[] = [];
 
-                for (const portForwardConfig of component.metadata.portForwardConfigs) {
+                for (const portForwardConfig of component.portForwardConfigs) {
                   totalConfigured++;
                   const {localPort, podPort} = portForwardConfig;
-                  const componentLabel: string = `${type} ${component.metadata.id}`;
+                  const componentLabel: string = `${type} ${component.id}`;
 
                   try {
                     // stopPortForward matches the running process by local port, so no pod reference is needed.
@@ -1877,7 +1877,7 @@ export class DeploymentCommand extends BaseCommand {
                   }
                 }
 
-                component.metadata.portForwardConfigs = remainingConfigs;
+                component.portForwardConfigs = remainingConfigs;
               }
             }
 
@@ -2054,9 +2054,7 @@ export class DeploymentCommand extends BaseCommand {
 
               this.logger.showUser(chalk.cyan('\n  Deployed Components:'));
               if (consensusNodes.length > 0) {
-                const nodeNames: string = consensusNodes
-                  .map((n: BaseStateSchema): string => String(n.metadata.id))
-                  .join(', ');
+                const nodeNames: string = consensusNodes.map((n: BaseStateSchema): string => String(n.id)).join(', ');
                 this.logger.showUser(
                   `    ${chalk.green('\u2713')} Consensus Nodes: ${chalk.bold(String(consensusNodes.length))} (${nodeNames})`,
                 );
@@ -2100,7 +2098,7 @@ export class DeploymentCommand extends BaseCommand {
                     type,
                     deployment.name,
                   );
-                  const configuredPortEntries: PortForwardConfig[] = component.metadata?.portForwardConfigs || [];
+                  const configuredPortEntries: PortForwardConfig[] = component.portForwardConfigs || [];
                   const combinedEntries: CombinedPortEntry[] = DeploymentCommand.buildCombinedPortEntries(
                     configuredPortEntries,
                     syntheticOneShotPortEntries,
@@ -2113,7 +2111,7 @@ export class DeploymentCommand extends BaseCommand {
                   for (const portEntry of combinedEntries) {
                     totalChecked++;
                     const {localPort, podPort, isSynthetic} = portEntry;
-                    const componentLabel: string = `${type} ${component.metadata.id}`;
+                    const componentLabel: string = `${type} ${component.id}`;
 
                     const isRunning: boolean = isSynthetic || (await this.isPortForwardRunning(localPort));
 
@@ -2201,7 +2199,7 @@ export class DeploymentCommand extends BaseCommand {
     namespace: NamespaceName,
   ): Promise<PodName | null> {
     try {
-      const labels: string[] = Templates.renderComponentLabelSelectors(componentType, component.metadata.id);
+      const labels: string[] = Templates.renderComponentLabelSelectors(componentType, component.id);
       if (labels.length === 0) {
         return undefined;
       }

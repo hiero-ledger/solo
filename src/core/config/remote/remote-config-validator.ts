@@ -45,17 +45,14 @@ export class RemoteConfigValidator implements RemoteConfigValidatorApi {
   }
 
   private static consensusNodeSkipConditionCallback(nodeComponent: ConsensusNodeStateSchema): boolean {
-    return (
-      nodeComponent.metadata.phase === DeploymentPhase.REQUESTED ||
-      nodeComponent.metadata.phase === DeploymentPhase.STOPPED
-    );
+    return nodeComponent.phase === DeploymentPhase.REQUESTED || nodeComponent.phase === DeploymentPhase.STOPPED;
   }
 
   // This skips components that are requested, because they are not yet deployed.
   // This is needed to avoid errors during the deployment of the requested components.
   // Especially during one-shot deployments.
   private static componentSkipConditionCallback(component: BaseStateSchema): boolean {
-    return component.metadata.phase === DeploymentPhase.REQUESTED;
+    return component.phase === DeploymentPhase.REQUESTED;
   }
 
   public static componentValidationsMapping: Record<
@@ -142,10 +139,10 @@ export class RemoteConfigValidator implements RemoteConfigValidatorApi {
         return;
       }
 
-      const context: Context = this.localConfig.configuration.clusterRefs.get(component.metadata.cluster)?.toString();
+      const context: Context = this.localConfig.configuration.clusterRefs.get(component.cluster)?.toString();
 
       let useLegacyReleaseName: boolean = false;
-      if (legacyReleaseName && component.metadata.id <= 1) {
+      if (legacyReleaseName && component.id <= 1) {
         if (key === 'relayNodes') {
           const nodeAliases: NodeAliases = (component as RelayNodeStateSchema)?.consensusNodeIds.map(
             (nodeId): NodeAlias => Templates.renderNodeAliasFromNumber(nodeId + 1),
@@ -166,8 +163,8 @@ export class RemoteConfigValidator implements RemoteConfigValidatorApi {
       }
 
       const labels: string[] = useLegacyReleaseName
-        ? getLabelsCallback(component.metadata.id, legacyReleaseName)
-        : getLabelsCallback(component.metadata.id);
+        ? getLabelsCallback(component.id, legacyReleaseName)
+        : getLabelsCallback(component.id);
 
       try {
         let pods: Pod[] = await this.k8Factory.getK8(context).pods().list(namespace, labels);
@@ -217,9 +214,9 @@ export class RemoteConfigValidator implements RemoteConfigValidatorApi {
     labels: string[] = [],
   ): string {
     let message: string =
-      `${displayName} in remote config with id ${component.metadata.id} was not found in ` +
-      `namespace: ${component.metadata.namespace}, ` +
-      `cluster: ${component.metadata.cluster}`;
+      `${displayName} in remote config with id ${component.id} was not found in ` +
+      `namespace: ${component.namespace}, ` +
+      `cluster: ${component.cluster}`;
 
     if (labels?.length !== 0) {
       message += `,    labels: ${labels}`;

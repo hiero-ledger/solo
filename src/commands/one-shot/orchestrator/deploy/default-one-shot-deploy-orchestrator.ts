@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import {BlockProofVersions} from '../../../../business/compatibility/block-proof-versions.js';
 import {inject, injectable} from 'tsyringe-neo';
 import {type Listr, type ListrBaseClassOptions, type ListrContext, type ListrRendererValue} from 'listr2';
 import {AccountId, HbarUnit, PublicKey, TopicId} from '@hiero-ledger/sdk';
@@ -90,11 +91,7 @@ import {DeployArgvBuilders} from './deploy-argv-builders.js';
 import {ComponentCompatibility} from '../../../../business/compatibility/component-compatibility.js';
 import {OrchestratorPipeline} from '../orchestrator-pipeline.js';
 import {SINGLE_DESTROY_COMMAND} from '../../one-shot-command-paths.js';
-import {
-  MINIMUM_CN_VERSION_FOR_EMBEDDED_WRAPS_PARAMETERS,
-  MINIMUM_CN_VERSION_FOR_SMALL_MEMORY,
-  MINIMUM_CN_VERSION_FOR_STATE_ON_DISK,
-} from '../../../../../version.js';
+import {MINIMUM_CN_VERSION_FOR_SMALL_MEMORY, MINIMUM_CN_VERSION_FOR_STATE_ON_DISK} from '../../../../../version.js';
 import {CacheCommandDefinition} from '../../../command-definitions/cache-command-definition.js';
 import {MessageLevel} from '../../../../core/logging/message-level.js';
 import {isDeploymentPhaseAtLeast} from '../../../../data/schema/model/remote/deployment-phase-helper.js';
@@ -334,7 +331,7 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
               if (useStateOnDisk) {
                 helmOverrideFiles.push(PathEx.join(stateOnDiskDirectory, 'helm-overrides.yaml'));
               }
-              if (cnVersion.greaterThanOrEqual(MINIMUM_CN_VERSION_FOR_EMBEDDED_WRAPS_PARAMETERS)) {
+              if (BlockProofVersions.consensusUsesNova(cnVersion)) {
                 helmOverrideFiles.push(PathEx.join(stateOnDiskDirectory, 'helm-overrides-wraps-proving.yaml'));
               }
               const existingHelmOverrideFiles: string[] = helmOverrideFiles.filter((file: string): boolean =>
@@ -536,7 +533,7 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
                 deployConfig.clusterRef,
                 deployConfig.namespace,
               );
-              blockNode.metadata.phase = DeploymentPhase.REQUESTED;
+              blockNode.phase = DeploymentPhase.REQUESTED;
 
               const blockNodeAdded: boolean = this.remoteConfig.configuration.components.addNewComponent(
                 blockNode,
@@ -546,7 +543,7 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
               );
 
               if (!blockNodeAdded) {
-                this.logger.info(`Block node with id: ${blockNode.metadata.id} already exists, skipping creation`);
+                this.logger.info(`Block node with id: ${blockNode.id} already exists, skipping creation`);
               }
             }
 
@@ -555,7 +552,7 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
                 deployConfig.clusterRef,
                 deployConfig.namespace,
               );
-              explorer.metadata.phase = DeploymentPhase.REQUESTED;
+              explorer.phase = DeploymentPhase.REQUESTED;
 
               const explorerAdded: boolean = this.remoteConfig.configuration.components.addNewComponent(
                 explorer,
@@ -565,7 +562,7 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
               );
 
               if (!explorerAdded) {
-                this.logger.info(`Explorer with id: ${explorer.metadata.id} already exists, skipping creation`);
+                this.logger.info(`Explorer with id: ${explorer.id} already exists, skipping creation`);
               }
             }
 
@@ -574,7 +571,7 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
                 deployConfig.clusterRef,
                 deployConfig.namespace,
               );
-              mirrorNode.metadata.phase = DeploymentPhase.REQUESTED;
+              mirrorNode.phase = DeploymentPhase.REQUESTED;
 
               const mirrorNodeAdded: boolean = this.remoteConfig.configuration.components.addNewComponent(
                 mirrorNode,
@@ -584,7 +581,7 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
               );
 
               if (!mirrorNodeAdded) {
-                this.logger.info(`Mirror node with id ${mirrorNode.metadata.id} already exists, skipping creation`);
+                this.logger.info(`Mirror node with id ${mirrorNode.id} already exists, skipping creation`);
               }
             }
 
@@ -598,7 +595,7 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
                 deployConfig.namespace,
                 nodeIds,
               );
-              relay.metadata.phase = DeploymentPhase.REQUESTED;
+              relay.phase = DeploymentPhase.REQUESTED;
               const relayAdded: boolean = this.remoteConfig.configuration.components.addNewComponent(
                 relay,
                 ComponentTypes.RelayNodes,
@@ -607,7 +604,7 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
               );
 
               if (!relayAdded) {
-                this.logger.info(`Relay node with id: ${relay.metadata.id} already exists, skipping creation`);
+                this.logger.info(`Relay node with id: ${relay.id} already exists, skipping creation`);
               }
             }
 
