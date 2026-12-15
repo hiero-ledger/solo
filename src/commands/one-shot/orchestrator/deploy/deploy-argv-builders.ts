@@ -96,7 +96,8 @@ export class DeployArgvBuilders {
     if (config.deployExplorer) {
       tuple[ComponentTypes.Explorer] = config.versions.explorer;
     }
-    return tuple;
+    // A one-shot block node deployment enables TSS in buildConsensusDeployArgv.
+    return this.shouldDeployBlockNode(config) ? {...tuple, tssEnabled: true} : tuple;
   }
 
   private static shouldSkipMinioSetup(config: OneShotSingleDeployConfigClass): boolean {

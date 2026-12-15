@@ -11,6 +11,7 @@ export class ReleaseGetValuesRequest implements HelmRequest {
     private readonly releaseName: string,
     private readonly namespace: string,
     private readonly kubeContext?: string,
+    private readonly revision?: number,
   ) {}
 
   public apply(builder: HelmExecutionBuilder): void {
@@ -19,6 +20,10 @@ export class ReleaseGetValuesRequest implements HelmRequest {
 
     if (this.kubeContext) {
       builder.argument('kube-context', this.kubeContext);
+    }
+
+    if (this.revision !== undefined) {
+      builder.argument('revision', this.revision.toString());
     }
 
     builder.subcommands('get', 'values');

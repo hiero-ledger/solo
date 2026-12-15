@@ -965,6 +965,7 @@ describe('buildComponentVersionTuple', (): void => {
     process.env.ONE_SHOT_WITH_BLOCK_NODE = 'true';
 
     expect(DeployArgvBuilders.buildComponentVersionTuple(makeConfig({versions}))).to.deep.equal({
+      tssEnabled: true,
       [ComponentTypes.ConsensusNode]: 'v0.79.0',
       [ComponentTypes.BlockNode]: 'v0.45.0',
       [ComponentTypes.MirrorNode]: 'v0.165.0',

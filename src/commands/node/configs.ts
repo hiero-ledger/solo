@@ -102,6 +102,7 @@ export class NodeCommandConfigs {
     ComponentCompatibility.assertCompatible(
       {
         ...ComponentCompatibility.deployedVersions(this.remoteConfig),
+        tssEnabled: this.remoteConfig.configuration.state.tssEnabled,
         [ComponentTypes.ConsensusNode]: consensusNodeVersion,
       },
       ComponentTypes.ConsensusNode,
