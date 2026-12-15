@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {SubprocessCommandProfile} from './subprocess-command-profile.js';
@@ -506,6 +507,40 @@ export class SubprocessEnvironment {
 
   /** Directories appended to the `PATH` handed to every child process, in registration order. */
   private static readonly sessionPathAppends: string[] = [];
+
+  /**
+   * Lists the executables named like this dependency in the given PATH directories, in PATH order.
+   * @param pathDirectories - the directories to scan
+   * @param stopAtFirst - return as soon as one is found
+   */
+  public static findExecutablesOnPath(
+    executableName: string,
+    pathDirectories: string[],
+    stopAtFirst: boolean = false,
+  ): string[] {
+    const executableNames: string[] = SubprocessEnvironment.isWindowsPlatform()
+      ? [`${executableName}.exe`, `${executableName}.cmd`, executableName]
+      : [executableName];
+
+    const found: string[] = [];
+    for (const directory of pathDirectories) {
+      for (const name of executableNames) {
+        const candidate: string = path.join(directory, name);
+        try {
+          // On Windows X_OK is not supported and silently degrades to F_OK;
+          // executability is determined by file extension (.exe/.cmd) already.
+          fs.accessSync(candidate, SubprocessEnvironment.isWindowsPlatform() ? fs.constants.F_OK : fs.constants.X_OK);
+          found.push(candidate);
+          if (stopAtFirst) {
+            return found;
+          }
+        } catch {
+          // not found or not executable in this directory — continue
+        }
+      }
+    }
+    return found;
+  }
 
   /** Returns true when the current platform is Windows. Isolated for testability. */
   private static isWindowsPlatform(): boolean {

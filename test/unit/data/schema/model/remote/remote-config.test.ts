@@ -8,7 +8,10 @@ import os from 'node:os';
 import {instanceToPlain, plainToInstance} from 'class-transformer';
 import {RemoteConfigSchema} from '../../../../../../src/data/schema/model/remote/remote-config-schema.js';
 import {LedgerPhase} from '../../../../../../src/data/schema/model/remote/ledger-phase.js';
+import {type PortForwardConfig} from '../../../../../../src/types/port-forward-config.js';
 import {DeploymentPhase} from '../../../../../../src/data/schema/model/remote/deployment-phase.js';
+
+const portForwardConfigs: PortForwardConfig[] = [{localPort: 15_000, podPort: 50_211}];
 
 type MigrationCandidate = Record<string, unknown>;
 
@@ -99,6 +102,7 @@ function migrateConsensusNodes(plainObject: MigrationCandidate, state: Migration
         namespace: oldConsensusNode.namespace,
         cluster: oldConsensusNode.cluster,
         phase: migratedState,
+        portForwardConfigs: migratedConsensusNodes.length === 0 ? portForwardConfigs : undefined,
       },
     });
   }
@@ -164,10 +168,15 @@ function expectRemoteConfigClass(rc: RemoteConfigSchema): void {
   expect(rc.versions.jsonRpcRelayChart.toString()).to.equal('0.63.2');
   expect(rc.clusters.length).to.be.equal(1);
   expect(rc.state.consensusNodes.length).to.be.equal(4);
-  expect(rc.state.consensusNodes[0].metadata.id).to.be.equal(1);
-  expect(rc.state.consensusNodes[0].metadata.namespace).to.be.equal('solo-alpha-prod');
-  expect(rc.state.consensusNodes[0].metadata.cluster).to.be.equal('gke-alpha-prod-us-central1');
-  expect(rc.state.consensusNodes[0].metadata.phase).to.be.equal(DeploymentPhase.STARTED);
+  expect(rc.state.consensusNodes[0]).to.include({
+    id: 1,
+    namespace: 'solo-alpha-prod',
+    cluster: 'gke-alpha-prod-us-central1',
+    phase: DeploymentPhase.STARTED,
+  });
+  expect(rc.state.consensusNodes[0]).to.have.deep.property('portForwardConfigs', portForwardConfigs);
+  expect(rc.state.consensusNodes[0]).to.not.have.property('metadata');
+  expect(rc.state.consensusNodes[1].portForwardConfigs).to.be.undefined;
   expect(rc.ledger.phase).to.be.equal(LedgerPhase.UNINITIALIZED);
 }
 
@@ -197,6 +206,10 @@ function expectRemoteConfigPlain(object: MigrationCandidate): void {
   expect(firstConsensusNode.namespace).to.be.equal('solo-alpha-prod');
   expect(firstConsensusNode.cluster).to.be.equal('gke-alpha-prod-us-central1');
   expect(firstConsensusNode.phase).to.be.equal(DeploymentPhase.STARTED);
+  expect(firstConsensusNode.portForwardConfigs).to.deep.equal(portForwardConfigs);
+  for (const key of Object.keys(firstConsensusNode)) {
+    expect(consensusNodes[0]).to.not.have.property(key);
+  }
   expect(state).to.not.have.property('ledgerPhase');
   const ledger: MigrationCandidate = object.ledger as MigrationCandidate;
   expect(ledger.phase).to.be.equal(LedgerPhase.UNINITIALIZED);

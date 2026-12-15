@@ -17,7 +17,7 @@ describe('RemoteConfigValidator', (): void => {
   const mirrorNodeState: DeploymentStateSchema = {
     relayNodes: [],
     haProxies: [],
-    mirrorNodes: [{metadata: {id: 1, namespace: 'one-shot', cluster: 'one-shot', phase: DeploymentPhase.DEPLOYED}}],
+    mirrorNodes: [{id: 1, namespace: 'one-shot', cluster: 'one-shot', phase: DeploymentPhase.DEPLOYED}],
     envoyProxies: [],
     explorers: [],
     consensusNodes: [],

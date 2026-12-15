@@ -31,13 +31,14 @@ Browse the source code and configuration files for this example in the [GitHub r
 ### Consensus Node Configuration
 
 * **Local Build Path**: `CN_LOCAL_BUILD_PATH` - Path to locally built consensus node artifacts
-* **Release Tag**: `CN_VERSION` - Consensus node version for decision tree logic
+* **Release Tag**: `CN_VERSION` - Consensus node version for decision tree logic. Defaults to Solo's default consensus node version in `version.ts`; set `CONSENSUS_NODE_VERSION` to the tag your local build was made from if it differs
+* **Memory**: `init-containers-values.yaml` sets a 6Gi memory limit per consensus node. From v0.79.0 the node builds its genesis WRAPS proof in-process, which needs about 3 GiB on top of the JVM heap
 * **Local Build Flag**: Automatically applied to use local builds instead of released versions
 
 ### Component Version Control
 
 * **Block Node**: `BLOCK_NODE_RELEASE_TAG` - Helm chart version (e.g., "--chart-version v0.18.0")
-* **Mirror Node**: `MIRROR_NODE_VERSION_FLAG` - Version flag (e.g., "--mirror-node-version v0.136.1")
+* **Mirror Node**: `MIRROR_NODE_VERSION_FLAG` - Version flag. Defaults to Solo's default mirror node version in `version.ts`; a consensus node from v0.79.0 needs mirror node v0.166.0 or newer
 * **Relay**: `RELAY_RELEASE_FLAG` - Release flag (e.g., "--relay-release 0.70.1")
 * **Explorer**: `EXPLORER_VERSION_FLAG` - Version flag (e.g., "--explorer-version 25.0.0")
 

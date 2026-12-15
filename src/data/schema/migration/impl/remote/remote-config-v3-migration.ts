@@ -10,7 +10,6 @@ import {ComponentIdsSchema} from '../../../model/remote/state/component-ids-sche
 import {type DeploymentStateStructure} from '../../../model/remote/interfaces/deployment-state-structure.js';
 import {type NodeAlias, type NodeId} from '../../../../../types/aliases.js';
 import {Templates} from '../../../../../core/templates.js';
-import {type BaseStateSchema} from '../../../model/remote/state/base-state-schema.js';
 import {type RelayNodeStateSchema} from '../../../model/remote/state/relay-node-state-schema.js';
 
 export class RemoteConfigV3Migration implements SchemaMigration {
@@ -45,8 +44,8 @@ export class RemoteConfigV3Migration implements SchemaMigration {
     clone.state.componentIds = componentIds;
 
     // eslint-disable-next-line unicorn/consistent-function-scoping
-    function incrementComponentIds(components: BaseStateSchema[]): void {
-      for (const component of components) {
+    function incrementComponentIds(components: unknown): void {
+      for (const component of components as {metadata: {id: number}}[]) {
         component.metadata.id++;
       }
     }

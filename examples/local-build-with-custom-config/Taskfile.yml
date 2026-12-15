@@ -24,9 +24,16 @@ vars:
   CN_LOCAL_BUILD_PATH: "{{.ROOT_DIR}}/../hiero-consensus-node/hedera-node/data"
   LOCAL_BUILD_FLAG: "--local-build-path {{.CN_LOCAL_BUILD_PATH}}"
 
-  CN_VERSION: '{{default "v0.78.1" .CONSENSUS_NODE_VERSION}}'
+  # The consensus node and mirror node versions come from Solo's defaults in version.ts, so they stay a compatible
+  # pair (consensus node v0.79+ needs mirror node v0.166+) and the release tag matches the local build, which CI
+  # builds from the same version.ts tag.
+  DEFAULT_CN_VERSION:
+    sh: bash -c 'source "$0/.github/workflows/script/helper.sh" && extract_version HEDERA_PLATFORM_VERSION "$0/version.ts"' "{{.ROOT_DIR}}"
+  CN_VERSION: '{{default .DEFAULT_CN_VERSION .CONSENSUS_NODE_VERSION}}'
+  MIRROR_NODE_VERSION:
+    sh: bash -c 'source "$0/.github/workflows/script/helper.sh" && extract_version MIRROR_NODE_VERSION "$0/version.ts"' "{{.ROOT_DIR}}"
   RELAY_RELEASE_FLAG: "--relay-release 0.70.1"
-  MIRROR_NODE_VERSION_FLAG: "--mirror-node-version v0.149.0"
+  MIRROR_NODE_VERSION_FLAG: "--mirror-node-version {{.MIRROR_NODE_VERSION}}"
   EXPLORER_VERSION_FLAG: "--explorer-version 25.0.0"
 
   BLOCK_NODE_VALUE_FILE_FLAG: "--values-file {{ .USER_WORKING_DIR }}/block-node-values.yaml"

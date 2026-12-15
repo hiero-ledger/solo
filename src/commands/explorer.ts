@@ -534,7 +534,7 @@ export class ExplorerCommand extends BaseCommand {
 
         if (commandType === ExplorerCommandType.ADD) {
           this.remoteConfig.configuration.components.changeComponentPhase(
-            (config as ExplorerDeployConfigClass).newExplorerComponent.metadata.id,
+            (config as ExplorerDeployConfigClass).newExplorerComponent.id,
             ComponentTypes.Explorer,
             DeploymentPhase.DEPLOYED,
           );
@@ -869,9 +869,9 @@ export class ExplorerCommand extends BaseCommand {
               config.namespace,
             );
 
-            config.newExplorerComponent.metadata.phase = DeploymentPhase.REQUESTED;
+            config.newExplorerComponent.phase = DeploymentPhase.REQUESTED;
 
-            config.id = config.newExplorerComponent.metadata.id;
+            config.id = config.newExplorerComponent.id;
 
             await this.throwIfNamespaceIsMissing(config.clusterContext, config.namespace);
 
@@ -1237,7 +1237,7 @@ export class ExplorerCommand extends BaseCommand {
       throw new SoloErrors.system.explorerNotInRemoteConfig();
     }
 
-    return this.remoteConfig.configuration.components.state.explorers[0].metadata.id;
+    return this.remoteConfig.configuration.components.state.explorers[0].id;
   }
 
   private async inferExplorerData(namespace: NamespaceName, context: Context): Promise<InferredData> {

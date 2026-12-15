@@ -27,7 +27,6 @@ import {type AnyObject, type NodeAliases} from '../../../src/types/aliases.js';
 import * as constants from '../../../src/core/constants.js';
 import {SemanticVersion} from '../../../src/business/utils/semantic-version.js';
 import {BlockNodeStateSchema} from '../../../src/data/schema/model/remote/state/block-node-state-schema.js';
-import {ComponentStateMetadataSchema} from '../../../src/data/schema/model/remote/state/component-state-metadata-schema.js';
 import {ClusterSchema} from '../../../src/data/schema/model/common/cluster-schema.js';
 import {SoloErrors} from '../../../src/core/errors/solo-errors.js';
 import {NetworkNodeLifecycle} from '../../../src/core/network-node-lifecycle.js';
@@ -245,9 +244,7 @@ describe('ProfileManager', (): void => {
           ({
             clusters: [new ClusterSchema(currentClusterName, namespace.name, deploymentName)],
             state: {
-              blockNodes: [
-                new BlockNodeStateSchema(new ComponentStateMetadataSchema(1, namespace.name, currentClusterName)),
-              ],
+              blockNodes: [new BlockNodeStateSchema({id: 1, namespace: namespace.name, cluster: currentClusterName})],
               externalBlockNodes: [],
               tssEnabled: false,
             },
@@ -327,9 +324,7 @@ describe('ProfileManager', (): void => {
           ({
             components: {
               state: {
-                blockNodes: [
-                  new BlockNodeStateSchema(new ComponentStateMetadataSchema(1, namespace.name, currentClusterName)),
-                ],
+                blockNodes: [new BlockNodeStateSchema({id: 1, namespace: namespace.name, cluster: currentClusterName})],
               },
             },
             state: {
@@ -494,7 +489,7 @@ describe('ProfileManager', (): void => {
           ({
             state: {tssEnabled: true, wrapsEnabled: true},
             versions: {consensusNode: new SemanticVersion<string>('v0.79.0')},
-            components: {state: {blockNodes: [{metadata: {id: 1}}]}},
+            components: {state: {blockNodes: [{id: 1}]}},
           }) as unknown as RemoteConfig,
       );
 

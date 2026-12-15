@@ -8,6 +8,8 @@ import {type SoloLogger} from '../../core/logging/solo-logger.js';
 import {type RemoteConfigRuntimeStateApi} from '../runtime-state/api/remote-config-runtime-state-api.js';
 import {SemanticVersion} from '../utils/semantic-version.js';
 import {type ComponentCompatibilityViolation} from './component-compatibility-violation.js';
+import {BlockProofVersions} from './block-proof-versions.js';
+import {type ComponentVersionBound} from './component-version-bound.js';
 import {type ComponentVersionConstraint} from './component-version-constraint.js';
 import {type ComponentVersionTransition} from './component-version-transition.js';
 import {type ComponentVersionTuple} from './component-version-tuple.js';
@@ -19,6 +21,13 @@ import {type ComponentVersionTuple} from './component-version-tuple.js';
  * check. Validation is pure: a tuple can be checked without deploying anything.
  */
 export class ComponentCompatibility {
+  private static readonly NOVA_CONSENSUS: ComponentVersionBound = {
+    component: ComponentTypes.ConsensusNode,
+    minimumVersion: versions.CN_VERSION_REQUIRING_REDEPLOY,
+    rangeDescription: '0.79.0-rc.2 or newer, excluding 0.80.0 prereleases before alpha.4',
+    matchesVersion: BlockProofVersions.consensusUsesNova,
+  };
+
   public static readonly CONSTRAINTS: readonly ComponentVersionConstraint[] = [
     // The fixed 16-slot block root hash (hiero-consensus-node#26918) must be produced and verified on the same side
     // of the boundary, so this pair is declared in both directions.
@@ -46,7 +55,7 @@ export class ComponentCompatibility {
         'the block node only verifies the fixed 16-slot block root hash, which older consensus nodes do not produce',
     },
     {
-      when: {component: ComponentTypes.ConsensusNode, minimumVersion: versions.MINIMUM_CN_VERSION_FOR_SHA256_HASHING},
+      when: ComponentCompatibility.NOVA_CONSENSUS,
       requires: {
         component: ComponentTypes.BlockNode,
         minimumVersion: versions.MINIMUM_BLOCK_NODE_VERSION_FOR_SHA256_HASHING,
@@ -60,19 +69,27 @@ export class ComponentCompatibility {
         component: ComponentTypes.BlockNode,
         minimumVersion: versions.MINIMUM_BLOCK_NODE_VERSION_FOR_SHA256_HASHING,
       },
-      requires: {
-        component: ComponentTypes.ConsensusNode,
-        minimumVersion: versions.MINIMUM_CN_VERSION_FOR_SHA256_HASHING,
-      },
+      requires: ComponentCompatibility.NOVA_CONSENSUS,
       reason: 'the block node only accepts SHA-256 block hashes, which older consensus nodes do not produce',
     },
     {
-      when: {component: ComponentTypes.ConsensusNode, minimumVersion: versions.MINIMUM_CN_VERSION_FOR_SHA256_HASHING},
+      when: ComponentCompatibility.NOVA_CONSENSUS,
       requires: {
         component: ComponentTypes.MirrorNode,
         minimumVersion: versions.MINIMUM_MIRROR_NODE_VERSION_FOR_SHA256_HASHING,
       },
       reason: 'the consensus node hashes blocks with SHA-256 and proves them with the TSS-Nova library',
+    },
+    {
+      when: ComponentCompatibility.NOVA_CONSENSUS,
+      requires: {
+        component: ComponentTypes.BlockNode,
+        minimumVersion: versions.MINIMUM_BLOCK_NODE_VERSION_FOR_TSS_NOVA,
+        rangeDescription: '0.45.0-rc3 or later numbered 0.45.0 RCs, 0.45.0-tssupdate, or 0.45.0 GA or newer',
+        matchesVersion: BlockProofVersions.blockNodeVerifiesNova,
+      },
+      requiresTss: true,
+      reason: 'the block node must verify the new TSS block signatures and ledger ID',
     },
   ];
 
@@ -80,7 +97,9 @@ export class ComponentCompatibility {
     {
       component: ComponentTypes.ConsensusNode,
       boundaryVersion: versions.CN_VERSION_REQUIRING_REDEPLOY,
-      reason: 'the new TSS library does not convert existing keys or proofs',
+      matchesVersion: BlockProofVersions.consensusUsesNova,
+      reason:
+        'the new TSS library does not convert existing keys or proofs. For a TSS network, reset block node TSS data together with consensus node state before restarting',
     },
   ];
 
@@ -118,6 +137,9 @@ export class ComponentCompatibility {
     const violations: ComponentCompatibilityViolation[] = [];
 
     for (const constraint of constraints) {
+      if (constraint.requiresTss && !tuple.tssEnabled) {
+        continue;
+      }
       if (involving && constraint.when.component !== involving && constraint.requires.component !== involving) {
         continue;
       }
@@ -128,15 +150,20 @@ export class ComponentCompatibility {
         continue;
       }
 
-      const applies: boolean = new SemanticVersion<string>(whenVersion).greaterThanOrEqual(
-        constraint.when.minimumVersion,
-      );
-      if (applies && new SemanticVersion<string>(requiresVersion).lessThan(constraint.requires.minimumVersion)) {
+      if (
+        ComponentCompatibility.meetsBound(constraint.when, whenVersion) &&
+        !ComponentCompatibility.meetsBound(constraint.requires, requiresVersion)
+      ) {
         violations.push({constraint, whenVersion, requiresVersion});
       }
     }
 
     return violations;
+  }
+
+  private static meetsBound(bound: ComponentVersionBound, version: string): boolean {
+    const parsed: SemanticVersion<string> = new SemanticVersion<string>(version);
+    return bound.matchesVersion?.(parsed) ?? parsed.greaterThanOrEqual(bound.minimumVersion);
   }
 
   /**
@@ -154,12 +181,19 @@ export class ComponentCompatibility {
     const current: SemanticVersion<string> = new SemanticVersion<string>(currentVersion);
     const target: SemanticVersion<string> = new SemanticVersion<string>(targetVersion);
 
-    return transitions.find(
-      (transition: ComponentVersionTransition): boolean =>
-        transition.component === component &&
-        current.lessThan(transition.boundaryVersion) &&
-        target.greaterThanOrEqual(transition.boundaryVersion),
-    );
+    if (!target.greaterThan(current)) {
+      return undefined;
+    }
+    return transitions.find((transition: ComponentVersionTransition): boolean => {
+      if (transition.component !== component) {
+        return false;
+      }
+      if (transition.matchesVersion) {
+        // A later prerelease on a parallel release line can cross back to the older proof format.
+        return transition.matchesVersion(current) !== transition.matchesVersion(target);
+      }
+      return current.lessThan(transition.boundaryVersion) && target.greaterThanOrEqual(transition.boundaryVersion);
+    });
   }
 
   /**
@@ -268,7 +302,7 @@ export class ComponentCompatibility {
       `${ComponentCompatibility.displayName(requires.component)} ${violation.requiresVersion} cannot run with ` +
       `${ComponentCompatibility.displayName(when.component)} ${violation.whenVersion}: ` +
       `${violation.constraint.reason}, which requires ${ComponentCompatibility.displayName(requires.component)} ` +
-      `${ComponentCompatibility.displayVersion(requires.minimumVersion)} or newer`
+      `${ComponentCompatibility.describeBound(requires)}`
     );
   }
 
@@ -280,11 +314,21 @@ export class ComponentCompatibility {
 
   private static describeRemedy(violation: ComponentCompatibilityViolation): string {
     const {when, requires} = violation.constraint;
+    if (requires.rangeDescription || when.rangeDescription) {
+      return (
+        `Use ${ComponentCompatibility.displayName(requires.component)} ${ComponentCompatibility.describeBound(requires)}, ` +
+        `or select a compatible ${ComponentCompatibility.displayName(when.component)} build`
+      );
+    }
     return (
       `Bump the ${ComponentCompatibility.displayName(requires.component)} to ` +
       `${ComponentCompatibility.displayVersion(requires.minimumVersion)} or newer, or keep the ` +
       `${ComponentCompatibility.displayName(when.component)} below ${ComponentCompatibility.displayVersion(when.minimumVersion)}`
     );
+  }
+
+  private static describeBound(bound: ComponentVersionBound): string {
+    return bound.rangeDescription ?? `${ComponentCompatibility.displayVersion(bound.minimumVersion)} or newer`;
   }
 
   private static displayName(component: ComponentTypes): string {

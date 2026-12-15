@@ -1540,7 +1540,7 @@ export class NodeCommandHandlers extends CommandHandler {
     //     `excluded states: ${excludedPhases.join(', ')}, ` + `current state: ${nodeComponent.state}`;
     //   throw new SoloError(`${nodeAlias} has invalid state - ` + errorMessageData);
     // }
-    return nodeComponent.metadata.phase;
+    return nodeComponent.phase;
   }
 
   public async collectJavaFlightRecorderLogs(argv: ArgvStruct): Promise<boolean> {

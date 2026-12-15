@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import {BlockProofVersions} from '../business/compatibility/block-proof-versions.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -124,9 +125,7 @@ export class Helpers {
   ): boolean {
     return (
       wrapsEnabled &&
-      new SemanticVersion<string>(consensusNodeVersion.toString()).lessThan(
-        versions.MINIMUM_CN_VERSION_FOR_EMBEDDED_WRAPS_PARAMETERS,
-      )
+      !BlockProofVersions.consensusUsesNova(new SemanticVersion<string>(consensusNodeVersion.toString()))
     );
   }
 

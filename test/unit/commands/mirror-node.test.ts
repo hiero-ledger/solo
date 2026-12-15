@@ -39,7 +39,7 @@ interface MirrorNodeRemoteConfigTestState {
   clusters: {name: string; dnsBaseDomain: string}[];
   components: {
     state: {
-      blockNodes: {metadata: {id: number; cluster: string; namespace: string}}[];
+      blockNodes: {id: number; cluster: string; namespace: string}[];
     };
   };
   versions?: {
@@ -79,6 +79,11 @@ interface MirrorNodeCommandInternal {
     mirrorNodeSource?: string;
     mirrorNodeVersion: string;
   }) => HelmChartValues;
+  inheritMigratedReleaseValues: (
+    config: {cacheDir: string; chartValues: HelmChartValues; mirrorNodeVersion: string},
+    currentVersion: SemanticVersion<string>,
+    releaseValues: Record<string, unknown>,
+  ) => string;
   shouldReuseValuesOnUpgrade: (
     currentVersion: SemanticVersion<string> | null,
     targetVersion: string,
@@ -263,7 +268,7 @@ interface MirrorNodeIntegrationValues {
 
 function withMirrorNodes(
   mirrorNodeCommandInternal: MirrorNodeCommandInternal,
-  mirrorNodes: {metadata: {id: number; cluster: string; namespace: string}}[],
+  mirrorNodes: {id: number; cluster: string; namespace: string}[],
   isLoaded: boolean = true,
 ): void {
   (mirrorNodeCommandInternal as unknown as Record<string, unknown>).remoteConfig = {
@@ -274,7 +279,7 @@ function withMirrorNodes(
 
 function withBlockNodes(
   mirrorNodeCommandInternal: MirrorNodeCommandInternal,
-  blockNodes: {metadata: {cluster: string; id: number; namespace: string}}[],
+  blockNodes: {cluster: string; id: number; namespace: string}[],
   consensusNodeClusters: string[] = ['cluster-a'],
 ): void {
   mirrorNodeCommandInternal.remoteConfig = {
@@ -447,6 +452,55 @@ describe('MirrorNodeCommand unit tests', (): void => {
     expect(valuesArguments).to.not.include(`web3.image.registry=${constants.MIRROR_NODE_OLD_IMAGE_REGISTRY}`);
     expect(valuesArguments).to.not.include(`web3.image.repository=${constants.MIRROR_NODE_OLD_IMAGE_REPO_ROOT}web3`);
     expect(valuesArguments).to.include(`web3.resources.limits.memory=${constants.MIRROR_NODE_OLD_MEMORY_WEB3}`);
+  });
+
+  it('should apply the JVM memory limits when componentImage names the JVM build of a current version', (): void => {
+    const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
+      mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
+    const config: MirrorNodeMemoryOverrideConfig = {
+      mirrorNodeVersion: '0.167.1-tck.1',
+      chartValues: new HelmChartValues(),
+      componentImage: `${constants.MIRROR_NODE_OLD_IMAGE_REGISTRY}/${constants.MIRROR_NODE_OLD_IMAGE_REPO_ROOT.replace(/-$/, '')}:0.167.1-tck.1`,
+    };
+
+    sinon.stub(process, 'arch').value('x64');
+
+    mirrorNodeCommandInternal.addMirrorNodeMemoryOverrides(true, config);
+
+    const valuesArguments: string[] = config.chartValues.toArguments();
+
+    expect(valuesArguments).to.include.members([
+      `importer.resources.limits.memory=${constants.MIRROR_NODE_OLD_MEMORY_IMPORTER}`,
+      `grpc.resources.limits.memory=${constants.MIRROR_NODE_OLD_MEMORY_GRPC}`,
+      `rest.resources.limits.memory=${constants.MIRROR_NODE_OLD_MEMORY_REST}`,
+      `restjava.resources.limits.memory=${constants.MIRROR_NODE_OLD_MEMORY_RESTJAVA}`,
+      `web3.resources.limits.memory=${constants.MIRROR_NODE_OLD_MEMORY_WEB3}`,
+    ]);
+    expect(
+      valuesArguments.some((argument: string): boolean =>
+        argument.includes(`.image.repository=${constants.MIRROR_NODE_OLD_IMAGE_REPO_ROOT}`),
+      ),
+    ).to.equal(false);
+  });
+
+  it('should keep the native memory limits when componentImage names another build of a current version', (): void => {
+    const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
+      mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
+    const config: MirrorNodeMemoryOverrideConfig = {
+      mirrorNodeVersion: '0.167.1-tck.1',
+      chartValues: new HelmChartValues(),
+      componentImage: 'docker.io/library/custom-mirror:0.167.1-tck.1',
+    };
+
+    sinon.stub(process, 'arch').value('x64');
+
+    mirrorNodeCommandInternal.addMirrorNodeMemoryOverrides(true, config);
+
+    const valuesArguments: string[] = config.chartValues.toArguments();
+
+    expect(
+      valuesArguments.some((argument: string): boolean => argument.includes('.resources.limits.memory=')),
+    ).to.equal(false);
   });
 
   it('should pin mirror node image tags to the selected mirror node version', (): void => {
@@ -674,7 +728,7 @@ describe('MirrorNodeCommand unit tests', (): void => {
     it('is false when the mirror node is the only one registered', (): void => {
       const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
         mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
-      withMirrorNodes(mirrorNodeCommandInternal, [{metadata: {id: 1, cluster: 'cluster-a', namespace: 'solo'}}]);
+      withMirrorNodes(mirrorNodeCommandInternal, [{id: 1, cluster: 'cluster-a', namespace: 'solo'}]);
 
       expect(mirrorNodeCommandInternal.hasOtherMirrorNodes(1, 'cluster-a', namespace)).to.be.false;
     });
@@ -683,8 +737,8 @@ describe('MirrorNodeCommand unit tests', (): void => {
       const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
         mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
       withMirrorNodes(mirrorNodeCommandInternal, [
-        {metadata: {id: 1, cluster: 'cluster-a', namespace: 'solo'}},
-        {metadata: {id: 2, cluster: 'cluster-a', namespace: 'solo'}},
+        {id: 1, cluster: 'cluster-a', namespace: 'solo'},
+        {id: 2, cluster: 'cluster-a', namespace: 'solo'},
       ]);
 
       expect(mirrorNodeCommandInternal.hasOtherMirrorNodes(1, 'cluster-a', namespace)).to.be.true;
@@ -695,8 +749,8 @@ describe('MirrorNodeCommand unit tests', (): void => {
       const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
         mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
       withMirrorNodes(mirrorNodeCommandInternal, [
-        {metadata: {id: 1, cluster: 'cluster-a', namespace: 'solo'}},
-        {metadata: {id: 2, cluster: 'cluster-b', namespace: 'solo'}},
+        {id: 1, cluster: 'cluster-a', namespace: 'solo'},
+        {id: 2, cluster: 'cluster-b', namespace: 'solo'},
       ]);
 
       expect(mirrorNodeCommandInternal.hasOtherMirrorNodes(1, 'cluster-a', namespace)).to.be.false;
@@ -714,8 +768,8 @@ describe('MirrorNodeCommand unit tests', (): void => {
       const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
         mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
       withMirrorNodes(mirrorNodeCommandInternal, [
-        {metadata: {id: 1, cluster: 'cluster-a', namespace: 'solo'}},
-        {metadata: {id: 2, cluster: 'cluster-a', namespace: 'solo'}},
+        {id: 1, cluster: 'cluster-a', namespace: 'solo'},
+        {id: 2, cluster: 'cluster-a', namespace: 'solo'},
       ]);
       const skip: (context: MirrorNodeDestroyTaskContext) => boolean =
         mirrorNodeCommandInternal.disableSharedResourceComponents().skip as (
@@ -724,7 +778,7 @@ describe('MirrorNodeCommand unit tests', (): void => {
 
       expect(skip({config: {id: 2, clusterReference: 'cluster-a', namespace}})).to.be.true;
 
-      withMirrorNodes(mirrorNodeCommandInternal, [{metadata: {id: 1, cluster: 'cluster-a', namespace: 'solo'}}]);
+      withMirrorNodes(mirrorNodeCommandInternal, [{id: 1, cluster: 'cluster-a', namespace: 'solo'}]);
       expect(skip({config: {id: 1, clusterReference: 'cluster-a', namespace}})).to.be.false;
     });
   });
@@ -845,8 +899,10 @@ describe('MirrorNodeCommand unit tests', (): void => {
   });
 
   describe('--mirror-node-source', (): void => {
-    const blockNode: {metadata: {cluster: string; id: number; namespace: string}} = {
-      metadata: {cluster: 'cluster-a', id: 1, namespace: 'solo'},
+    const blockNode: {cluster: string; id: number; namespace: string} = {
+      cluster: 'cluster-a',
+      id: 1,
+      namespace: 'solo',
     };
 
     it('imports from the block node with auto and with block-node when a block node is deployed', (): void => {
@@ -1060,7 +1116,7 @@ describe('MirrorNodeCommand unit tests', (): void => {
       configuration: {
         components: {
           state: {
-            blockNodes: [{metadata: {cluster: 'cluster-a', id: 1, namespace: 'solo'}}],
+            blockNodes: [{cluster: 'cluster-a', id: 1, namespace: 'solo'}],
           },
         },
         clusters: [{name: 'cluster-a', dnsBaseDomain: 'cluster.local'}],
@@ -1105,7 +1161,7 @@ describe('MirrorNodeCommand unit tests', (): void => {
       configuration: {
         components: {
           state: {
-            blockNodes: [{metadata: {cluster: 'cluster-a', id: 1, namespace: 'solo'}}],
+            blockNodes: [{cluster: 'cluster-a', id: 1, namespace: 'solo'}],
           },
         },
         clusters: [{name: 'cluster-a', dnsBaseDomain: 'cluster.local'}],
@@ -1160,6 +1216,35 @@ describe('MirrorNodeCommand unit tests', (): void => {
 
     expect(shouldReuseValues).to.equal(true);
   });
+
+  it('preserves string types when Helm parses inherited release values as YAML 1.1', (): void => {
+    const internal: MirrorNodeCommandInternal = mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
+    const cacheDirectory: string = fs.mkdtempSync(path.join(os.tmpdir(), 'mirror-release-values-'));
+    const releaseValues: Record<string, unknown> = {
+      importer: {env: {FIRST: 'on', SECOND: 'yes', THIRD: 'NO'}},
+      rest: {enabled: true, replicas: 2},
+    };
+
+    try {
+      const file: string = internal.inheritMigratedReleaseValues(
+        {cacheDir: cacheDirectory, chartValues: new HelmChartValues(), mirrorNodeVersion: '0.159.0'},
+        new SemanticVersion<string>('0.152.0'),
+        releaseValues,
+      );
+      expect(yaml.parse(fs.readFileSync(file, 'utf8'), {version: '1.1'})).to.deep.equal(releaseValues);
+    } finally {
+      fs.rmSync(cacheDirectory, {recursive: true, force: true});
+    }
+  });
+
+  for (const target of ['0.152.0', '0.156.0', '0.159.0']) {
+    it(`migrates release values instead of reusing the embedded Redis configuration for 0.151.0 to ${target}`, (): void => {
+      const internal: MirrorNodeCommandInternal = mirrorNodeCommand as unknown as MirrorNodeCommandInternal;
+      expect(internal.shouldReuseValuesOnUpgrade(new SemanticVersion<string>('0.151.0'), target, 'upgrade')).to.equal(
+        false,
+      );
+    });
+  }
 
   it('should run shared postgres initialization when shared resources already exist', (): void => {
     const mirrorNodeCommandInternal: MirrorNodeCommandInternal =
@@ -1281,7 +1366,7 @@ describe('MirrorNodeCommand unit tests', (): void => {
           clusters: [{name: 'kind-a', dnsBaseDomain: 'cluster.local'}],
           components: {
             state: {
-              blockNodes: [{metadata: {id: 1, cluster: 'kind-a', namespace: 'solo'}}],
+              blockNodes: [{id: 1, cluster: 'kind-a', namespace: 'solo'}],
             },
           },
           versions: {
@@ -1337,7 +1422,7 @@ describe('MirrorNodeCommand unit tests', (): void => {
         clusters: [{name: 'kind-a', dnsBaseDomain: 'cluster.local'}],
         components: {
           state: {
-            blockNodes: [{metadata: {id: 1, cluster: 'kind-a', namespace: 'solo'}}],
+            blockNodes: [{id: 1, cluster: 'kind-a', namespace: 'solo'}],
           },
         },
         versions: {
@@ -1375,7 +1460,7 @@ describe('MirrorNodeCommand unit tests', (): void => {
           clusters: [{name: 'kind-a', dnsBaseDomain: 'cluster.local'}],
           components: {
             state: {
-              blockNodes: [{metadata: {id: 1, cluster: 'kind-a', namespace: 'solo'}}],
+              blockNodes: [{id: 1, cluster: 'kind-a', namespace: 'solo'}],
             },
           },
           versions: {

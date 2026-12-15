@@ -7,6 +7,9 @@ hedera:
       volumeMounts:
         - name: hgcapp-data-saved
           mountPath: /data-saved
+  # Consensus node v0.79.0+ builds the genesis WRAPS proof inside the node, which peaks at ~3 GiB of native memory
+  # outside the JVM heap. With the 1400m heap and 768m direct memory set below, a 2Gi limit OOM-kills the node every
+  # time it starts that proof, so the limit leaves room for heap, direct memory and the proof together.
   nodes:
     - name: node1
       nodeId: 0
@@ -18,7 +21,7 @@ hedera:
             memory: 2Gi
           limits:
             cpu: 4
-            memory: 2Gi
+            memory: 6Gi
     - name: node2
       nodeId: 1
       accountId: 0.0.4
@@ -29,7 +32,7 @@ hedera:
             memory: 2Gi
           limits:
             cpu: 4
-            memory: 2Gi
+            memory: 6Gi
 defaults:
   sidecars:
     recordStreamUploader:
@@ -63,7 +66,7 @@ defaults:
         memory: 2Gi
       limits:
         cpu: 4
-        memory: 2Gi
+        memory: 6Gi
     extraEnv:
       - name: JAVA_OPTS
         value: "-XX:+UseG1GC -XX:MaxDirectMemorySize=768m -XX:MetaspaceSize=128m -Xlog:gc*:gc.log --add-opens java.base/jdk.internal.misc=ALL-UNNAMED --add-opens java.base/java.nio=ALL-UNNAMED -Dio.netty.tryReflectionSetAccessible=true"

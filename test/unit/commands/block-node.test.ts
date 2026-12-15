@@ -12,7 +12,6 @@ import {ComponentTypes} from '../../../src/core/config/remote/enumerations/compo
 import {ClusterSchema} from '../../../src/data/schema/model/common/cluster-schema.js';
 import {DeploymentPhase} from '../../../src/data/schema/model/remote/deployment-phase.js';
 import {BlockNodeStateSchema} from '../../../src/data/schema/model/remote/state/block-node-state-schema.js';
-import {ComponentStateMetadataSchema} from '../../../src/data/schema/model/remote/state/component-state-metadata-schema.js';
 import {type HelmChartValues} from '../../../src/integration/helm/model/values.js';
 import {Templates} from '../../../src/core/templates.js';
 import {NamespaceName} from '../../../src/types/namespace/namespace-name.js';
@@ -57,15 +56,11 @@ interface BlockNodeCommandInternal {
       state: {
         tssEnabled: boolean;
         blockNodes: {
-          metadata: {
-            id: number;
-            cluster: string;
-          };
+          id: number;
+          cluster: string;
         }[];
         mirrorNodes?: {
-          metadata: {
-            id: number;
-          };
+          id: number;
         }[];
       };
     };
@@ -116,10 +111,8 @@ describe('BlockNodeCommand unit tests', (): void => {
           tssEnabled: false,
           blockNodes: [
             {
-              metadata: {
-                id: 1,
-                cluster: 'cluster-a',
-              },
+              id: 1,
+              cluster: 'cluster-a',
             },
           ],
         },
@@ -346,9 +339,7 @@ describe('BlockNodeCommand unit tests', (): void => {
           blockNodes: [],
           mirrorNodes: [
             {
-              metadata: {
-                id: 2,
-              },
+              id: 2,
             },
           ],
         },
@@ -436,9 +427,7 @@ describe('BlockNodeCommand unit tests', (): void => {
           blockNodes: [],
           mirrorNodes: [
             {
-              metadata: {
-                id: 2,
-              },
+              id: 2,
             },
           ],
         },
@@ -616,12 +605,20 @@ describe('BlockNodeCommand unit tests', (): void => {
         state: {
           tssEnabled: false,
           blockNodes: [
-            new BlockNodeStateSchema(
-              new ComponentStateMetadataSchema(1, 'solo-ns', 'cluster-a', DeploymentPhase.DEPLOYED, []),
-            ),
-            new BlockNodeStateSchema(
-              new ComponentStateMetadataSchema(2, 'solo-ns', 'cluster-a', DeploymentPhase.DEPLOYED, []),
-            ),
+            new BlockNodeStateSchema({
+              id: 1,
+              namespace: 'solo-ns',
+              cluster: 'cluster-a',
+              phase: DeploymentPhase.DEPLOYED,
+              portForwardConfigs: [],
+            }),
+            new BlockNodeStateSchema({
+              id: 2,
+              namespace: 'solo-ns',
+              cluster: 'cluster-a',
+              phase: DeploymentPhase.DEPLOYED,
+              portForwardConfigs: [],
+            }),
           ],
         },
       },
@@ -684,9 +681,13 @@ describe('BlockNodeCommand unit tests', (): void => {
         state: {
           tssEnabled: false,
           blockNodes: [
-            new BlockNodeStateSchema(
-              new ComponentStateMetadataSchema(1, 'solo-ns', 'cluster-a', DeploymentPhase.DEPLOYED, []),
-            ),
+            new BlockNodeStateSchema({
+              id: 1,
+              namespace: 'solo-ns',
+              cluster: 'cluster-a',
+              phase: DeploymentPhase.DEPLOYED,
+              portForwardConfigs: [],
+            }),
           ],
         },
       },
@@ -738,12 +739,20 @@ describe('BlockNodeCommand unit tests', (): void => {
         state: {
           tssEnabled: false,
           blockNodes: [
-            new BlockNodeStateSchema(
-              new ComponentStateMetadataSchema(1, 'solo-ns', 'cluster-a', DeploymentPhase.DEPLOYED, []),
-            ),
-            new BlockNodeStateSchema(
-              new ComponentStateMetadataSchema(2, 'solo-ns', 'cluster-a', DeploymentPhase.DEPLOYED, []),
-            ),
+            new BlockNodeStateSchema({
+              id: 1,
+              namespace: 'solo-ns',
+              cluster: 'cluster-a',
+              phase: DeploymentPhase.DEPLOYED,
+              portForwardConfigs: [],
+            }),
+            new BlockNodeStateSchema({
+              id: 2,
+              namespace: 'solo-ns',
+              cluster: 'cluster-a',
+              phase: DeploymentPhase.DEPLOYED,
+              portForwardConfigs: [],
+            }),
           ],
         },
       },
@@ -771,9 +780,13 @@ describe('BlockNodeCommand unit tests', (): void => {
         state: {
           tssEnabled: false,
           blockNodes: [
-            new BlockNodeStateSchema(
-              new ComponentStateMetadataSchema(1, 'solo-ns', 'cluster-a', DeploymentPhase.DEPLOYED, []),
-            ),
+            new BlockNodeStateSchema({
+              id: 1,
+              namespace: 'solo-ns',
+              cluster: 'cluster-a',
+              phase: DeploymentPhase.DEPLOYED,
+              portForwardConfigs: [],
+            }),
           ],
         },
       },
@@ -798,7 +811,7 @@ describe('BlockNodeCommand unit tests', (): void => {
   describe('component version compatibility', (): void => {
     interface CompatibilityInternal {
       remoteConfig: {
-        configuration: {versions: {consensusNode: string}};
+        configuration: {versions: {consensusNode: string}; state: {tssEnabled?: boolean}};
         getComponentPhasesMap: () => Map<ComponentTypes, DeploymentPhase>;
         getComponentVersion: (type: ComponentTypes) => SemanticVersion<string>;
       };
@@ -806,12 +819,13 @@ describe('BlockNodeCommand unit tests', (): void => {
       assertBlockNodeCompatibility: (blockNodeVersion: string, consensusNodeVersion: string, force: boolean) => void;
     }
 
-    const internal: (deployedConsensusNodeVersion: string) => CompatibilityInternal = (
+    const internal: (deployedConsensusNodeVersion: string, tssEnabled?: boolean) => CompatibilityInternal = (
       deployedConsensusNodeVersion: string,
+      tssEnabled?: boolean,
     ): CompatibilityInternal => {
       const compatibilityInternal: CompatibilityInternal = blockNodeCommand as unknown as CompatibilityInternal;
       compatibilityInternal.remoteConfig = {
-        configuration: {versions: {consensusNode: deployedConsensusNodeVersion}},
+        configuration: {versions: {consensusNode: deployedConsensusNodeVersion}, state: {tssEnabled}},
         getComponentPhasesMap: (): Map<ComponentTypes, DeploymentPhase> =>
           new Map([[ComponentTypes.ConsensusNode, DeploymentPhase.STARTED]]),
         getComponentVersion: (): SemanticVersion<string> => new SemanticVersion<string>(deployedConsensusNodeVersion),
@@ -870,6 +884,17 @@ describe('BlockNodeCommand unit tests', (): void => {
 
       expect((): void => compatibilityInternal.assertBlockNodeCompatibility('0.44.2', 'v0.79.0', false)).to.throw(
         /block node 0\.45\.0 or newer/,
+      );
+    });
+
+    it('checks the TSS verifier once the consensus network has recorded its TSS setting', (): void => {
+      for (const tssEnabled of [undefined, false]) {
+        expect((): void =>
+          internal('0.79.0', tssEnabled).assertBlockNodeCompatibility('0.45.0-rc2', '0.79.0', false),
+        ).to.not.throw();
+      }
+      expect((): void => internal('0.79.0', true).assertBlockNodeCompatibility('0.45.0-rc2', '0.79.0', false)).to.throw(
+        /TSS block signatures/,
       );
     });
 

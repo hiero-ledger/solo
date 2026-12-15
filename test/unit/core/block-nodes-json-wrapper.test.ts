@@ -36,7 +36,7 @@ function buildSingleNodeJson(options: MessageSizeOptions): BlockNodesJson {
   const remoteConfig: RemoteConfigRuntimeStateApi = {
     configuration: {
       state: {
-        blockNodes: [{metadata: {id: 1, cluster: 'kind-solo-cluster', namespace: 'solo'}}],
+        blockNodes: [{id: 1, cluster: 'kind-solo-cluster', namespace: 'solo'}],
         externalBlockNodes: [],
         tssEnabled: options.tssEnabled ?? false,
         blockNodeMessageSizeSoftLimitBytes: options.softLimitOverride,
@@ -66,7 +66,7 @@ describe('BlockNodesJsonWrapper', (): void => {
     const remoteConfig: RemoteConfigRuntimeStateApi = {
       configuration: {
         state: {
-          blockNodes: [{metadata: {id: 1, cluster: 'kind-solo-cluster', namespace: 'solo'}}],
+          blockNodes: [{id: 1, cluster: 'kind-solo-cluster', namespace: 'solo'}],
           externalBlockNodes: [],
           tssEnabled: false,
         },
