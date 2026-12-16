@@ -3,7 +3,7 @@
 This inventory lists the chart values, environment, ports, paths and health signals Solo sets or reads when the
 `relay` lane deploys a candidate. These are the things a Relay change can break by accident. The Relay team must
 review it before caller adoption. Sources are `path:line` at Solo commit
-`ae5ec3ed40614f7973538aa6ec0571d6cb595f03`; `RL` is `src/commands/relay.ts` and `OS` is
+`a87f29dbc777bccac5f6806d6eba11ef98b83739`; `RL` is `src/commands/relay.ts` and `OS` is
 `src/commands/one-shot/orchestrator/deploy/default-one-shot-deploy-orchestrator.ts`.
 
 ## Chart and images
@@ -27,8 +27,8 @@ review it before caller adoption. Sources are `path:line` at Solo commit
 | Consensus nodes | `relay.config.HEDERA_NETWORK` and `ws.config.HEDERA_NETWORK` are a JSON map from `<haproxy address>:<grpc port>` to node account ID, for example `{"10.96.1.2:50211":"0.0.3"}`. The address is the node's HAProxy load balancer IP if it has one, else its ClusterIP. | RL:359-363, 469-499 |
 | Mirror REST | `relay.config.MIRROR_NODE_URL` and `ws.config.MIRROR_NODE_URL` are the mirror ingress controller, `http://<controller>.<namespace>.svc.cluster.local`, on port 80 through the Mirror Node chart's ingress routes. | RL:294-297, 303-305; `src/core/templates.ts:78` |
 | Mirror web3 | `relay.config.MIRROR_NODE_URL_WEB3` is the web3 service, `http://mirror-1-web3.<namespace>.svc.cluster.local`. Solo sets no web3 URL for `ws`. | RL:298, 304; `src/core/templates.ts:99` |
-| Chain ID | `relay.config.CHAIN_ID` and `ws.config.CHAIN_ID` are the decimal chain ID the consensus node uses, 298 unless overridden. One-shot rejects a `relayNode` chain ID that disagrees with the network's. | RL:307-309; `src/commands/flags.ts:985`; OS:1379-1391 |
-| Ordering | One-shot deploys the Relay only after the Mirror Node is deployed and the consensus nodes have started. | OS:717-731 |
+| Chain ID | `relay.config.CHAIN_ID` and `ws.config.CHAIN_ID` are the decimal chain ID the consensus node uses, 298 unless overridden. One-shot rejects a `relayNode` chain ID that disagrees with the network's. | RL:307-309; `src/commands/flags.ts:985`; OS:1376-1388 |
+| Ordering | One-shot deploys the Relay only after the Mirror Node is deployed and the consensus nodes have started. | OS:714-728 |
 
 ## Operator credentials
 
@@ -43,7 +43,7 @@ review it before caller adoption. Sources are `path:line` at Solo commit
 | Surface | Solo assumption | Source |
 | --- | --- | --- |
 | HTTP port | The relay container serves JSON-RPC on port 7546. | `src/core/constants.ts:579` |
-| Host port | One-shot creates service `one-shot-relay-nodeport`, NodePort 30006, selecting `app.kubernetes.io/instance=relay-1,app.kubernetes.io/name=relay` on pod port 7546. Kind maps it to host `127.0.0.1:37546`. A failure to create it is logged, not raised. | `src/core/constants.ts:346-347`; OS:1117-1152; `resources/templates/small-memory/kind-config.yaml:49-52` |
+| Host port | One-shot creates service `one-shot-relay-nodeport`, NodePort 30006, selecting `app.kubernetes.io/instance=relay-1,app.kubernetes.io/name=relay` on pod port 7546. Kind maps it to host `127.0.0.1:37546`. A failure to create it is logged, not raised. | `src/core/constants.ts:346-347`; OS:1114-1149; `resources/templates/small-memory/kind-config.yaml:49-52` |
 | WebSocket | Solo never addresses the `ws` service or port 8546; the kit port-forwards to the chart's `websocket` service port. | — |
 | Pod selection | Solo finds relay pods by `app.kubernetes.io/instance=relay-<id>` and `app.kubernetes.io/name=relay`. The `ws` pods (`name=ws`) are not selected. | `src/core/templates.ts:531-535` |
 | Readiness | Solo waits for the `relay` pods to be Running, then Ready (up to 900 one-second attempts each). It never waits for `ws` and never polls an HTTP health endpoint; the chart's `/health/readiness` and `/health/liveness` probes decide readiness, with Solo's timings. | RL:609-651; `src/core/constants.ts:543-544`; `resources/relay-values.yaml:19-32,55-56` |
@@ -52,7 +52,7 @@ review it before caller adoption. Sources are `path:line` at Solo commit
 
 | Gate | Effect | Source |
 | --- | --- | --- |
-| Compatibility | The Relay version takes part in Solo's component tuple, but no rule constrains it. | `src/business/compatibility/component-compatibility.ts:92,100` |
+| Compatibility | The Relay version takes part in Solo's component tuple, but no rule constrains it. | `src/business/compatibility/component-compatibility.ts:111,119` |
 | Operator secret | `0.78.0` selects the secret path above. | RL:192 |
 
 ## Checkout layout
