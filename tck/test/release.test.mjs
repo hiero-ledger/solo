@@ -241,10 +241,29 @@ test('readback allows exactly the files the release commit carries', () => {
   assert.ok(assets.includes('tck/package.json'));
 });
 
-test('negative controls run the real lane and match their expected exit code and reason', () => {
-  const results = Release.controls('/no-candidate-needed-before-the-version-check');
+test('negative controls run the real lane and match their expected exit code, reason and error', () => {
+  const results = Release.controls('/no-candidate-needed-before-the-inputs-are-rejected');
   assert.deepEqual(
-    results.map(result => ({name: result.name, passed: result.passed, observed: result.observed})),
-    [{name: 'An unsupported Solo version', passed: true, observed: {exit: 2, reason: 'invalid'}}],
+    results.map(result => ({name: result.name, passed: result.passed, exit: result.observed.exit})),
+    [
+      {name: 'An unsupported Solo version', passed: true, exit: 2},
+      {name: 'A missing branch-companion input', passed: true, exit: 2},
+      {name: 'A missing branch-companion artifact', passed: true, exit: 2},
+    ],
+    JSON.stringify(results, null, 2),
   );
+});
+
+test('a negative control that fails for another reason with the same exit code and reason does not pass', context => {
+  const controls = Release.CONTROLS;
+  context.after(() => {
+    Release.CONTROLS = controls;
+  });
+  // The run is rejected for its unsupported Solo version, never reaching the companion check the control names.
+  Release.CONTROLS = [{...controls[1], arguments: () => ['--solo-version', '0.0.0', '--companion-builds', '/absent']}];
+  const [result] = Release.controls('/no-candidate-needed-before-the-inputs-are-rejected');
+  assert.equal(result.observed.exit, 2);
+  assert.equal(result.observed.reason, 'invalid');
+  assert.match(result.observed.error, /^Unsupported Solo 0\.0\.0\./);
+  assert.equal(result.passed, false);
 });
