@@ -161,7 +161,9 @@ See [the lane spec](specs/js-sdk.md) and [the SDK assumptions exercised](specs/j
 * P8 submits 2,400 alternating transfers and topic messages over two minutes at 20 transactions per second, checks
   every receipt, then reads back the last transfer and message.
 * P4 watches pods from deployment onward, rejects OOMs, crashes, definitive image failures, and any post-deploy
-  restart/replacement or non-Ready pod. Container CPU/memory peaks are sampled every 15 seconds after deployment.
+  restart/replacement or non-Ready pod. Deployment ends once Solo returns, every pod is Ready and every Deployment and
+  StatefulSet rollout has finished (Solo returns before some of these), or three minutes later. Container CPU/memory
+  peaks are sampled every 15 seconds after deployment.
   Missing metrics are reported explicitly; CPU and memory ceilings remain report-only.
 
 One 20-minute deadline covers the kit. Test stages stop by minute 17, reserving three minutes for diagnostics,
@@ -186,7 +188,8 @@ rejected the input: `invalid`. A failed Kind cluster creation is `environment`, 
 local-only cluster or Falcon created `solo-cluster`: a deploy that fails and leaves no cluster failed before any
 candidate pod existed.
 
-A pod failure is `candidate` only when the failing container runs the candidate: a crash loop, an OOM kill, an image
+A pod failure is `candidate` only when the failing container runs the candidate: a crash loop (including three
+restarts during deployment with no `CrashLoopBackOff` between them, as a liveness probe causes), an OOM kill, an image
 error, or staying unready for three minutes while every other container is Ready. A container runs the candidate when
 it runs a candidate image or, in the consensus-node lane, when it is the `root-container` of a network node pod, where
 Solo installs the candidate build. The same failure in any other container is `unknown`, except image errors, which

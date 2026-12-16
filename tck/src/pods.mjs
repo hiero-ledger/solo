@@ -7,6 +7,8 @@ import {Processes} from './process.mjs';
 
 // How long a candidate container may stay unready before that alone names the candidate.
 const READY_GRACE = 180_000;
+// Restarts of a candidate container during deployment that make a crash loop without a CrashLoopBackOff state.
+const CANDIDATE_RESTARTS = 3;
 
 export class PodState {
   pods = new Map();
@@ -86,6 +88,12 @@ export class PodState {
       }
       if (container.restartCount >= 2 && waiting === 'CrashLoopBackOff') {
         throw failure('unknown', 'Crash loop');
+      }
+      // A container its liveness probe kills is restarted at once, with no CrashLoopBackOff to observe in between (a
+      // retagged Block Node image starts but never serves). Before deployment ends, a candidate restarted this often
+      // is crash-looping all the same.
+      if (candidate && !this.baseline && container.restartCount >= CANDIDATE_RESTARTS) {
+        throw failure('unknown', `Crash loop (${container.restartCount} restarts)`);
       }
       if (['ImagePullBackOff', 'ErrImagePull'].includes(waiting)) {
         if (!this.pullFailures.has(key)) {
@@ -178,6 +186,35 @@ export class PodState {
         }
       }
     }
+  }
+
+  // The Deployments and StatefulSets whose rollout has not finished: the controller has not seen the latest spec, or
+  // pods of an older template remain, or fewer updated pods are available than the spec asks for.
+  static rollingOut(workloads) {
+    return (workloads.items ?? [])
+      .filter(item => {
+        const wanted = item.spec?.replicas ?? 1;
+        const status = item.status ?? {};
+        if ((status.observedGeneration ?? 0) < (item.metadata?.generation ?? 0)) {
+          return true;
+        }
+        if (item.kind === 'StatefulSet') {
+          return (
+            (status.updatedReplicas ?? 0) < wanted ||
+            (status.readyReplicas ?? 0) < wanted ||
+            // An OnDelete StatefulSet keeps its old revision until something deletes its pods, so only readiness counts.
+            (item.spec?.updateStrategy?.type !== 'OnDelete' &&
+              status.updateRevision !== undefined &&
+              status.currentRevision !== status.updateRevision)
+          );
+        }
+        return (
+          (status.updatedReplicas ?? 0) < wanted ||
+          (status.replicas ?? 0) > (status.updatedReplicas ?? 0) ||
+          (status.availableReplicas ?? 0) < wanted
+        );
+      })
+      .map(item => `${item.kind.toLowerCase()}/${item.metadata.name}`);
   }
 
   deployed() {
@@ -389,15 +426,34 @@ export class PodWatcher {
     }
   }
 
-  // Waits until every pod is Ready or `timeout` passes, for a workload Solo does not wait for before it returns (the
-  // Relay's WebSocket server). Whatever is still unready at the end fails stability with its own reason.
+  // Waits until every pod is Ready and every rollout has finished, or `timeout` passes, so the stability baseline is
+  // the deployment Solo converges to rather than one it is still changing. Solo returns without waiting for some
+  // workloads (the Relay's WebSocket server) and for some upgrades it starts last (the Mirror Node release it upgrades
+  // with the block node wiring). Returns the rollouts it waited for; whatever is still unready or rolling out at the
+  // end fails stability with its own reason.
   async settle(timeout = READY_GRACE + 5000) {
     const end = Date.now() + timeout;
+    const waited = new Set();
+    const rollingOut = async () => {
+      const names = PodState.rollingOut(
+        JSON.parse(
+          await Processes.command('kubectl', ['get', 'deployments,statefulsets', '-n', 'solo-tck', '-o', 'json'], {
+            ...this.runtime,
+            timeout: 10_000,
+          }),
+        ),
+      );
+      for (const name of names) {
+        waited.add(name);
+      }
+      return names.length > 0;
+    };
     await this.snapshot();
-    while (this.state.notReady() && Date.now() < end && !this.error) {
-      await delay(Math.min(2000, end - Date.now()));
+    while (((await rollingOut()) || this.state.notReady()) && Date.now() < end && !this.error) {
+      await delay(Math.min(2000, Math.max(0, end - Date.now())));
       await this.snapshot();
     }
+    return [...waited];
   }
 
   async stop() {

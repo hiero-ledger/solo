@@ -6,7 +6,8 @@ a `docker save` archive holding that image; and the checkout's `charts` folder. 
 `ghcr.io/hiero-ledger/hiero-block-node-solo-dev:0.48.0-tck.38712.1`.
 
 The image must be **built with the version, not retagged**: the image installs the application under a path named
-for the version it was built with, so a retagged image cannot start (design §5.4). The chart is required, not
+for the version it was built with, so a retagged image starts but never serves, and its liveness probe restarts it
+until the run fails (design §5.4). The chart is required, not
 optional: Solo's `--block-node-version` is also the chart version, and no published chart carries a per-run version.
 
 ## Topology
@@ -57,7 +58,7 @@ The reason routes triage; every reason fails the run (design §10).
 | Evidence | Reason |
 | --- | --- |
 | A P1 rejection | `invalid` |
-| The Block Node container crash-loops (as a retagged image does), is OOM-killed or cannot find its loaded image, or stays unready for three minutes while every other container is Ready | `candidate` |
+| The Block Node container crash-loops, which includes its liveness probe restarting it three times during deployment (as a retagged image does: it starts and never serves), is OOM-killed or cannot find its loaded image, or stays unready for three minutes while every other container is Ready | `candidate` |
 | A Block Node container does not run the candidate image, or runs it with a pull policy other than `Never` (P3) | `candidate` |
 | Mirror REST does not return the run's data after the consensus transaction succeeded (P6, the P8 read-back): with the wiring proven, it can only have arrived through the candidate | `candidate` |
 | `serverStatus` or `getBlock` fails, the last available block does not advance, or the block does not hold the transfer (P7) | `candidate` |

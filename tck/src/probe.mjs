@@ -6,7 +6,7 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {BlockNodeClient} from './block-node-client.mjs';
-import {Contract, Failure, EXIT, EXPLORER_URL, MIRROR_URL, RELAY_URL} from './contract.mjs';
+import {Contract, Failure, EXIT, EXPLORER_URL, MIRROR_URL} from './contract.mjs';
 import {Processes} from './process.mjs';
 import {CHAIN_ID, RelayClient} from './relay-client.mjs';
 
@@ -206,6 +206,8 @@ export class Probe {
 
 async function worker(mode, directory) {
   const configuration = JSON.parse(readFileSync(path.join(directory, 'configuration.json'), 'utf8'));
+  // The kit's own forward to the candidate's HTTP relay, opened for the relay lane's probe and load stages.
+  const relayUrl = `http://127.0.0.1:${configuration.relayHttpPort}`;
   const sdk = await import(pathToFileURL(configuration.sdkEntry).href);
   const stateFile = path.join(directory, 'account.json');
   const evidenceFile = path.join(directory, 'probe-results.json');
@@ -369,16 +371,16 @@ async function worker(mode, directory) {
   const relayProbes = async () => {
     const checks = (evidence.relay = {});
     await timed(checks, 'chain', async () => {
-      const chainId = await RelayClient.call(RELAY_URL, 'eth_chainId');
+      const chainId = await RelayClient.call(relayUrl, 'eth_chainId');
       if (chainId !== CHAIN_ID) {
         throw new Failure('candidate', `Relay eth_chainId returned ${JSON.stringify(chainId)}, not ${CHAIN_ID}`);
       }
       return {chainId};
     });
     await timed(checks, 'blocks', async () => {
-      const first = RelayClient.quantity(await RelayClient.call(RELAY_URL, 'eth_blockNumber'), 'eth_blockNumber');
+      const first = RelayClient.quantity(await RelayClient.call(relayUrl, 'eth_blockNumber'), 'eth_blockNumber');
       const later = await RelayClient.until(
-        RELAY_URL,
+        relayUrl,
         'eth_blockNumber',
         [],
         value => RelayClient.quantity(value, 'eth_blockNumber') > first,
@@ -427,10 +429,10 @@ async function worker(mode, directory) {
       await timed(checks, 'transfer', async () => {
         const to = `0x${account.toSolidityAddress()}`;
         const nonce = RelayClient.quantity(
-          await RelayClient.call(RELAY_URL, 'eth_getTransactionCount', [wallet.address, 'latest']),
+          await RelayClient.call(relayUrl, 'eth_getTransactionCount', [wallet.address, 'latest']),
           'eth_getTransactionCount',
         );
-        const gasPrice = RelayClient.quantity(await RelayClient.call(RELAY_URL, 'eth_gasPrice'), 'eth_gasPrice');
+        const gasPrice = RelayClient.quantity(await RelayClient.call(relayUrl, 'eth_gasPrice'), 'eth_gasPrice');
         const raw = await wallet.signTransaction({
           type: 2,
           chainId: BigInt(CHAIN_ID),
@@ -442,12 +444,12 @@ async function worker(mode, directory) {
           maxPriorityFeePerGas: gasPrice,
         });
         sent = {hash: Transaction.from(raw).hash, from: wallet.address, to};
-        const hash = await RelayClient.call(RELAY_URL, 'eth_sendRawTransaction', [raw]);
+        const hash = await RelayClient.call(relayUrl, 'eth_sendRawTransaction', [raw]);
         if (typeof hash !== 'string' || hash.toLowerCase() !== sent.hash.toLowerCase()) {
           throw new Failure('candidate', `Relay eth_sendRawTransaction returned ${hash}, not ${sent.hash}`);
         }
         receipt = await RelayClient.until(
-          RELAY_URL,
+          relayUrl,
           'eth_getTransactionReceipt',
           [sent.hash],
           value => value !== null,
@@ -706,7 +708,7 @@ async function worker(mode, directory) {
         await Probe.readbacks(MIRROR_URL, {transfer: load.lastTransfer, message: load.lastMessage}, mirrorReason);
         if (lane === 'relay') {
           // The Relay still serves after the load, and its chain has not gone backwards from the P7 transfer.
-          const head = RelayClient.quantity(await RelayClient.call(RELAY_URL, 'eth_blockNumber'), 'eth_blockNumber');
+          const head = RelayClient.quantity(await RelayClient.call(relayUrl, 'eth_blockNumber'), 'eth_blockNumber');
           if (head < BigInt(evidence.relayBlock)) {
             throw new Failure('candidate', `Relay eth_blockNumber ${head} is behind the P7 transfer's block`);
           }

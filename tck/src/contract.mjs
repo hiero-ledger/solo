@@ -12,11 +12,9 @@ export const REPORT_ONLY = [];
 // Raise when a tck-result.json field is removed, renamed or changes meaning.
 export const SCHEMA_VERSION = 1;
 export const PACKAGES = ['@hiero-ledger/sdk', '@hiero-ledger/proto', '@hiero-ledger/cryptography'];
-// Solo one-shot's fixed Mirror REST, Explorer and Relay ports; never read from run state, so probes cannot be
-// redirected.
+// Solo one-shot's fixed Mirror REST and Explorer ports; never read from run state, so probes cannot be redirected.
 export const MIRROR_URL = 'http://127.0.0.1:38081';
 export const EXPLORER_URL = 'http://127.0.0.1:38080';
-export const RELAY_URL = 'http://127.0.0.1:37546';
 const IMAGE_INPUTS = ['candidate-version', 'candidate-image', 'candidate-archive', 'candidate-chart-dir'];
 // Each lane's candidate inputs, its own version override (which it may not take), the other components it deploys
 // (whose overrides and branch builds it accepts) and the optional components its topology turns on.

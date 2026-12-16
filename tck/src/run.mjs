@@ -31,23 +31,40 @@ import {PodWatcher} from './pods.mjs';
 
 const kit = fileURLToPath(new URL('..', import.meta.url));
 const version = JSON.parse(readFileSync(path.join(kit, 'package.json'), 'utf8')).version;
-// The service port each lane's probes reach that has no fixed one-shot port, and the probe configuration key the
-// forwarded local port is written to. A service is found by name, or as the one service its labels select.
+// The service ports each lane's probes reach that have no fixed one-shot port, the probe configuration key each
+// forwarded local port is written to, and the stages that use it. A service is found by name, or as the one service its
+// labels select. Solo exposes the HTTP relay only through its own port-forward in a cluster one-shot did not create,
+// as the kit's is, so the kit forwards its own and a dropped forward is never read as the candidate's failure.
 const TUNNELS = {
-  'mirror-node': {
-    label: 'mirror gRPC',
-    selector: 'app.kubernetes.io/component=grpc',
-    exclude: name => name.endsWith('-streaming'),
-    port: 'grpc',
-    key: 'mirrorGrpcPort',
-  },
-  relay: {
-    label: 'Relay WebSocket',
-    selector: 'app.kubernetes.io/instance=relay-1,app.kubernetes.io/name=ws',
-    port: 'websocket',
-    key: 'relayWebSocketPort',
-  },
-  'block-node': {label: 'Block Node gRPC', service: 'block-node-1', port: 40_840, key: 'blockNodePort'},
+  'mirror-node': [
+    {
+      label: 'mirror gRPC',
+      selector: 'app.kubernetes.io/component=grpc',
+      exclude: name => name.endsWith('-streaming'),
+      port: 'grpc',
+      key: 'mirrorGrpcPort',
+      modes: ['probes'],
+    },
+  ],
+  relay: [
+    {
+      label: 'Relay HTTP',
+      selector: 'app.kubernetes.io/instance=relay-1,app.kubernetes.io/name=relay',
+      port: 'jsonrpcrelay',
+      key: 'relayHttpPort',
+      modes: ['probes', 'load'],
+    },
+    {
+      label: 'Relay WebSocket',
+      selector: 'app.kubernetes.io/instance=relay-1,app.kubernetes.io/name=ws',
+      port: 'websocket',
+      key: 'relayWebSocketPort',
+      modes: ['probes'],
+    },
+  ],
+  'block-node': [
+    {label: 'Block Node gRPC', service: 'block-node-1', port: 40_840, key: 'blockNodePort', modes: ['probes']},
+  ],
 };
 // The Block Node service Solo points the Mirror Node importer at, and the importer values that say so.
 const BLOCK_NODE_SERVICE = 'block-node-1';
@@ -184,24 +201,6 @@ async function run(arguments_) {
     writeProbeConfiguration();
     return tunnel;
   };
-  // Solo, not the candidate, creates the NodePort the HTTP relay is reached on.
-  const relayNodePort = async () => {
-    const services = JSON.parse(
-      await execute('kubectl', [
-        'get',
-        'services',
-        '-n',
-        'solo-tck',
-        '--field-selector',
-        'metadata.name=one-shot-relay-nodeport',
-        '-o',
-        'json',
-      ]),
-    ).items;
-    if (services.length !== 1) {
-      throw new Failure('solo', 'Solo did not create the one-shot-relay-nodeport service', {probe: 'P7'});
-    }
-  };
   // With a block node, Solo turns the importer's record download off and points it at the Block Node, so the mirror
   // read-back can only arrive through the candidate (design §7.3). A deployment wired otherwise proves nothing.
   const blockNodeWiring = async () => {
@@ -222,18 +221,25 @@ async function run(arguments_) {
         endpoints[0].port !== BLOCK_NODE_PORT) &&
         `the importer's block nodes are ${JSON.stringify(importer?.block?.nodes ?? [])}, not only ${BLOCK_NODE_SERVICE}:${BLOCK_NODE_PORT}`,
     ].filter(Boolean);
-    const slices = JSON.parse(
-      await execute('kubectl', [
-        'get',
-        'endpointslices',
-        '-n',
-        'solo-tck',
-        '-l',
-        `kubernetes.io/service-name=${BLOCK_NODE_SERVICE}`,
-        '-o',
-        'json',
-      ]),
-    ).items;
+    let slices;
+    try {
+      slices = JSON.parse(
+        await execute('kubectl', [
+          'get',
+          'endpointslices',
+          '-n',
+          'solo-tck',
+          '-l',
+          `kubernetes.io/service-name=${BLOCK_NODE_SERVICE}`,
+          '-o',
+          'json',
+        ]),
+      ).items;
+    } catch (error) {
+      throw new Failure('environment', `Cannot list the ${BLOCK_NODE_SERVICE} endpoints: ${error.message}`, {
+        cause: error,
+      });
+    }
     const backends = slices.flatMap(slice => slice.endpoints ?? []).map(endpoint => endpoint.targetRef?.name);
     const candidatePods = new Set(result.candidate.observed.containers.map(container => container.pod));
     if (backends.length === 0 || !backends.every(name => candidatePods.has(name))) {
@@ -472,10 +478,10 @@ async function run(arguments_) {
         throw new Failure(reason, messages[reason] || error.message, {cause: error});
       }
       mark('P2', before);
-      // Solo returns once the workloads it waits for are Ready; the Relay's WebSocket server is not one of them.
-      await watcher.settle();
+      // Solo returns before some workloads are Ready and some rollouts it started have finished; the baseline waits.
+      const rollouts = await watcher.settle();
       watcher.state.deployed();
-      result.observed = {pods: [...watcher.state.pods.values()]};
+      result.observed = {pods: [...watcher.state.pods.values()], ...(rollouts.length > 0 && {rollouts})};
       // Solo records deployed chart versions in its own remote configuration.
       const configMaps = JSON.parse(await execute('kubectl', ['get', 'configmaps', '-n', 'solo-tck', '-o', 'json']));
       result.observed.soloConfiguration = configMaps.items
@@ -505,21 +511,28 @@ async function run(arguments_) {
       ['load', LIMITS.load],
     ]) {
       await stage(mode, limit, async () => {
-        if (mode === 'probes' && options.component === 'relay') {
-          await relayNodePort();
-        }
         if (mode === 'probes' && options.component === 'block-node') {
           await blockNodeWiring();
         }
-        // A service the lane probes that has no fixed one-shot port gets a forwarded one.
-        const tunnel =
-          mode === 'probes' && TUNNELS[options.component] ? await forward(TUNNELS[options.component]) : undefined;
+        // A service the stage probes that has no fixed one-shot port gets a forwarded one.
+        const tunnels = [];
+        try {
+          for (const spec of (TUNNELS[options.component] ?? []).filter(entry => entry.modes.includes(mode))) {
+            tunnels.push({spec, tunnel: await forward(spec)});
+          }
+        } catch (error) {
+          for (const {tunnel} of tunnels) {
+            tunnel.stop();
+          }
+          throw error;
+        }
         try {
           await execute(process.execPath, [path.join(kit, 'src/probe.mjs'), mode, state]);
         } catch (error) {
           readProbes();
-          if (!watcher.error && tunnel?.closed) {
-            throw new Failure('environment', `${TUNNELS[options.component].label} port-forward ${tunnel.exit}`, {
+          const closed = tunnels.find(({tunnel}) => tunnel.closed);
+          if (!watcher.error && closed) {
+            throw new Failure('environment', `${closed.spec.label} port-forward ${closed.tunnel.exit}`, {
               cause: error,
             });
           }
@@ -528,7 +541,9 @@ async function run(arguments_) {
             new Failure(result.sdk?.reason || 'unknown', result.sdk?.error || error.message, {cause: error})
           );
         } finally {
-          tunnel?.stop();
+          for (const {tunnel} of tunnels) {
+            tunnel.stop();
+          }
         }
         readProbes();
         await watcher.snapshot();

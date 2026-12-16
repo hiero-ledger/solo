@@ -45,10 +45,11 @@ as not reached rather than failed. The sender's creation in P7 is Solo's work, n
 as the account setup is.
 
 The JSON-RPC methods and the EVM transfer are the kit's proposal, pending the Relay team's review (design §7.3 names
-the probes and leaves their details to this spec). The HTTP relay is reached on host port `127.0.0.1:37546`, the
-one-shot NodePort Solo creates for it. The WebSocket server has no fixed one-shot port, so the kit forwards a local
-port to the `websocket` port of the one service labelled `app.kubernetes.io/name=ws` and
-`app.kubernetes.io/instance=relay-1` for the subscription.
+the probes and leaves their details to this spec). One-shot exposes the Relay on a fixed NodePort only in a Kind
+cluster it created; in the kit's own cluster Solo keeps a port-forward of its own instead. The kit therefore forwards
+its own local ports, for the probes and the load stage, to the `jsonrpcrelay` port of the one service labelled
+`app.kubernetes.io/name=relay` and `app.kubernetes.io/instance=relay-1`, and for the subscription to the `websocket`
+port of the one service labelled `app.kubernetes.io/name=ws` and the same instance.
 
 ## Attribution
 
@@ -62,12 +63,12 @@ The reason routes triage; every reason fails the run (design §10).
 | `eth_chainId` returns another chain, `eth_blockNumber` does not advance, or any P7 method returns a JSON-RPC error, while Mirror REST answers (P7, the P8 read-back) | `candidate` |
 | `eth_sendRawTransaction` rejects the signed transfer, or its receipt is missing, has status `0x0` or disagrees with the transaction sent (P7) | `candidate` |
 | The subscription is refused, or no `newHeads` notification reaches the receipt's block in time (P7) | `candidate` |
-| The chart has no single `ws` service with a `websocket` port | `candidate` |
+| The chart has no single `relay` service with a `jsonrpcrelay` port, or no single `ws` service with a `websocket` port | `candidate` |
 | A consensus transaction or Solo's account setup, including the sender's creation, fails (P5, P7, P8 submissions) | `unknown` |
 | Mirror REST does not return a transfer whose receipt the Relay reported as `0x1` | `unknown` |
 | A non-candidate container fails, or any container restarts or any pod is replaced or deleted after deploy | `unknown` |
-| A non-candidate image cannot be pulled, the WebSocket port-forward cannot start or drops, or preflight fails | `environment` |
-| Solo did not create the `one-shot-relay-nodeport` service, or a supplied companion never ran its artifact | `solo` |
+| A non-candidate image cannot be pulled, the kit's HTTP or WebSocket port-forward cannot start or drops, or preflight fails | `environment` |
+| A supplied companion never ran its artifact | `solo` |
 
 ## Negative controls
 
@@ -75,7 +76,7 @@ Each must fail with the reason above: an archive that does not hold the image, a
 chart folder without `hedera-json-rpc`, a `relay-version` override, a `relay` that crash-loops at startup, a `ws`
 workload left on a released image, a candidate chart with `ws` removed, a candidate pulled instead of loaded, a
 candidate chart that sets `WS_NEW_HEADS_ENABLED: false`, a relay that rejects the signed transfer, a P7 read that never
-returns the run's data, and a dropped WebSocket port-forward.
+returns the run's data, and a dropped HTTP or WebSocket port-forward.
 
 Timing and runner evidence belong in the implementation's review packet until release verification admits a Solo
 release that carries this lane. No release-verification or adoption result is implied by this spec.
