@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Solo TCK bypass audit
+description: Fail when a pushed commit was merged without a green Solo TCK lane and without a linked Solo issue
+inputs:
+  check:
+    description: The lane job's name, which the lane's ruleset requires
+    required: true
+  filter:
+    description: The regular expression the caller's changes job uses to skip docs-only pull requests
+    required: false
+    default: '^docs/|\.md$'
+  merge-queue:
+    description: true when the branch uses a merge queue, so the lane is read on the pushed commit
+    required: false
+    default: 'false'
+  token:
+    description: Token with contents, pull-requests and checks read
+    required: false
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - name: Use verified Node runtime
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: '22'
+    - name: Audit the merge of the pushed commit
+      shell: bash
+      env:
+        TCK_PATH: ${{ github.action_path }}
+        TCK_CHECK: ${{ inputs.check }}
+        TCK_FILTER: ${{ inputs.filter }}
+        TCK_MERGE_QUEUE: ${{ inputs.merge-queue }}
+        GITHUB_TOKEN: ${{ inputs.token }}
+      run: |
+        node "${TCK_PATH}/../src/audit.mjs" --check "${TCK_CHECK}" --filter "${TCK_FILTER}" \
+          --merge-queue "${TCK_MERGE_QUEUE}"
