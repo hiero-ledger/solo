@@ -1,8 +1,20 @@
-# Solo TCK: first JS SDK lane
+# Solo TCK
 
-Development implementation of the Solo Technology Compatibility Kit. The `js-sdk` lane installs the candidate SDK
-inside Solo, deploys CN and MN with Falcon, and uses the same SDK as a client. It reuses the package-identity and
+Development implementation of the Solo Technology Compatibility Kit. Each lane deploys one component's candidate
+through Solo with Falcon and proves it is the one running and serving the network. The first, `js-sdk`, installs the
+candidate SDK inside Solo, deploys CN and MN, and uses the same SDK as a client. It reuses the package-identity and
 account/transaction scenarios from [SDK pilot #4537](https://github.com/hiero-ledger/hiero-sdk-js/pull/4537).
+
+| Lane | Candidate inputs | Topology | Spec |
+| --- | --- | --- | --- |
+| `js-sdk` | `candidate-packages` | CN, MN | [js-sdk](specs/js-sdk.md), [assumptions](specs/js-sdk-assumptions.md) |
+| `mirror-node` | `candidate-version`, `candidate-image` (the module prefix), `candidate-archive`, `candidate-chart-dir` | CN, the candidate MN in RECORD mode, Explorer | [mirror-node](specs/mirror-node.md), [assumptions](specs/mirror-node-assumptions.md) |
+| `relay` | `candidate-version`, `candidate-image`, `candidate-archive`, `candidate-chart-dir` | CN, MN, the candidate Relay with its WebSocket server | [relay](specs/relay.md), [assumptions](specs/relay-assumptions.md) |
+| `block-node` | `candidate-version`, `candidate-image` (the `-solo-dev` image), `candidate-archive`, `candidate-chart-dir` | CN, the candidate BN, MN in BLOCK mode reading only from it | [block-node](specs/block-node.md), [assumptions](specs/block-node-assumptions.md) |
+| `consensus-node` | `candidate-version`, `candidate-build-path` (the built `data` folder) | the candidate CN, MN in RECORD mode | [consensus-node](specs/consensus-node.md), [assumptions](specs/consensus-node-assumptions.md) |
+
+Each lane rejects another lane's candidate inputs, an override of its own component's version, and an override of a
+component it does not deploy.
 
 This is separate from the SDK conformance TCK. No qualified kit release, supported Solo release, Linux acceptance,
 or caller migration is claimed.
@@ -16,8 +28,9 @@ version in a comment. Solo's npm package excludes `tck/`; the action source is f
 
 ## Run locally
 
-Requirements: Node 22.x, npm, tar, Git, Docker, Kind and kubectl. Docker needs at least 6 CPUs and 12 GiB RAM; the
-working filesystem needs 20 GiB free. Linux is the intended CI platform; macOS is useful for local validation.
+Requirements: Node 22.4 or a later 22.x, npm, tar, Git, Docker, Kind and kubectl. Docker needs at least 6 CPUs and
+12 GiB RAM; the working filesystem needs 20 GiB free. Linux is the intended CI platform; macOS is useful for local
+validation.
 
 Build the SDK and pack its three workspace packages in the SDK checkout:
 
@@ -93,8 +106,8 @@ while observing is `environment`. There is no release fallback.
 
 ## Action interface
 
-`tck/action.yml` exposes `component`, `candidate-packages`, `solo-version`, the two companion overrides above and
-`companion-builds`.
+`tck/action.yml` exposes `component`, the candidate inputs in the lanes table, `solo-version`, the two companion
+overrides above and `companion-builds`.
 It selects Node 22, runs the lane, and uploads its evidence even when the run fails. It needs only `contents: read`
 and no secrets. The caller builds its candidate and owns its 30-minute job deadline, build included.
 
@@ -119,8 +132,9 @@ design §6.3 and §6.4). `src/release.mjs` holds each step:
    candidate.
 3. `controls` runs the negative controls of the implemented lanes, each of which must fail with its expected exit code,
    reason and error. Most controls exit 2 `invalid`, so the error is what proves a control hit the rejection it names.
-   Today these are an unsupported Solo version and a missing branch-companion manifest or artifact. `exclusion` proves
-   the Solo npm package leaves out `tck/`.
+   Today these are an unsupported Solo version, a missing branch-companion manifest or artifact, an override of the
+   relay or block-node candidate, and a consensus-node build with no jars. `exclusion` proves the Solo npm package
+   leaves out `tck/`.
 4. `admit` writes the new `solo-versions.json`: every verified release, newest as default. **Any failed, missing or
    ambiguous result blocks the Solo release.** The release commit carries the file (`.releaserc`).
 5. The release job refuses to publish if its branch moved past the verified commit, and checks the packed npm tarball
@@ -172,10 +186,12 @@ rejected the input: `invalid`. A failed Kind cluster creation is `environment`, 
 local-only cluster or Falcon created `solo-cluster`: a deploy that fails and leaves no cluster failed before any
 candidate pod existed.
 
-A pod failure is `candidate` only when the failing container runs a candidate image: a crash loop, an OOM kill, an
-image error, or staying unready for three minutes while every other container is Ready. The same failure in any
-other container is `unknown`, except image errors, which are `environment`. The js-sdk candidate is npm packages, so
-no container runs a candidate image and this lane never reports `candidate` from pod evidence.
+A pod failure is `candidate` only when the failing container runs the candidate: a crash loop, an OOM kill, an image
+error, or staying unready for three minutes while every other container is Ready. A container runs the candidate when
+it runs a candidate image or, in the consensus-node lane, when it is the `root-container` of a network node pod, where
+Solo installs the candidate build. The same failure in any other container is `unknown`, except image errors, which
+are `environment`. The js-sdk candidate is npm packages, so no container runs it and that lane never reports
+`candidate` from pod evidence.
 
 ## Test
 
