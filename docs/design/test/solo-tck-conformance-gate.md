@@ -149,6 +149,7 @@ distributed from its Git ref.
 | `solo-version`           | no                        | Default: the kit's pinned Solo release. A supported release or a full Solo commit SHA (§5.2) |
 | `consensus-node-version`, `mirror-node-version`, `block-node-version`, `relay-version`, `explorer-version` | no | Companion overrides (§5.3). Not allowed for the lane's own component |
 | `companion-builds` | no | JSON manifest of branch-built companions, as defined below |
+| `artifact-name` | no | Name of the uploaded evidence (§4.2). Needed when one workflow run calls the kit more than once |
 
 **Branch-built companions:** `companion-builds` is an optional path to a JSON manifest. It supplies built
 companions in addition to the lane's candidate. Schema version 1 uses this shape:
@@ -207,7 +208,8 @@ and so on ([`mirror-node-module-images.ts`](https://github.com/hiero-ledger/solo
 | `reason`      | empty on a pass; `candidate`, `solo`, `invalid`, `environment`, `kit` or `unknown` (§10.2) |
 | `result-file` | path of `tck-result.json`                                                     |
 
-The kit uploads these files as the artifact `solo-tck-<component>-<run attempt>`:
+The kit uploads these files as the artifact `solo-tck-<component>-<run attempt>`, or under `artifact-name` when the
+caller sets it:
 
 - `tck-result.json`: a `schemaVersion` integer, starting at 1; kit version, lane, outcome, reason, failed stage and probe; requested versions (inputs, defaults
   and overrides); observed versions (every container image from `kubectl`, the chart versions Solo records); the
@@ -382,7 +384,9 @@ The Solo release workflow must establish:
 1. Identify the exact kit ref, metadata, Solo artifacts and supported list being verified.
 2. Run every implemented lane against every supported Solo release with released components as candidates. Verify
    identity using the same archive/build contract as callers; no untested retagging substitutes for a real build.
-3. Run the negative controls. Each must fail with the expected reason:
+3. Run the negative controls. Each must fail with the expected exit code and reason, and with an error naming the
+   rejection the control is for. Several controls share exit 2 `invalid`, so a control that failed for an unrelated
+   reason would otherwise pass:
 
    | Control                                      | Expected        |
    | -------------------------------------------- | --------------- |
@@ -774,14 +778,12 @@ A new workflow next to MN's `acceptance.yaml`, which stays as it is (the kit add
 # hiero-mirror-node: .github/workflows/solo-tck.yaml
 name: Solo TCK
 
+# No paths filter: a required check must report on every pull request (tck/ADOPTION.md).
 on:
   pull_request:
     branches:
       - "main"
       - "release/**"
-    paths-ignore:
-      - "docs/**"
-      - "**.md"
   push:
     branches:
       - "main"
@@ -952,7 +954,8 @@ Every lane goes through the same steps:
 2. The component team adds the job as a non-required check.
 3. Observation: at least 10 working days and 20 runs on PRs and `main`, with no false red (a red that no fix to the
    candidate would clear), and a 90th percentile full-workflow time under 30 minutes.
-4. The component team asks CI and release engineering to make it required, with the bypass group from §10.5.
+4. The component team asks CI and release engineering to make it required in a ruleset dedicated to the lane, whose
+   only bypass actor is the bypass group from §10.5.
 
 Delivery starts with `js-sdk`, followed by `mirror-node`. The Solo team owns the runner and lane implementations;
 component teams own caller workflows and adoption. Individual assignments and delivery dates belong in the linked
@@ -960,7 +963,7 @@ implementation issues.
 
 | Lane             | Kit lane: build and fix | Caller workflow       | Decides "required" | Ruleset change                      | First triage           |
 | ---------------- | ----------------------- | --------------------- | ------------------ | ----------------------------------- | ---------------------- |
-| `js-sdk`         | Solo team | SDK team | SDK team         | hiero-sdk-js admins (ruleset 650010) | SDK team               |
+| `js-sdk`         | Solo team | SDK team | SDK team         | hiero-sdk-js admins                 | SDK team               |
 | `mirror-node`    | Solo team | MN team               | MN team            | CI and release engineering          | MN team                |
 | `relay`          | Solo team               | Relay team            | Relay team         | CI and release engineering          | Relay team             |
 | `consensus-node` | Solo team               | CN team               | CN team            | CI and release engineering          | CN team                |

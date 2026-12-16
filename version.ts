@@ -134,25 +134,28 @@ export const MINIMUM_BLOCK_NODE_VERSION_FOR_16_SLOT_BLOCK_PROOF: string = 'v0.41
 // Consensus node v0.79 hashes blocks and state with SHA-256 instead of SHA-384. Block node 0.45+ only
 // accepts SHA-256 block hashes (it rejects a SHA-384 block with UNSUPPORTED_STREAM_FORMAT), so the consensus
 // and block node form a matched pair. Mirror node 0.166+ is needed to consume them: per the block node's
-// version-compatibility doc, an older mirror node cannot verify the TSS block proofs of a v0.79.0+ consensus node. There is
-// deliberately no '-0' suffix on the consensus node bound: v0.79.0-rc.2 is the first build that hashes with
-// SHA-256 (blockStream.digestType and Cryptography.DEFAULT_DIGEST_TYPE), the earlier v0.79.0 pre-releases still
-// hash with SHA-384, and v0.80.0 pre-releases sort above v0.79.0 and do hash with SHA-256.
-export const MINIMUM_CN_VERSION_FOR_SHA256_HASHING: string = 'v0.79.0';
+// version-compatibility doc, an older mirror node cannot verify the TSS block proofs of a v0.79.0+ consensus node. There was
+// more than one release line in flight: the first builds with SHA-256 and TSS-Nova are 0.79.0-rc.2
+// and 0.80.0-alpha.4 respectively. BlockProofVersions accounts for both release lines.
+export const MINIMUM_CN_VERSION_FOR_SHA256_HASHING: string = 'v0.79.0-rc.2';
+export const MINIMUM_CN_080_VERSION_FOR_TSS_NOVA: string = 'v0.80.0-alpha.4';
 export const MINIMUM_BLOCK_NODE_VERSION_FOR_SHA256_HASHING: string = 'v0.45.0-0';
 export const MINIMUM_MIRROR_NODE_VERSION_FOR_SHA256_HASHING: string = 'v0.166.0-0';
 
+// First GA block node with Nova. BlockProofVersions also recognizes its Nova prerelease builds.
+export const MINIMUM_BLOCK_NODE_VERSION_FOR_TSS_NOVA: string = 'v0.45.0';
+
 // Consensus node v0.79.0 adopts the TSS-Nova library (hedera-cryptography 3.23.0, first in v0.79.0-rc.2), which
 // does not convert existing keys or proofs, so a network on an older version cannot be upgraded across this
-// boundary; it has to be redeployed. No '-0' suffix, for the same reason as MINIMUM_CN_VERSION_FOR_SHA256_HASHING.
-export const CN_VERSION_REQUIRING_REDEPLOY: string = 'v0.79.0';
+// boundary; it has to be redeployed.
+export const CN_VERSION_REQUIRING_REDEPLOY: string = MINIMUM_CN_VERSION_FOR_SHA256_HASHING;
 
 // hiero-consensus-node#27506 adopts the TSS-Nova library, which embeds the WRAPS proving parameters, so from
 // this version the consensus node needs no proving key: Solo no longer downloads it, copies it into the pods,
 // or sets tss.wrapsEnabled and TSS_LIB_WRAPS_ARTIFACTS_PATH, which the node no longer reads. The node instead
 // builds the genesis WRAPS proof itself, which peaks at about 3 GiB of native memory, so this is also the
 // version from which one-shot lifts the small-memory container limit (see helm-overrides-wraps-proving.yaml).
-export const MINIMUM_CN_VERSION_FOR_EMBEDDED_WRAPS_PARAMETERS: string = 'v0.79.0';
+export const MINIMUM_CN_VERSION_FOR_EMBEDDED_WRAPS_PARAMETERS: string = CN_VERSION_REQUIRING_REDEPLOY;
 
 export function getSoloVersion(): Version {
   // In SEA mode the bootstrap (sea/sea-main.template.cjs) sets SOLO_SEA_VERSION before any
