@@ -104,6 +104,19 @@ export class Probe {
     return Probe.CANDIDATE_PROBES[lane]?.includes(probe) ? 'candidate' : 'unknown';
   }
 
+  // A local port the kit forwarded, as the run configuration records it: absent when the lane forwards none, and
+  // otherwise only ever a TCP port number, so no other value from the file reaches a probe's address.
+  static localPort(configuration, key) {
+    const value = configuration[key];
+    if (value === undefined) {
+      return;
+    }
+    if (!Number.isInteger(value) || value < 1 || value > 65_535) {
+      throw new Failure('kit', `Run configuration ${key} is not a port: ${JSON.stringify(value)}`);
+    }
+    return value;
+  }
+
   // A Mirror Node timestamp, `<seconds>.<nanoseconds>`, as nanoseconds.
   static timestamp(value) {
     const [seconds, nanos = ''] = String(value).split('.');
@@ -207,7 +220,7 @@ export class Probe {
 async function worker(mode, directory) {
   const configuration = JSON.parse(readFileSync(path.join(directory, 'configuration.json'), 'utf8'));
   // The kit's own forward to the candidate's HTTP relay, opened for the relay lane's probe and load stages.
-  const relayUrl = `http://127.0.0.1:${configuration.relayHttpPort}`;
+  const relayUrl = `http://127.0.0.1:${Probe.localPort(configuration, 'relayHttpPort')}`;
   const sdk = await import(pathToFileURL(configuration.sdkEntry).href);
   const stateFile = path.join(directory, 'account.json');
   const evidenceFile = path.join(directory, 'probe-results.json');
@@ -259,8 +272,9 @@ async function worker(mode, directory) {
       .setOperator(account, key)
       .setMaxAttempts(10)
       .setRequestTimeout(15_000);
-    if (configuration.mirrorGrpcPort) {
-      value.setMirrorNetwork([`127.0.0.1:${configuration.mirrorGrpcPort}`]);
+    const mirrorGrpcPort = Probe.localPort(configuration, 'mirrorGrpcPort');
+    if (mirrorGrpcPort) {
+      value.setMirrorNetwork([`127.0.0.1:${mirrorGrpcPort}`]);
     }
     return value;
   };
@@ -379,14 +393,24 @@ async function worker(mode, directory) {
     });
     await timed(checks, 'blocks', async () => {
       const first = RelayClient.quantity(await RelayClient.call(relayUrl, 'eth_blockNumber'), 'eth_blockNumber');
-      const later = await RelayClient.until(
-        relayUrl,
-        'eth_blockNumber',
-        [],
-        value => RelayClient.quantity(value, 'eth_blockNumber') > first,
-        `advance past block ${first}`,
+      // An idle network closes no record file, so no block follows; a transfer every few seconds makes them. A record
+      // file closes only when a transaction lands in a later period, so one transfer alone may not be enough.
+      const end = Date.now() + 60_000;
+      let transfers = 0;
+      let last = first;
+      while (Date.now() < end) {
+        await transfer(1);
+        transfers++;
+        await delay(2500);
+        last = RelayClient.quantity(await RelayClient.call(relayUrl, 'eth_blockNumber'), 'eth_blockNumber');
+        if (last > first) {
+          return {first: first.toString(), later: last.toString(), transfers};
+        }
+      }
+      throw new Failure(
+        'candidate',
+        `Relay eth_blockNumber stayed at ${last} for 60000ms while ${transfers} transfers reached consensus`,
       );
-      return {first: first.toString(), later: BigInt(later).toString()};
     });
     // The probe SDK depends on ethers, so the signer is the one Solo's own installation ships.
     const {Wallet, Transaction} = createRequire(configuration.sdkEntry)('ethers');
@@ -421,7 +445,9 @@ async function worker(mode, directory) {
       }
       return {accountId: id, address: wallet.address};
     });
-    const subscription = await RelayClient.subscribe(`ws://127.0.0.1:${configuration.relayWebSocketPort}`);
+    const subscription = await RelayClient.subscribe(
+      `ws://127.0.0.1:${Probe.localPort(configuration, 'relayWebSocketPort')}`,
+    );
     try {
       checks.subscription = {id: subscription.subscription};
       let sent;
@@ -497,7 +523,7 @@ async function worker(mode, directory) {
   // transfer. The Block Node serves a block only after it has verified it (block-node lane spec P7).
   const blockNodeProbes = async () => {
     const checks = (evidence.blockNode = {});
-    const port = configuration.blockNodePort;
+    const port = Probe.localPort(configuration, 'blockNodePort');
     const call = async operation => {
       try {
         return await operation();

@@ -56,16 +56,19 @@ async function listen(server, context) {
   return server.address().port;
 }
 
-// A JSON-RPC endpoint answering each method from `answers`: a value, or a function of the call count.
+// A JSON-RPC endpoint answering each method from `answers`: a value, or a function of the call count. Methods are
+// looked up in Maps, so a request's method name never addresses an object property.
 async function relay(context, answers) {
-  const calls = {};
+  const calls = new Map();
+  const replies = new Map(Object.entries(answers));
   const server = createServer((request, response) => {
     let body = '';
     request.on('data', chunk => (body += chunk));
     request.on('end', () => {
       const {id, method} = JSON.parse(body);
-      calls[method] = (calls[method] ?? 0) + 1;
-      const answer = typeof answers[method] === 'function' ? answers[method](calls[method]) : answers[method];
+      calls.set(method, (calls.get(method) ?? 0) + 1);
+      const reply = replies.get(method);
+      const answer = typeof reply === 'function' ? reply(calls.get(method)) : reply;
       response.setHeader('content-type', 'application/json');
       response.end(JSON.stringify({jsonrpc: '2.0', id, ...answer}));
     });
@@ -182,7 +185,7 @@ test('JSON-RPC answers are checked, and an error or a missing result names the c
     await RelayClient.until(url, 'eth_blockNumber', [], value => BigInt(value) > 11n, 'advance past block 11'),
     '0xc',
   );
-  assert.equal(calls.eth_blockNumber, 3);
+  assert.equal(calls.get('eth_blockNumber'), 3);
   await assert.rejects(
     RelayClient.call(url, 'eth_gasPrice'),
     failure('candidate', /eth_gasPrice returned error -32603: boom/),
@@ -263,4 +266,12 @@ test('the relay lane names the candidate only for its own probes, and the EVM se
     Contract.redact(`solo ledger account create --ecdsa-private-key 0x${'ab'.repeat(32)} --set-alias`),
     'solo ledger account create --ecdsa-private-key <REDACTED_TEST_KEY> --set-alias',
   );
+});
+
+test('a forwarded port reaches a probe address only as a TCP port number', () => {
+  assert.equal(Probe.localPort({relayHttpPort: 41_234}, 'relayHttpPort'), 41_234);
+  assert.equal(Probe.localPort({}, 'relayHttpPort'), undefined);
+  for (const value of ['41234', '41234@evil.example', 0, 65_536, 1.5, null]) {
+    assert.throws(() => Probe.localPort({relayHttpPort: value}, 'relayHttpPort'), failure('kit'));
+  }
 });
