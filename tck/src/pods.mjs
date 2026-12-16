@@ -14,9 +14,11 @@ export class PodState {
   pullFailures = new Map();
   unreadySince = new Map();
 
-  // Images whose containers run the candidate; none when the candidate is not a container image (js-sdk).
-  constructor(candidateImages = []) {
+  // Images whose containers run the candidate; none when the candidate is not a container image (js-sdk). A
+  // candidate installed into another image (consensus-node) is named by its pods' labels and its container instead.
+  constructor(candidateImages = [], candidateContainers = []) {
     this.candidateImages = new Set(candidateImages.map(image => PodState.#reference(image)));
+    this.candidateContainers = candidateContainers;
   }
 
   // The runtime may report an image with the implicit Docker Hub prefixes its spec omitted.
@@ -26,8 +28,15 @@ export class PodState {
       .replace(/^library\//, '');
   }
 
-  #candidate(...images) {
-    return images.some(image => image && this.candidateImages.has(PodState.#reference(image)));
+  #candidate(pod, name, ...images) {
+    return (
+      images.some(image => image && this.candidateImages.has(PodState.#reference(image))) ||
+      this.candidateContainers.some(
+        container =>
+          container.name === name &&
+          Object.entries(container.labels).every(([key, value]) => pod.metadata.labels?.[key] === value),
+      )
+    );
   }
 
   observe(event, now = Date.now()) {
@@ -56,7 +65,9 @@ export class PodState {
     const containers = [...(pod.status?.initContainerStatuses || []), ...(pod.status?.containerStatuses || [])];
     const candidates = new Set(
       specs
-        .filter(spec => this.#candidate(spec.image, containers.find(status => status.name === spec.name)?.image))
+        .filter(spec =>
+          this.#candidate(pod, spec.name, spec.image, containers.find(status => status.name === spec.name)?.image),
+        )
         .map(spec => spec.name),
     );
     const unready = [];
@@ -108,6 +119,8 @@ export class PodState {
       phase: pod.status?.phase,
       // The workload a pod belongs to, as its chart labels it; P3 identifies Mirror Node modules by it.
       component: pod.metadata.labels?.['app.kubernetes.io/component'],
+      // P3 identifies Relay and Block Node workloads by the release labels Solo selects them with.
+      labels: pod.metadata.labels ?? {},
       ready:
         pod.status?.phase === 'Succeeded' ||
         pod.status?.conditions?.some(condition => condition.type === 'Ready' && condition.status === 'True'),
@@ -241,8 +254,8 @@ export class PodWatcher {
     return {cpuCores: cores, memoryBytes: Number(match[1]) * scale};
   }
 
-  constructor(runtime, onFailure, candidateImages = []) {
-    this.state = new PodState(candidateImages);
+  constructor(runtime, onFailure, candidateImages = [], candidateContainers = []) {
+    this.state = new PodState(candidateImages, candidateContainers);
     this.runtime = runtime;
     this.onFailure = error => {
       if (!this.error) {
@@ -373,6 +386,17 @@ export class PodWatcher {
       } catch {
         break; /* Watcher was stopped. */
       }
+    }
+  }
+
+  // Waits until every pod is Ready or `timeout` passes, for a workload Solo does not wait for before it returns (the
+  // Relay's WebSocket server). Whatever is still unready at the end fails stability with its own reason.
+  async settle(timeout = READY_GRACE + 5000) {
+    const end = Date.now() + timeout;
+    await this.snapshot();
+    while (this.state.notReady() && Date.now() < end && !this.error) {
+      await delay(Math.min(2000, end - Date.now()));
+      await this.snapshot();
     }
   }
 

@@ -16,12 +16,24 @@ const VERSION = /^\d+\.\d+\.\d+(?:-[\da-zA-Z.-]+)?$/;
 // A development Solo commit for controls that fail before Solo is fetched. A commit skips the supported-list check, so
 // these controls never depend on the `default` the release is about to write, and the commit itself is never fetched.
 const CONTROL_SOLO_COMMIT = '0'.repeat(40);
+// An image-built candidate's four inputs. Their files are never read: each control using them fails on the inputs alone.
+const CONTROL_IMAGE_INPUTS = directory => [
+  '--candidate-version',
+  '0.0.0-tck.0.0',
+  '--candidate-image',
+  'registry.example/candidate:0.0.0-tck.0.0',
+  '--candidate-archive',
+  path.join(directory, 'images.tar'),
+  '--candidate-chart-dir',
+  path.join(directory, 'charts'),
+];
 
 export class Release {
   // Negative controls for the implemented lanes (§6.4 step 3). Each must fail with its exit code and reason, and with
   // its own error: every control here fails `invalid`, so the reason alone cannot tell one rejection from another.
-  // `arguments` receives an empty directory for the control's inputs. The rows that need a deployment arrive with
-  // the lane runs that exercise them, and the module-image rows with the MN lane.
+  // `arguments` receives an empty directory for the control's inputs. A control without a `lane` runs the js-sdk lane
+  // with the released SDK as its candidate; one with a `lane` supplies that lane's inputs itself. The controls that
+  // need a deployment are proven by the lane runs and the lane unit tests.
   static CONTROLS = [
     {
       name: 'An unsupported Solo version',
@@ -58,6 +70,52 @@ export class Release {
       exit: 2,
       reason: 'invalid',
       error: /^Invalid companion-builds: components\[0\]\.buildPath .*absent has no apps\/\*\.jar$/,
+    },
+    {
+      name: 'A relay-version override in the relay lane',
+      lane: 'relay',
+      arguments: directory => [
+        '--solo-version',
+        CONTROL_SOLO_COMMIT,
+        ...CONTROL_IMAGE_INPUTS(directory),
+        '--relay-version',
+        '0.82.0',
+      ],
+      exit: 2,
+      reason: 'invalid',
+      error: /^--relay-version would override the relay candidate/,
+    },
+    {
+      name: 'A block-node-version override in the block-node lane',
+      lane: 'block-node',
+      arguments: directory => [
+        '--solo-version',
+        CONTROL_SOLO_COMMIT,
+        ...CONTROL_IMAGE_INPUTS(directory),
+        '--block-node-version',
+        '0.47.0',
+      ],
+      exit: 2,
+      reason: 'invalid',
+      error: /^--block-node-version would override the block-node candidate/,
+    },
+    {
+      name: 'A consensus-node candidate build with no jars',
+      lane: 'consensus-node',
+      arguments: directory => {
+        mkdirSync(path.join(directory, 'data'));
+        return [
+          '--solo-version',
+          CONTROL_SOLO_COMMIT,
+          '--candidate-version',
+          '0.0.0-tck.0.0',
+          '--candidate-build-path',
+          path.join(directory, 'data'),
+        ];
+      },
+      exit: 2,
+      reason: 'invalid',
+      error: /^Invalid candidate inputs: candidate\.buildPath .*data has no apps\/\*\.jar$/,
     },
   ];
 
@@ -220,16 +278,12 @@ export class Release {
         const runnerTemporary = path.join(temporary, 'run');
         mkdirSync(inputs);
         mkdirSync(runnerTemporary);
+        const lane = control.lane
+          ? ['--component', control.lane]
+          : ['--component', 'js-sdk', '--candidate-packages', candidatePackages];
         const run = spawnSync(
           process.execPath,
-          [
-            path.join(kit, 'src/run.mjs'),
-            '--component',
-            'js-sdk',
-            '--candidate-packages',
-            candidatePackages,
-            ...control.arguments(inputs),
-          ],
+          [path.join(kit, 'src/run.mjs'), ...lane, ...control.arguments(inputs)],
           {env: {...environment, RUNNER_TEMP: runnerTemporary}, shell: false, encoding: 'utf8', timeout: 120_000},
         );
         const file = /Result: (.+tck-result\.json)/.exec(run.stdout ?? '')?.[1];

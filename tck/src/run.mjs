@@ -13,14 +13,45 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {Contract, Failure, EXIT, LANES, LIMITS, REPORT_ONLY, SCHEMA_VERSION, UNKNOWN_LANE} from './contract.mjs';
+import {
+  Contract,
+  Failure,
+  EXIT,
+  LANES,
+  LIMITS,
+  REPORT_ONLY,
+  SCHEMA_VERSION,
+  UNKNOWN_LANE,
+  VERSION_INPUTS,
+} from './contract.mjs';
 import {Processes} from './process.mjs';
 import {Packages} from './packages.mjs';
-import {Companions} from './companions.mjs';
+import {CONSENSUS_NODE_CONTAINER, Companions} from './companions.mjs';
 import {PodWatcher} from './pods.mjs';
 
 const kit = fileURLToPath(new URL('..', import.meta.url));
 const version = JSON.parse(readFileSync(path.join(kit, 'package.json'), 'utf8')).version;
+// The service port each lane's probes reach that has no fixed one-shot port, and the probe configuration key the
+// forwarded local port is written to. A service is found by name, or as the one service its labels select.
+const TUNNELS = {
+  'mirror-node': {
+    label: 'mirror gRPC',
+    selector: 'app.kubernetes.io/component=grpc',
+    exclude: name => name.endsWith('-streaming'),
+    port: 'grpc',
+    key: 'mirrorGrpcPort',
+  },
+  relay: {
+    label: 'Relay WebSocket',
+    selector: 'app.kubernetes.io/instance=relay-1,app.kubernetes.io/name=ws',
+    port: 'websocket',
+    key: 'relayWebSocketPort',
+  },
+  'block-node': {label: 'Block Node gRPC', service: 'block-node-1', port: 40_840, key: 'blockNodePort'},
+};
+// The Block Node service Solo points the Mirror Node importer at, and the importer values that say so.
+const BLOCK_NODE_SERVICE = 'block-node-1';
+const BLOCK_NODE_PORT = 40_840;
 
 async function run(arguments_) {
   const root = mkdtempSync(path.join(process.env.RUNNER_TEMP || tmpdir(), 'solo-tck-'));
@@ -59,6 +90,8 @@ async function run(arguments_) {
           'SKIP_NODE_PING',
           'CONSENSUS_NODE_VERSION',
           'MIRROR_NODE_VERSION',
+          'BLOCK_NODE_VERSION',
+          'RELAY_VERSION',
         ].includes(name),
     ),
   );
@@ -115,37 +148,103 @@ async function run(arguments_) {
       result.stages[name] = {milliseconds: Date.now() - before};
     }
   };
-  const mirrorGrpcTunnel = async () => {
+  const forward = async spec => {
     let services;
     try {
-      services = JSON.parse(
-        await execute('kubectl', [
-          'get',
-          'services',
-          '-n',
-          'solo-tck',
-          '-l',
-          'app.kubernetes.io/component=grpc',
-          '-o',
-          'json',
-        ]),
-      ).items.filter(item => !item.metadata.name.endsWith('-streaming'));
+      services = spec.service
+        ? JSON.parse(
+            await execute('kubectl', [
+              'get',
+              'services',
+              '-n',
+              'solo-tck',
+              '--field-selector',
+              `metadata.name=${spec.service}`,
+              '-o',
+              'json',
+            ]),
+          ).items
+        : JSON.parse(
+            await execute('kubectl', ['get', 'services', '-n', 'solo-tck', '-l', spec.selector, '-o', 'json']),
+          ).items.filter(item => !spec.exclude?.(item.metadata.name));
     } catch (error) {
-      throw new Failure('environment', `Cannot list the mirror gRPC service: ${error.message}`, {cause: error});
+      throw new Failure('environment', `Cannot list the ${spec.label} service: ${error.message}`, {cause: error});
     }
-    const port = services[0]?.spec.ports.find(entry => entry.name === 'grpc')?.port;
+    const port = services[0]?.spec.ports.find(entry => entry.name === spec.port || entry.port === spec.port)?.port;
     if (services.length !== 1 || !port) {
-      // P3 proved the gRPC module runs, so a missing or ambiguous service comes from the candidate's chart.
+      // P3 proved the workload runs, so a missing or ambiguous service comes from the candidate's chart.
       throw new Failure(
         'candidate',
-        `Expected one mirror gRPC service with a grpc port, found ${services.map(item => item.metadata.name).join(', ') || 'none'}`,
+        `Expected one ${spec.label} service with a ${spec.port} port, found ${services.map(item => item.metadata.name).join(', ') || 'none'}`,
       );
     }
     const tunnel = await Processes.forward(`service/${services[0].metadata.name}`, port, {...runtime, timeout: 20_000});
-    result.observed.mirrorGrpc = {service: services[0].metadata.name, port};
-    probeConfiguration.mirrorGrpcPort = tunnel.port;
+    result.observed[spec.key] = {service: services[0].metadata.name, port};
+    probeConfiguration[spec.key] = tunnel.port;
     writeProbeConfiguration();
     return tunnel;
+  };
+  // Solo, not the candidate, creates the NodePort the HTTP relay is reached on.
+  const relayNodePort = async () => {
+    const services = JSON.parse(
+      await execute('kubectl', [
+        'get',
+        'services',
+        '-n',
+        'solo-tck',
+        '--field-selector',
+        'metadata.name=one-shot-relay-nodeport',
+        '-o',
+        'json',
+      ]),
+    ).items;
+    if (services.length !== 1) {
+      throw new Failure('solo', 'Solo did not create the one-shot-relay-nodeport service', {probe: 'P7'});
+    }
+  };
+  // With a block node, Solo turns the importer's record download off and points it at the Block Node, so the mirror
+  // read-back can only arrive through the candidate (design §7.3). A deployment wired otherwise proves nothing.
+  const blockNodeWiring = async () => {
+    let values;
+    try {
+      values = JSON.parse(await execute('helm', ['get', 'values', 'mirror-1', '-n', 'solo-tck', '-o', 'json']));
+    } catch (error) {
+      throw new Failure('environment', `Cannot read the Mirror Node release values: ${error.message}`, {cause: error});
+    }
+    const importer = values?.importer?.config?.hiero?.mirror?.importer;
+    const endpoints = (importer?.block?.nodes ?? []).flatMap(node => node.endpoints ?? []);
+    const host = new RegExp(String.raw`^${BLOCK_NODE_SERVICE}\.solo-tck\.svc\.`);
+    const problems = [
+      importer?.downloader?.record?.enabled !== false && 'the importer record download is not turned off',
+      (importer?.block?.nodes?.length !== 1 ||
+        endpoints.length !== 1 ||
+        !host.test(endpoints[0].host) ||
+        endpoints[0].port !== BLOCK_NODE_PORT) &&
+        `the importer's block nodes are ${JSON.stringify(importer?.block?.nodes ?? [])}, not only ${BLOCK_NODE_SERVICE}:${BLOCK_NODE_PORT}`,
+    ].filter(Boolean);
+    const slices = JSON.parse(
+      await execute('kubectl', [
+        'get',
+        'endpointslices',
+        '-n',
+        'solo-tck',
+        '-l',
+        `kubernetes.io/service-name=${BLOCK_NODE_SERVICE}`,
+        '-o',
+        'json',
+      ]),
+    ).items;
+    const backends = slices.flatMap(slice => slice.endpoints ?? []).map(endpoint => endpoint.targetRef?.name);
+    const candidatePods = new Set(result.candidate.observed.containers.map(container => container.pod));
+    if (backends.length === 0 || !backends.every(name => candidatePods.has(name))) {
+      problems.push(`service ${BLOCK_NODE_SERVICE} reaches ${backends.join(', ') || 'no pod'}, not only the candidate`);
+    }
+    result.observed.blockNodeWiring = {endpoints, backends};
+    if (problems.length > 0) {
+      throw new Failure('solo', `Solo did not wire the Mirror Node importer to the candidate: ${problems.join('; ')}`, {
+        probe: 'P7',
+      });
+    }
   };
   const readProbes = () => {
     const file = path.join(state, 'probe-results.json');
@@ -158,6 +257,10 @@ async function run(arguments_) {
   try {
     options = Contract.inputs(arguments_, JSON.parse(readFileSync(path.join(kit, 'solo-versions.json'), 'utf8')));
     result.lane = options.component;
+    if (LANES[options.component].blockNode) {
+      // One-shot deploys a block node only with this variable until it has a flag for it (design §15).
+      environment.ONE_SHOT_WITH_BLOCK_NODE = 'true';
+    }
     result.requested = options;
     await stage('setup', LIMITS.setup, async () => {
       const before = Date.now();
@@ -176,8 +279,10 @@ async function run(arguments_) {
         result.candidate = await Companions.candidate(options.component, options, {...runtime, timeout: remaining()});
       }
       mark('P1', before);
-      if (process.versions.node.split('.', 1)[0] !== '22' || !['linux', 'darwin'].includes(process.platform)) {
-        throw new Failure('environment', 'This lane requires Node 22.x on Linux or macOS.');
+      // The relay lane's WebSocket client is Node's own, stable from 22.4.
+      const [major, minor] = process.versions.node.split('.').map(Number);
+      if (major !== 22 || minor < 4 || !['linux', 'darwin'].includes(process.platform)) {
+        throw new Failure('environment', 'This lane requires Node 22.4 or a later 22.x on Linux or macOS.');
       }
       const docker = JSON.parse(await execute('docker', ['info', '--format', '{{json .}}']));
       if (docker.NCPU < 6 || docker.MemTotal < 12 * 1024 ** 3) {
@@ -277,6 +382,7 @@ async function run(arguments_) {
         soloBinary,
         candidateSha:
           process.env.GITHUB_SHA || result.candidates?.['@hiero-ledger/sdk'].integrity || result.candidate.version,
+        candidateVersion: result.candidate?.version,
       };
       writeProbeConfiguration();
     });
@@ -313,6 +419,7 @@ async function run(arguments_) {
         runtime,
         error => controller.abort(error),
         result.candidate?.artifacts.image?.images ?? [],
+        result.candidate?.artifacts.buildPath ? [CONSENSUS_NODE_CONTAINER] : [],
       );
       watcher.start();
       const commandArguments = [
@@ -325,12 +432,12 @@ async function run(arguments_) {
         'solo-tck',
         '--namespace',
         'solo-tck',
-        `--deploy-explorer=${LANES[options.component].explorer}`,
-        '--deploy-relay=false',
+        `--deploy-explorer=${LANES[options.component].explorer === true}`,
+        `--deploy-relay=${LANES[options.component].relay === true}`,
         '--metrics-server',
         '--quiet-mode',
       ];
-      for (const flag of ['consensus-node-version', 'mirror-node-version']) {
+      for (const flag of Object.values(VERSION_INPUTS)) {
         if (options[flag]) {
           commandArguments.push(`--${flag}`, options[flag]);
         }
@@ -365,7 +472,8 @@ async function run(arguments_) {
         throw new Failure(reason, messages[reason] || error.message, {cause: error});
       }
       mark('P2', before);
-      await watcher.snapshot();
+      // Solo returns once the workloads it waits for are Ready; the Relay's WebSocket server is not one of them.
+      await watcher.settle();
       watcher.state.deployed();
       result.observed = {pods: [...watcher.state.pods.values()]};
       // Solo records deployed chart versions in its own remote configuration.
@@ -397,14 +505,23 @@ async function run(arguments_) {
       ['load', LIMITS.load],
     ]) {
       await stage(mode, limit, async () => {
-        // The mirror gRPC module has no fixed one-shot port, so the kit forwards one for the subscription probe.
-        const tunnel = mode === 'probes' && options.component === 'mirror-node' ? await mirrorGrpcTunnel() : undefined;
+        if (mode === 'probes' && options.component === 'relay') {
+          await relayNodePort();
+        }
+        if (mode === 'probes' && options.component === 'block-node') {
+          await blockNodeWiring();
+        }
+        // A service the lane probes that has no fixed one-shot port gets a forwarded one.
+        const tunnel =
+          mode === 'probes' && TUNNELS[options.component] ? await forward(TUNNELS[options.component]) : undefined;
         try {
           await execute(process.execPath, [path.join(kit, 'src/probe.mjs'), mode, state]);
         } catch (error) {
           readProbes();
           if (!watcher.error && tunnel?.closed) {
-            throw new Failure('environment', `Mirror gRPC port-forward ${tunnel.exit}`, {cause: error});
+            throw new Failure('environment', `${TUNNELS[options.component].label} port-forward ${tunnel.exit}`, {
+              cause: error,
+            });
           }
           throw (
             watcher.error ||
