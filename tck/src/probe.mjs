@@ -453,7 +453,7 @@ async function worker(mode, directory) {
       let sent;
       let receipt;
       await timed(checks, 'transfer', async () => {
-        const to = `0x${account.toSolidityAddress()}`;
+        const to = `0x${account.toEvmAddress()}`;
         const nonce = RelayClient.quantity(
           await RelayClient.call(relayUrl, 'eth_getTransactionCount', [wallet.address, 'latest']),
           'eth_getTransactionCount',
