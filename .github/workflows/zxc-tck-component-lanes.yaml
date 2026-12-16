@@ -1,0 +1,160 @@
+# SPDX-License-Identifier: Apache-2.0
+name: 'ZXC: TCK Component Lanes (Temporary)'
+# TEMPORARY: remove before merging the #6517 pull request. It proves the relay, block-node and consensus-node lanes end
+# to end on Linux before their component callers exist (#6532). Each candidate stands in for a branch build with the
+# released artifacts of Solo's default version: the relay and block node images with their release chart checkouts,
+# and the consensus node release build's data folder. The retag job is the block node's build-not-retag negative
+# control: a released image retagged to another version must fail with reason candidate.
+on:
+  pull_request:
+    paths:
+      - tck/**
+      - .github/workflows/zxc-tck-component-lanes.yaml
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RELAY_TAG: 0.82.0
+  BLOCK_NODE_TAG: 0.47.0
+  CONSENSUS_NODE_TAG: 0.79.2
+
+jobs:
+  lane:
+    name: ${{ matrix.name }}
+    runs-on: hiero-solo-linux-large
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: relay lane
+            lane: relay
+            expect: pass
+          - name: block-node lane
+            lane: block-node
+            expect: pass
+          - name: consensus-node lane
+            lane: consensus-node
+            expect: pass
+          - name: block-node retag control
+            lane: block-node
+            retag: true
+            expect: candidate
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Use Node 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Setup Kind
+        uses: $/.github/actions/setup-kind
+        with:
+          version: 'v0.29.0'
+          kubectl-version: 'v1.32.2'
+
+      - name: Install Task
+        uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
+        with:
+          version: 3.49.1
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pack Solo From This Branch
+        run: |
+          set -euo pipefail
+          npm ci
+          task build
+          mkdir -p "${RUNNER_TEMP}/solo-candidate"
+          npm pack --pack-destination "${RUNNER_TEMP}/solo-candidate"
+          echo "SOLO_TARBALL=$(ls "${RUNNER_TEMP}"/solo-candidate/*.tgz)" >> "${GITHUB_ENV}"
+
+      - name: Prepare the Candidate
+        env:
+          LANE: ${{ matrix.lane }}
+          RETAG: ${{ matrix.retag }}
+        run: |
+          set -euo pipefail
+          platform="linux/$(docker version --format '{{.Server.Arch}}')"
+          case "${LANE}" in
+            relay)
+              git clone --depth 1 --branch "v${RELAY_TAG}" https://github.com/hiero-ledger/hiero-json-rpc-relay.git \
+                "${RUNNER_TEMP}/component"
+              image="ghcr.io/hiero-ledger/hiero-json-rpc-relay:${RELAY_TAG}"
+              docker pull --quiet "${image}"
+              echo "CANDIDATE_VERSION=${RELAY_TAG}" >> "${GITHUB_ENV}"
+              ;;
+            block-node)
+              git clone --depth 1 --branch "v${BLOCK_NODE_TAG}" https://github.com/hiero-ledger/hiero-block-node.git \
+                "${RUNNER_TEMP}/component"
+              image="ghcr.io/hiero-ledger/hiero-block-node-solo-dev:${BLOCK_NODE_TAG}"
+              docker pull --quiet "${image}"
+              version="${BLOCK_NODE_TAG}"
+              if [[ "${RETAG}" == "true" ]]; then
+                # A released image under another tag: the version it was built with no longer matches its tag.
+                version="0.47.1-tck.ci.${GITHUB_RUN_NUMBER}"
+                docker tag "${image}" "${image%:*}:${version}"
+                image="${image%:*}:${version}"
+              fi
+              echo "CANDIDATE_VERSION=${version}" >> "${GITHUB_ENV}"
+              ;;
+            consensus-node)
+              minor="${CONSENSUS_NODE_TAG%.*}"
+              curl --fail --silent --show-error --location --output "${RUNNER_TEMP}/build.zip" \
+                "https://builds.hedera.com/node/software/v${minor}/build-v${CONSENSUS_NODE_TAG}.zip"
+              unzip -q "${RUNNER_TEMP}/build.zip" -d "${RUNNER_TEMP}/consensus-node"
+              ls "${RUNNER_TEMP}/consensus-node/data/apps" | head -5
+              ls "${RUNNER_TEMP}/consensus-node/data/lib" | wc -l
+              echo "CANDIDATE_VERSION=${CONSENSUS_NODE_TAG}" >> "${GITHUB_ENV}"
+              echo "CANDIDATE_ARGS=--candidate-build-path ${RUNNER_TEMP}/consensus-node/data" >> "${GITHUB_ENV}"
+              exit 0
+              ;;
+          esac
+          # A pulled image is multi-platform, but only the runner's platform was downloaded. Saving the whole index
+          # leaves Kind's `ctr import --all-platforms` looking for layers the archive does not hold.
+          docker save --platform "${platform}" --output "${RUNNER_TEMP}/candidate.tar" "${image}"
+          ls -lh "${RUNNER_TEMP}/candidate.tar"
+          echo "CANDIDATE_ARGS=--candidate-image ${image} --candidate-archive ${RUNNER_TEMP}/candidate.tar --candidate-chart-dir ${RUNNER_TEMP}/component/charts" >> "${GITHUB_ENV}"
+
+      - name: Run the Lane
+        id: lane
+        env:
+          LANE: ${{ matrix.lane }}
+          EXPECT: ${{ matrix.expect }}
+        run: |
+          set +e
+          # shellcheck disable=SC2086 # CANDIDATE_ARGS holds several arguments, none with spaces.
+          node tck/src/run.mjs --component "${LANE}" --candidate-version "${CANDIDATE_VERSION}" ${CANDIDATE_ARGS} \
+            --solo-version "${GITHUB_SHA}" --solo-tarball "${SOLO_TARBALL}"
+          status=$?
+          set -e
+          result="$(grep '^result-file=' "${GITHUB_OUTPUT}" | tail -1 | cut -d= -f2-)"
+          reason="$(node -e 'console.log(require(process.argv[1]).reason || "pass")' "${result}")"
+          echo "Exit ${status}, reason ${reason}; expected ${EXPECT}"
+          if [[ "${EXPECT}" == "pass" ]]; then
+            [[ "${status}" == "0" ]]
+          else
+            [[ "${status}" == "1" && "${reason}" == "${EXPECT}" ]]
+          fi
+
+      - name: Upload Lane Evidence
+        if: ${{ always() && steps.lane.outputs.result-dir != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tck-${{ matrix.lane }}${{ matrix.retag && '-retag' || '' }}-${{ github.run_attempt }}
+          path: ${{ steps.lane.outputs.result-dir }}
+          if-no-files-found: error
+          overwrite: true
