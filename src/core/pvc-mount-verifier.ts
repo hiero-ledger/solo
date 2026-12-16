@@ -180,9 +180,8 @@ export class PvcMountVerifier {
    * Whether a container with PVC mounts should be probed. Exec into a container that Kubernetes
    * reports as terminated or waiting fails with "unable to upgrade connection: container not
    * found", which the exec layer retries as a transient failure (30 attempts, ~30s), stalling
-   * verification for minutes on pods whose init containers have completed. Every claim path an
-   * init container mounts is also mounted by a running container, so skipping those containers
-   * loses no coverage. Containers with no reported status are probed (best effort).
+   * verification on pods whose init containers have completed. Such a probe can never succeed,
+   * so skipping it changes no finding. Containers with no reported status are probed (best effort).
    */
   private static shouldProbeContainer(pod: Pod, containerName: string): boolean {
     const status: ContainerStatus | undefined = pod.allContainerStatuses?.find(

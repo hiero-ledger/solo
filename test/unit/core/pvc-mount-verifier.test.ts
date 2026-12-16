@@ -44,8 +44,10 @@ function buildClaim(requestedStorageBytes: number): PvcDetail {
   };
 }
 
+const RUNNING_ROOT_CONTAINER_STATUS: ContainerStatus = {name: 'root-container', ready: true};
+
 /** A pod whose init container mounts the same claim as the running container. */
-function buildPodWithInitContainer(initStatus: ContainerStatus): Pod {
+function buildPodWithInitContainer(allContainerStatuses?: ContainerStatus[]): Pod {
   return {
     podReference: PodReference.of(NAMESPACE, PodName.of('network-node1-0')),
     persistentVolumeClaimMounts: [
@@ -62,7 +64,7 @@ function buildPodWithInitContainer(initStatus: ContainerStatus): Pod {
         mountPath: '/opt/hgcapp/services-hedera/HapiApp2.0/data/saved',
       },
     ],
-    allContainerStatuses: [initStatus, {name: 'root-container', ready: true}],
+    allContainerStatuses,
   } as Pod;
 }
 
@@ -223,7 +225,10 @@ describe('PvcMountVerifier container selection', (): void => {
     // A completed init container reports exit code 0, which is falsy: the skip must test for
     // undefined, not truthiness, or the terminated status would be missed.
     listPodsStub.resolves([
-      buildPodWithInitContainer({name: 'init-copier', terminatedReason: 'Completed', terminatedExitCode: 0}),
+      buildPodWithInitContainer([
+        {name: 'init-copier', terminatedReason: 'Completed', terminatedExitCode: 0},
+        RUNNING_ROOT_CONTAINER_STATUS,
+      ]),
     ]);
 
     const findings: PvcMountFinding[] = await verifier.verify(NAMESPACE, 'context-1', ['app=network-node']);
@@ -235,7 +240,12 @@ describe('PvcMountVerifier container selection', (): void => {
   });
 
   it('does not probe a container that has not started yet', async (): Promise<void> => {
-    listPodsStub.resolves([buildPodWithInitContainer({name: 'init-copier', waitingReason: 'ContainerCreating'})]);
+    listPodsStub.resolves([
+      buildPodWithInitContainer([
+        {name: 'init-copier', waitingReason: 'ContainerCreating'},
+        RUNNING_ROOT_CONTAINER_STATUS,
+      ]),
+    ]);
 
     const findings: PvcMountFinding[] = await verifier.verify(NAMESPACE, 'context-1', ['app=network-node']);
 
@@ -244,25 +254,7 @@ describe('PvcMountVerifier container selection', (): void => {
   });
 
   it('probes every container with mounts when the pod reports no statuses', async (): Promise<void> => {
-    listPodsStub.resolves([
-      {
-        podReference: PodReference.of(NAMESPACE, PodName.of('network-node1-0')),
-        persistentVolumeClaimMounts: [
-          {
-            claimName: 'hgcapp-data-saved-network-node1-0',
-            volumeName: 'hgcapp-data-saved',
-            containerName: 'init-copier',
-            mountPath: '/opt/hgcapp/services-hedera/HapiApp2.0/data/saved',
-          },
-          {
-            claimName: 'hgcapp-data-saved-network-node1-0',
-            volumeName: 'hgcapp-data-saved',
-            containerName: 'root-container',
-            mountPath: '/opt/hgcapp/services-hedera/HapiApp2.0/data/saved',
-          },
-        ],
-      } as Pod,
-    ]);
+    listPodsStub.resolves([buildPodWithInitContainer()]);
 
     const findings: PvcMountFinding[] = await verifier.verify(NAMESPACE, 'context-1', ['app=network-node']);
 
