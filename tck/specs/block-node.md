@@ -34,7 +34,7 @@ installation. Block Node traffic is two unary gRPC calls the kit makes itself. N
 | P1 | Before any cluster exists: the lane's inputs are present and no other lane's input is set; `candidate-version` is semver; the image is a tagged reference whose tag equals the version; the archive's `manifest.json` lists that image; the chart folder holds `block-node-server/Chart.yaml`; no `block-node-version` override, and no `relay-version` override (the lane deploys no Relay); Solo selection and any `companion-builds` manifest are valid. Any rejection exits 2. |
 | P2 | Falcon deploy returns zero within eight minutes. Deployment and namespace are `solo-tck`. |
 | P3 | The pods of release `block-node-1` are found by `app.kubernetes.io/instance=block-node-1`, the label Solo selects them with, so every replica is checked whatever image it runs: each application container of every replica, and every Ready container in the namespace running an image from the candidate's repository, runs the candidate's image with `imagePullPolicy: Never`. One running, Ready application container serves; an init container, such as the chart's `init-storage-dirs`, or one that has exited does not count. The result records each container's image ID. Every branch-built companion passes its own identity check. |
-| P4 | As in every lane: no OOM kill, definitive image failure or crash loop at any time; no restart, replacement or NotReady pod from the end of the deploy to the end of the run. |
+| P4 | As in every lane: no OOM kill, definitive image failure or crash loop at any time; no restart, replacement or NotReady pod from the end of the deploy to the end of the run; no candidate container's memory peak above its [ceiling](#memory-ceilings). |
 | P5 | An account Solo creates and re-keys signs a 1-HBAR transfer to `0.0.2`, creates a topic and submits a unique message. Every receipt is SUCCESS. |
 | P6 | Mirror REST (`http://127.0.0.1:38081`) returns the transfer by transaction ID with matching amounts and SUCCESS, and the message by topic and sequence with matching content, within 120 seconds. |
 | P7 | Before P5: **Wiring** — the `mirror-1` release's values turn the importer's record download off and name exactly one block node with one endpoint, `block-node-1.solo-tck.svc.<domain>:40840`, and that service reaches only pods P3 proved run the candidate. After P6, in order: **Advance** — `BlockNodeService/serverStatus` reports a `last_available_block`, and a later call reports a larger one within 60 seconds. **Block** — Mirror REST names the block that holds the P5 transfer (its timestamp range holds the transfer's consensus timestamp), and `BlockAccessService/getBlock` for that number returns SUCCESS, within 60 seconds, with a block that holds the transfer: one of its fields hashes (SHA-384) to the transfer's Mirror Node `transaction_hash`. |
@@ -51,6 +51,21 @@ only after its verification succeeds (`BlockFileRecentPlugin.handleVerification`
 advances is a block that verified, and `getBlock` returns only a verified block. The gRPC port has no fixed one-shot
 port, so the kit forwards a local port to port 40840 of service `block-node-1`.
 
+## Memory ceilings
+
+P4 samples every container's CPU and memory every 15 seconds from the end of the deploy. A candidate container whose
+memory peak exceeds its ceiling fails P4 with `candidate`; CPU peaks are only reported (design §8). Each ceiling is the
+highest observed peak plus 25%, rounded up to a whole MiB. `tck-result.json` records the ceiling each container was
+held to under `resources.ceilings`, and the summary prints its peak against it.
+
+| Container | Observed peak | Ceiling |
+| --- | --- | --- |
+| `block-node-server` | 457 MiB | 572 MiB |
+
+These ceilings are provisional: they come from a single pull request run, not from two weeks of the lane's `main`
+runs. They are recalibrated from the lane's observation window and reviewed by the component team before the lane
+becomes a required check. Source: run [49833287450](https://github.com/hiero-ledger/solo/actions/runs/49833287450), BN 0.47.0, 2026-12-16.
+
 ## Attribution
 
 The reason routes triage; every reason fails the run (design §10).
@@ -58,6 +73,7 @@ The reason routes triage; every reason fails the run (design §10).
 | Evidence | Reason |
 | --- | --- |
 | A P1 rejection | `invalid` |
+| A `block-node-server` container's memory peak exceeds its ceiling (P4) | `candidate` |
 | The Block Node container crash-loops, which includes its liveness probe restarting it three times during deployment (as a retagged image does: it starts and never serves), is OOM-killed or cannot find its loaded image, or stays unready for three minutes while every other container is Ready | `candidate` |
 | A Block Node container does not run the candidate image, or runs it with a pull policy other than `Never` (P3) | `candidate` |
 | Mirror REST does not return the run's data after the consensus transaction succeeded (P6, the P8 read-back): with the wiring proven, it can only have arrived through the candidate | `candidate` |

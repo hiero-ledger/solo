@@ -16,8 +16,13 @@ export const PACKAGES = ['@hiero-ledger/sdk', '@hiero-ledger/proto', '@hiero-led
 export const MIRROR_URL = 'http://127.0.0.1:38081';
 export const EXPLORER_URL = 'http://127.0.0.1:38080';
 const IMAGE_INPUTS = ['candidate-version', 'candidate-image', 'candidate-archive', 'candidate-chart-dir'];
+const MEBIBYTE = 1024 ** 2;
 // Each lane's candidate inputs, its own version override (which it may not take), the other components it deploys
 // (whose overrides and branch builds it accepts) and the optional components its topology turns on.
+//
+// `memoryCeilings` caps the memory peak of each candidate container, by container name (design §8): the lane's
+// highest observed peak plus 25%, rounded up to a whole MiB. Only the candidate's containers have one, because a
+// companion's memory is not the candidate's to answer for. The js-sdk candidate runs in the kit, not in a container.
 export const LANES = {
   'js-sdk': {inputs: ['candidate-packages'], companions: ['consensus-node', 'mirror-node']},
   'mirror-node': {
@@ -25,23 +30,33 @@ export const LANES = {
     ownVersion: 'mirror-node-version',
     companions: ['consensus-node'],
     explorer: true,
+    memoryCeilings: {
+      grpc: 420 * MEBIBYTE,
+      importer: 554 * MEBIBYTE,
+      rest: 50 * MEBIBYTE,
+      restjava: 490 * MEBIBYTE,
+      web3: 522 * MEBIBYTE,
+    },
   },
   relay: {
     inputs: IMAGE_INPUTS,
     ownVersion: 'relay-version',
     companions: ['consensus-node', 'mirror-node'],
     relay: true,
+    memoryCeilings: {relay: 107 * MEBIBYTE, ws: 140 * MEBIBYTE},
   },
   'block-node': {
     inputs: IMAGE_INPUTS,
     ownVersion: 'block-node-version',
     companions: ['consensus-node', 'mirror-node'],
     blockNode: true,
+    memoryCeilings: {'block-node-server': 572 * MEBIBYTE},
   },
   'consensus-node': {
     inputs: ['candidate-version', 'candidate-build-path'],
     ownVersion: 'consensus-node-version',
     companions: ['mirror-node'],
+    memoryCeilings: {'root-container': 2208 * MEBIBYTE},
   },
 };
 // The version override input of each component a lane can deploy.
