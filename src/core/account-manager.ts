@@ -173,7 +173,7 @@ export class AccountManager {
       }
       // a node without an admin key secret still has the genesis key it was created with
       this.logger.debug(`Node ${nodeAlias} has no admin key secret, using the genesis key`);
-      return await GenesisKeyResolver.resolve(this.k8Factory, this.remoteConfig.getContexts(), namespace);
+      return await GenesisKeyResolver.resolve(this.k8Factory, this.remoteConfig.getContexts('consensus'), namespace);
     }
     return PrivateKey.fromStringED25519(Base64.decode(keyFromK8.data.privateKey));
   }
@@ -866,7 +866,7 @@ export class AccountManager {
   ): Promise<{skippedCount: number; rejectedCount: number; fulfilledCount: number}> {
     const genesisKey: PrivateKey = await GenesisKeyResolver.resolve(
       this.k8Factory,
-      this.remoteConfig.getContexts(),
+      this.remoteConfig.getContexts('consensus'),
       namespace,
     );
     const accountUpdatePromiseArray: Promise<

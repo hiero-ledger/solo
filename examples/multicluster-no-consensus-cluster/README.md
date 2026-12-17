@@ -27,10 +27,8 @@ with **zero** consensus nodes, hosting only a block node and a mirror node
 
 ```sh
 task            # deploy and verify
-task destroy    # clean up
+task destroy    # clean up (removes Solo's namespace from both clusters, then deletes the Kind clusters)
 ```
-
-In CI the default task also runs destroy. It checks that Solo removes its namespace in both clusters before deleting the Kind clusters.
 
 ## Files
 

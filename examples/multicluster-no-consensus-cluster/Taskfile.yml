@@ -251,5 +251,3 @@ tasks:
     desc: Run the complete deploy + verify workflow
     cmds:
       - task: deploy
-      - cmd: |
-          if [ "${CI:-}" = "true" ]; then task destroy; fi

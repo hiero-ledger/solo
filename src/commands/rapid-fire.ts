@@ -161,7 +161,7 @@ export class RapidFireCommand extends BaseCommand {
 
   public static readonly DESTROY_FLAGS_LIST: CommandFlags = {
     required: [],
-    optional: [flags.deployment, flags.debugMode, flags.force, flags.quiet],
+    optional: [flags.deployment, flags.debugMode, flags.force, flags.quiet, flags.clusterRef],
   };
 
   private nglChartIsDeployed(context_: RapidFireStartContext): Promise<boolean> {

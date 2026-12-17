@@ -2197,14 +2197,21 @@ export class BlockNodeCommand extends BaseCommand {
       throw new SoloErrors.system.blockNodeNotInRemoteConfig(id);
     }
 
-    // Prefer a block node on the targeted cluster. `block node destroy --cluster-ref <c>` without an explicit id must
-    // not pick a block node on another cluster: that would remove the wrong component while leaving <c>'s block node in
-    // place, and the destroy's host-aliases patch would then wait on a pod that never reaches ready.
-    const onTargetCluster: BlockNodeStateSchema | undefined = clusterReference
-      ? blockNodes.find((blockNode): boolean => blockNode.cluster === clusterReference)
-      : undefined;
+    // `block node destroy|upgrade|collect-jfr --cluster-ref <c>` without an explicit id must not pick a block node on
+    // another cluster: that would remove the wrong component while leaving <c>'s block node in place, and the destroy's
+    // host-aliases patch would then wait on a pod that never reaches ready.
+    if (!clusterReference) {
+      return blockNodes[0].id;
+    }
 
-    return (onTargetCluster ?? blockNodes[0]).id;
+    const onTargetCluster: BlockNodeStateSchema | undefined = blockNodes.find(
+      (blockNode): boolean => blockNode.cluster === clusterReference,
+    );
+    if (!onTargetCluster) {
+      throw new SoloErrors.system.blockNodeNotInRemoteConfig(`on cluster ${clusterReference}`);
+    }
+
+    return onTargetCluster.id;
   }
 
   private inferExternalBlockNodeId(id: Optional<ComponentId>): ComponentId {

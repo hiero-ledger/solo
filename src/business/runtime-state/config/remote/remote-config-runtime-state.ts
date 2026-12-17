@@ -17,6 +17,7 @@ import {patchInject} from '../../../../core/dependency-injection/container-helpe
 import {
   type ClusterReferenceName,
   type ClusterReferences,
+  type ClusterScope,
   type Context,
   type DeploymentName,
   type NamespaceNameAsString,
@@ -746,7 +747,7 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
   }
 
   /** Distinct deployment contexts, optionally limited to clusters that run consensus nodes. */
-  public getContexts(scope: 'deployment' | 'consensus' = 'deployment'): Context[] {
+  public getContexts(scope: ClusterScope = 'deployment'): Context[] {
     return [...new Set(this.getClusterRefs(scope).values())];
   }
 
@@ -756,7 +757,7 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
    * @throws ClusterReferenceNotFoundError if a cluster in scope has no context in the local config (a `--context` flag
    *   only resolves a single-cluster deployment, since another cluster might own that context).
    */
-  public getClusterRefs(scope: 'deployment' | 'consensus' = 'deployment'): ClusterReferences {
+  public getClusterRefs(scope: ClusterScope = 'deployment'): ClusterReferences {
     const clusters: readonly ClusterSchema[] = this.configuration.clusters;
     const names: Set<ClusterReferenceName> = new Set(
       scope === 'consensus'

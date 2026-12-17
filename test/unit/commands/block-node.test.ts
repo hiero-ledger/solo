@@ -163,9 +163,12 @@ describe('BlockNodeCommand unit tests', (): void => {
     // `--cluster-ref <c>` picks that cluster's block node, not the first one in the list.
     expect(blockNodeCommandInternal.inferBlockNodeId(undefined, 'cluster-beta')).to.equal(2);
     expect(blockNodeCommandInternal.inferBlockNodeId(undefined, 'cluster-alpha')).to.equal(1);
-    // An explicit id always wins, and an unknown cluster falls back to the first block node.
+    // An explicit id always wins, and with no cluster it falls back to the first block node.
     expect(blockNodeCommandInternal.inferBlockNodeId(5, 'cluster-alpha')).to.equal(5);
-    expect(blockNodeCommandInternal.inferBlockNodeId(undefined, 'cluster-gamma')).to.equal(1);
+    // A cluster with no block node throws rather than silently picking another cluster's block node.
+    expect((): number => blockNodeCommandInternal.inferBlockNodeId(undefined, 'cluster-gamma')).to.throw(
+      'cluster-gamma',
+    );
   });
 
   it('should use the compatible readiness port for block node chart versions', (): void => {

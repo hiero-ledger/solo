@@ -1336,7 +1336,11 @@ export class NodeCommandTasks {
         const nodeAlias: NodeAlias = (context_ as NodeUpdateContext | NodeDestroyContext).config.nodeAlias;
         config.adminKey = nodeAlias
           ? await this.accountManager.getNodeAdminKey(nodeAlias, config.namespace, config.consensusNodes)
-          : await GenesisKeyResolver.resolve(this.k8Factory, this.remoteConfig.getContexts(), config.namespace);
+          : await GenesisKeyResolver.resolve(
+              this.k8Factory,
+              this.remoteConfig.getContexts('consensus'),
+              config.namespace,
+            );
       },
     };
   }
@@ -2389,7 +2393,7 @@ export class NodeCommandTasks {
 
     const genesisKey: PrivateKey = await GenesisKeyResolver.resolve(
       this.k8Factory,
-      this.remoteConfig.getContexts(),
+      this.remoteConfig.getContexts('consensus'),
       namespace,
     );
     const genesisPublicKey: string = genesisKey.publicKey.toString();

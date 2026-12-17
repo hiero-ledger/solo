@@ -3,6 +3,7 @@
 import {
   type ClusterReferenceName,
   type ClusterReferences,
+  type ClusterScope,
   type Context,
   type DeploymentName,
   type Optional,
@@ -21,8 +22,8 @@ import {type DeploymentPhase} from '../../../data/schema/model/remote/deployment
 export interface RemoteConfigRuntimeStateApi {
   configuration?: RemoteConfig;
 
-  getClusterRefs(scope?: 'deployment' | 'consensus'): ClusterReferences;
-  getContexts(scope?: 'deployment' | 'consensus'): Context[];
+  getClusterRefs(scope?: ClusterScope): ClusterReferences;
+  getContexts(scope?: ClusterScope): Context[];
   getConsensusNodes(): ConsensusNode[];
   deleteComponents(): Promise<void>;
   getNamespace(): NamespaceName;
