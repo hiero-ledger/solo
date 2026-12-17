@@ -539,7 +539,7 @@ jobs:
         shell: pwsh
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
@@ -601,26 +601,31 @@ jobs:
           if ($occurrences -ne 1) { throw "the user PATH holds $binDirectory $occurrences times" }
           & (Join-Path $HOME '.solo\bin\solo.exe') --version
 
-      # After a deploy there are detached solo.exe workers holding the installed binary, so a reinstall
-      # has to rename it out of the way instead of overwriting it. Opening a handle the way Windows maps
-      # a running image — shared for reading and deleting, but not writing — reproduces that lock.
+      # After a deploy there are detached solo.exe workers holding the installed binary, so a reinstall has to rename
+      # it out of the way instead of overwriting it. A real running process gives the true semantics: Windows lets a
+      # mapped image be renamed but not deleted, so the retired copy stays until that process exits and a later install
+      # removes it. PING.EXE stands in for solo.exe as a long-running holder.
       - name: Reinstall Over a Locked Binary
         run: |
+          $installer = [scriptblock]::Create((Get-Content installers/windows/install.ps1 -Raw))
           $target = Join-Path $HOME '.solo\bin\solo.exe'
-          $lock = [System.IO.File]::Open($target, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read,
-            [System.IO.FileShare]::Read -bor [System.IO.FileShare]::Delete)
+          Copy-Item "$env:SystemRoot\System32\PING.EXE" $target -Force
+          $holder = Start-Process -FilePath $target -ArgumentList '-n', '300', '127.0.0.1' -PassThru -WindowStyle Hidden
           try {
-            $installer = [scriptblock]::Create((Get-Content installers/windows/install.ps1 -Raw))
+            # Twice from the same shell while the first retired copy is still held by the running process: each needs a
+            # name of its own, or the second reinstall would have to replace a running image.
             & $installer -BaseUrl $env:RELEASE_URL
             & $target --version
-            # Twice from the same shell, with the first retired copy still held open: each one needs a name of
-            # its own, or this reinstall would have to replace a running image.
             & $installer -BaseUrl $env:RELEASE_URL
             & $target --version
+            # The held copy cannot be deleted while the process runs, so the installer must have kept it aside.
+            $retired = @(Get-ChildItem -LiteralPath (Split-Path $target) -Filter '.solo.old.*.exe')
+            if ($retired.Count -lt 1) { throw 'the running copy was not kept aside' }
           } finally {
-            $lock.Dispose()
+            Stop-Process -Id $holder.Id -Force
+            $holder.WaitForExit()
           }
-          # The retired copy is unlocked once the handle closes, so the next install removes it.
+          # The retired copy is unlocked once the holder exits, so the next install removes it.
           & $installer -BaseUrl $env:RELEASE_URL
           $retired = @(Get-ChildItem -LiteralPath (Split-Path $target) -Filter '.solo.old.*.exe')
           if ($retired.Count -ne 0) { throw "retired copies were left behind: $($retired.Name -join ', ')" }

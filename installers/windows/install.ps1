@@ -379,7 +379,14 @@ function Set-SoloPath([string]$InstallDirectory) {
     Write-Info "$InstallDirectory is not added to your PATH; add it yourself to run solo by name"
   }
 
-  Write-Info 'open a new terminal, or run this to use solo in this one:'
+  # Every documented way to run this (irm | iex, the scriptblock form, .\install.ps1) runs in the caller's own
+  # process, where $env:Path is ours to update, so solo works in this session without opening a new terminal.
+  if (@($env:Path -split ';' | ForEach-Object { $_.TrimEnd('\') }) -notcontains $InstallDirectory.TrimEnd('\')) {
+    $env:Path += ";$InstallDirectory"
+  }
+
+  # Kept for `powershell -File install.ps1`, which runs in a child process whose $env:Path the caller never sees.
+  Write-Info 'if solo is not found, open a new terminal, or run this to use it in this one:'
   Write-Host "`n  `$env:Path += ';$InstallDirectory'`n"
 }
 
@@ -415,9 +422,12 @@ function Install-Solo {
     return
   }
 
-  # Get-FileHash and RuntimeInformation both need Windows PowerShell 5.1 or later.
-  if ($PSVersionTable.PSVersion.Major -lt 5) {
-    throw "this installer needs Windows PowerShell 5.1 or later (found $($PSVersionTable.PSVersion)); $npmFallback"
+  # Windows PowerShell 5.1 is what supported Windows (10/11) ships, and it and PowerShell 7 are the only shells this
+  # installer is tested on. (Get-FileHash predates 5.1, and RuntimeInformation tracks the .NET Framework version, not
+  # the PowerShell one — see the note on Get-AssetName — so neither sets the floor; the tested baseline does.)
+  $version = $PSVersionTable.PSVersion
+  if ($version.Major -lt 5 -or ($version.Major -eq 5 -and $version.Minor -lt 1)) {
+    throw "this installer needs Windows PowerShell 5.1 or later (found $version); $npmFallback"
   }
 
   $installDirectory = if ($Prefix) {
