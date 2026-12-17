@@ -224,7 +224,8 @@ export class PodState {
 }
 
 export class PodWatcher {
-  metrics = {samples: 0, peaks: {}, errors: []};
+  // `ceilings` holds, by `pod/container`, the memory ceiling each sampled candidate container was held to.
+  metrics = {samples: 0, peaks: {}, ceilings: {}, errors: []};
   controller = new AbortController();
 
   // kubectl emits adjacent, pretty-printed watch objects, not newline-delimited JSON.
@@ -291,8 +292,15 @@ export class PodWatcher {
     return {cpuCores: cores, memoryBytes: Number(match[1]) * scale};
   }
 
-  constructor(runtime, onFailure, candidateImages = [], candidateContainers = []) {
+  static mebibytes(bytes) {
+    return `${Math.round(bytes / 1024 ** 2)} MiB`;
+  }
+
+  // `memoryCeilings` is the lane's, by container name; a candidate container whose memory peak exceeds its ceiling
+  // fails the run (design §8). CPU is only reported.
+  constructor(runtime, onFailure, candidateImages = [], candidateContainers = [], memoryCeilings = {}) {
     this.state = new PodState(candidateImages, candidateContainers);
+    this.memoryCeilings = memoryCeilings;
     this.runtime = runtime;
     this.onFailure = error => {
       if (!this.error) {
@@ -401,27 +409,58 @@ export class PodWatcher {
               timeout: 10_000,
             },
           );
-          for (const line of top.trim().split('\n').filter(Boolean)) {
-            const [pod, container, cpu, memory] = line.trim().split(/\s+/);
-            const current = PodWatcher.quantities(cpu, memory);
-            const key = `${pod}/${container}`;
-            const previous = this.metrics.peaks[key] || {cpuCores: 0, memoryBytes: 0};
-            this.metrics.peaks[key] = {
-              cpuCores: Math.max(previous.cpuCores, current.cpuCores),
-              memoryBytes: Math.max(previous.memoryBytes, current.memoryBytes),
-            };
-          }
-          this.metrics.samples++;
+          this.record(top);
         }
       } catch (error) {
         if (!signal.aborted) {
           this.metrics.errors.push(error.message);
         }
       }
+      // A missing or unreadable sample is reported, not failed; a ceiling exceeded by a sample that was read fails.
+      const breach = this.breach();
+      if (breach) {
+        this.onFailure(breach);
+      }
       try {
         await delay(15_000, undefined, {signal});
       } catch {
         break; /* Watcher was stopped. */
+      }
+    }
+  }
+
+  // Folds one `kubectl top pod --containers --no-headers` reading into the per-container peaks, and notes the ceiling
+  // of each candidate container the lane has one for.
+  record(top) {
+    for (const line of top.trim().split('\n').filter(Boolean)) {
+      const [pod, container, cpu, memory] = line.trim().split(/\s+/);
+      const current = PodWatcher.quantities(cpu, memory);
+      const key = `${pod}/${container}`;
+      const previous = this.metrics.peaks[key] || {cpuCores: 0, memoryBytes: 0};
+      this.metrics.peaks[key] = {
+        cpuCores: Math.max(previous.cpuCores, current.cpuCores),
+        memoryBytes: Math.max(previous.memoryBytes, current.memoryBytes),
+      };
+      const ceiling = this.memoryCeilings[container];
+      if (
+        ceiling !== undefined &&
+        this.state.pods.get(pod)?.containers.some(entry => entry.name === container && entry.candidate)
+      ) {
+        this.metrics.ceilings[key] = {memoryBytes: ceiling};
+      }
+    }
+    this.metrics.samples++;
+  }
+
+  // The failure for the first candidate container whose memory peak is above its ceiling, if any.
+  breach() {
+    for (const [key, ceiling] of Object.entries(this.metrics.ceilings)) {
+      const peak = this.metrics.peaks[key].memoryBytes;
+      if (peak > ceiling.memoryBytes) {
+        return new Failure(
+          'candidate',
+          `Memory ceiling exceeded: ${key} peaked at ${PodWatcher.mebibytes(peak)}, above its ${PodWatcher.mebibytes(ceiling.memoryBytes)} ceiling`,
+        );
       }
     }
   }

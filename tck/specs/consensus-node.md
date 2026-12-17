@@ -32,7 +32,7 @@ installation. It is pinned by the Solo version, not chosen by the caller.
 | P1 | Before any cluster exists: the lane's inputs are present and no other lane's input is set; `candidate-version` is semver; `candidate-build-path` holds at least one `apps/*.jar` and one `lib/*.jar`, each hashed; no `consensus-node-version` override, and no override of a component the lane does not deploy (`block-node-version`, `relay-version`); Solo selection and any `companion-builds` manifest are valid. Any rejection exits 2. |
 | P2 | Falcon deploy returns zero within eight minutes. Deployment and namespace are `solo-tck`. |
 | P3 | In every pod labelled `solo.hedera.com/type=network-node`, the `apps/*.jar` and `lib/*.jar` under `/opt/hgcapp/services-hedera/HapiApp2.0/data` of container `root-container` are exactly the candidate's: no jar missing, none extra, and every sha256 equal. The result records each pod's jar digest. Every branch-built companion passes its own identity check. |
-| P4 | As in every lane: no OOM kill, definitive image failure or crash loop at any time; no restart, replacement or NotReady pod from the end of the deploy to the end of the run. |
+| P4 | As in every lane: no OOM kill, definitive image failure or crash loop at any time; no restart, replacement or NotReady pod from the end of the deploy to the end of the run; no candidate container's memory peak above its [ceiling](#memory-ceilings). |
 | P5 | An account Solo creates and re-keys signs a 1-HBAR transfer to `0.0.2`, creates a topic and submits a unique message. Every receipt is SUCCESS. |
 | P6 | Mirror REST (`http://127.0.0.1:38081`) returns the transfer by transaction ID with matching amounts and SUCCESS, and the message by topic and sequence with matching content, within 120 seconds. |
 | P7 | The candidate answers with its own build, in order. **Version** — `NetworkVersionInfoQuery` reports a services version whose major, minor and patch equal the candidate version's (the query carries no pre-release). **EVM** — the P5 account creates a contract whose code returns the 32-byte word 42 (SUCCESS receipt), and a `ContractCallQuery` to that contract returns it. |
@@ -47,6 +47,21 @@ P5 and P6 already go through the candidate: it executes every transaction and wr
 reads (design §7.3). P7 adds what only a Consensus Node answers. The version and EVM checks are the kit's proposal,
 pending the Consensus Node team's review.
 
+## Memory ceilings
+
+P4 samples every container's CPU and memory every 15 seconds from the end of the deploy. A candidate container whose
+memory peak exceeds its ceiling fails P4 with `candidate`; CPU peaks are only reported (design §8). Each ceiling is the
+highest observed peak plus 25%, rounded up to a whole MiB. `tck-result.json` records the ceiling each container was
+held to under `resources.ceilings`, and the summary prints its peak against it.
+
+| Container | Observed peak | Ceiling |
+| --- | --- | --- |
+| `root-container` | 1766 MiB | 2208 MiB |
+
+These ceilings are provisional: they come from a single pull request run, not from two weeks of the lane's `main`
+runs. They are recalibrated from the lane's observation window and reviewed by the component team before the lane
+becomes a required check. Source: run [49833287450](https://github.com/hiero-ledger/solo/actions/runs/49833287450), CN 0.79.2 build, 2026-12-16.
+
 ## Attribution
 
 The reason routes triage; every reason fails the run (design §10).
@@ -54,6 +69,7 @@ The reason routes triage; every reason fails the run (design §10).
 | Evidence | Reason |
 | --- | --- |
 | A P1 rejection | `invalid` |
+| The consensus node's `root-container` memory peak exceeds its ceiling (P4) | `candidate` |
 | The `root-container` of a network node pod crash-loops, is OOM-killed, or stays unready for three minutes while every other container is Ready | `candidate` |
 | A node pod's jars differ from the candidate's (P3) | `candidate` |
 | A transaction does not reach a SUCCESS receipt (P5, P7, P8), the version query reports another version, or the contract call does not return 42 (P7) | `candidate` |
