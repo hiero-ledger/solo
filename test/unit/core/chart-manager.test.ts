@@ -8,6 +8,7 @@ import {afterEach, beforeEach, describe, it} from 'mocha';
 import {ChartManager} from '../../../src/core/chart-manager.js';
 import {type Chart} from '../../../src/integration/helm/model/chart.js';
 import {type HelmClient} from '../../../src/integration/helm/helm-client.js';
+import {Repository} from '../../../src/integration/helm/model/repository.js';
 import {type HelmChartValues} from '../../../src/integration/helm/model/values.js';
 import {type InstallChartOptions} from '../../../src/integration/helm/model/install/install-chart-options.js';
 import {type SoloLogger} from '../../../src/core/logging/solo-logger.js';
@@ -391,6 +392,7 @@ describe('ChartManager transient download retry', (): void => {
 describe('ChartManager scoped repository update', (): void => {
   const repoURLs: Map<string, string> = new Map([['solo-setup', 'https://example.com/charts']]);
   let helm: Record<string, SinonStub>;
+  let warnStub: SinonStub;
   let chartManager: ChartManager;
 
   beforeEach((): void => {
@@ -400,7 +402,8 @@ describe('ChartManager scoped repository update', (): void => {
       removeRepository: sinon.stub().resolves(),
       updateRepositories: sinon.stub().resolves(),
     };
-    const logger: SoloLogger = {debug: sinon.stub(), warn: sinon.stub()} as unknown as SoloLogger;
+    warnStub = sinon.stub();
+    const logger: SoloLogger = {debug: sinon.stub(), warn: warnStub} as unknown as SoloLogger;
     chartManager = new ChartManager(helm as unknown as HelmClient, logger);
   });
 
@@ -427,6 +430,102 @@ describe('ChartManager scoped repository update', (): void => {
     }
     expect(thrown).to.be.instanceOf(SoloErrors.system.helmRepoSetupFailed);
     expect(thrown.message).to.contain('[solo-setup]');
+  });
+
+  // helm v4.3.1 `repo update` output shapes, captured from a real run against an unreachable host and
+  // against a deleted upstream repository: the aggregate failure goes to stderr (which becomes the
+  // exception message), the per-repository cause goes to stdout.
+  const aggregateUpdateFailure: string =
+    'Error: failed to update the following repositories: [https://example.com/charts]';
+
+  const buildUpdateFailure: (standardOut: string) => HelmExecutionException = (
+    standardOut: string,
+  ): HelmExecutionException =>
+    new HelmExecutionException(
+      1,
+      `Helm command failed with exit code 1. Command: 'helm repo update solo-setup'. Error: ${aggregateUpdateFailure}`,
+      standardOut,
+      aggregateUpdateFailure,
+    );
+
+  const unreachableHostStdOut: string = [
+    'Hang tight while we grab the latest from your chart repositories...',
+    '...Unable to get an update from the "solo-setup" chart repository (https://example.com/charts):',
+    '\tGet "https://example.com/charts/index.yaml": dial tcp: lookup example.com: no such host',
+  ].join('\n');
+
+  const warnings: () => string[] = (): string[] =>
+    warnStub.getCalls().map((call: sinon.SinonSpyCall): string => String(call.args[0]));
+
+  it('keeps the configured repositories and continues when the update failed with an unreachable host', async (): Promise<void> => {
+    helm.listRepositories.resolves([new Repository('solo-setup', 'https://example.com/charts')]);
+    helm.updateRepositories.onFirstCall().rejects(buildUpdateFailure(unreachableHostStdOut));
+
+    const urls: string[] = await chartManager.setup(repoURLs);
+
+    expect(urls).to.deep.equal(['https://example.com/charts']);
+    expect(helm.removeRepository).not.to.have.been.called;
+    expect(helm.updateRepositories).to.have.been.calledOnce;
+    expect(warnings()).to.have.lengthOf(1);
+    expect(warnings()[0]).to.contain('keeping the existing');
+  });
+
+  it('keeps the configured repositories when the error message alone carries the connectivity failure', async (): Promise<void> => {
+    helm.listRepositories.resolves([new Repository('solo-setup', 'https://example.com/charts')]);
+    helm.updateRepositories
+      .onFirstCall()
+      .rejects(new Error('Get "https://example.com/charts/index.yaml": dial tcp: lookup example.com: no such host'));
+
+    await chartManager.setup(repoURLs);
+
+    expect(helm.removeRepository).not.to.have.been.called;
+    expect(helm.updateRepositories).to.have.been.calledOnce;
+  });
+
+  it('removes and re-adds the repository when the upstream answers 404, which is not a connectivity failure', async (): Promise<void> => {
+    // The repository is already configured (as in the real failure), so only the repair adds it.
+    helm.listRepositories.resolves([new Repository('solo-setup', 'https://example.com/charts')]);
+    helm.updateRepositories
+      .onFirstCall()
+      .rejects(
+        buildUpdateFailure(
+          [
+            'Hang tight while we grab the latest from your chart repositories...',
+            '...Unable to get an update from the "solo-setup" chart repository (https://example.com/charts):',
+            '\tfailed to fetch https://example.com/charts/index.yaml : 404 Not Found',
+          ].join('\n'),
+        ),
+      );
+
+    await chartManager.setup(repoURLs);
+
+    expect(helm.removeRepository).to.have.been.calledOnce;
+    expect(helm.addRepository).to.have.been.calledOnce;
+    expect(helm.updateRepositories).to.have.been.calledTwice;
+  });
+
+  it('removes and re-adds the repository when the upstream answers 503, so the retrying repair refreshes the index', async (): Promise<void> => {
+    // A 503 comes from a reachable server: keeping the existing configuration would skip the retry and
+    // leave the command on a stale chart index.
+    helm.listRepositories.resolves([new Repository('solo-setup', 'https://example.com/charts')]);
+    helm.updateRepositories
+      .onFirstCall()
+      .rejects(
+        buildUpdateFailure(
+          [
+            'Hang tight while we grab the latest from your chart repositories...',
+            '...Unable to get an update from the "solo-setup" chart repository (https://example.com/charts):',
+            '\tfailed to fetch https://example.com/charts/index.yaml : 503 Service Unavailable',
+          ].join('\n'),
+        ),
+      );
+
+    await chartManager.setup(repoURLs);
+
+    expect(helm.removeRepository).to.have.been.calledOnce;
+    expect(helm.addRepository).to.have.been.calledOnce;
+    expect(helm.updateRepositories).to.have.been.calledTwice;
+    expect(warnings()[0]).to.contain('re-adding the repositories');
   });
 });
 
