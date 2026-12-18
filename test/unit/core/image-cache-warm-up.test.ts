@@ -14,7 +14,7 @@ import {getSoloVersion} from '../../../version.js';
 import {Architecture} from '../../../src/business/utils/architecture.js';
 
 const MARKER_FILE_NAME: string = 'image-cache-warm-up.json';
-const COMMAND_ARGV: string[] = ['node', 'solo', 'deployment', 'config', 'list'];
+const COMMAND_ARGUMENTS: string[] = ['deployment', 'config', 'list'];
 
 /** Minimal logger surface exercised by the warm-up. */
 interface FakeLogger {
@@ -56,7 +56,7 @@ describe('ImageCacheWarmUp', (): void => {
     return call ? (JSON.parse(call.args[1] as string) as {outcome: string}).outcome : undefined;
   }
 
-  async function offer(argv: string[] = COMMAND_ARGV): Promise<void> {
+  async function offer(argv: string[] = COMMAND_ARGUMENTS): Promise<void> {
     await ImageCacheWarmUp.offerIfFirstRun(argv, logger as unknown as SoloLogger, pull, confirm);
   }
 
@@ -122,7 +122,7 @@ describe('ImageCacheWarmUp', (): void => {
   });
 
   it('prints a notice instead of prompting in quiet mode', async (): Promise<void> => {
-    await offer([...COMMAND_ARGV, '--quiet-mode']);
+    await offer([...COMMAND_ARGUMENTS, '--quiet-mode']);
 
     expect(confirm.called).to.be.false;
     expect(pull.called).to.be.false;
@@ -197,14 +197,14 @@ describe('ImageCacheWarmUp', (): void => {
   });
 
   it('skips cache commands', async (): Promise<void> => {
-    await offer(['node', 'solo', 'cache', 'image', 'status']);
+    await offer(['cache', 'image', 'status']);
 
     expect(fetchImagesStub.called).to.be.false;
   });
 
   it('skips JSON and YAML output', async (): Promise<void> => {
-    await offer([...COMMAND_ARGV, '-o', 'json']);
-    await offer([...COMMAND_ARGV, '--output=yaml']);
+    await offer([...COMMAND_ARGUMENTS, '-o', 'json']);
+    await offer([...COMMAND_ARGUMENTS, '--output=yaml']);
 
     expect(fetchImagesStub.called).to.be.false;
   });

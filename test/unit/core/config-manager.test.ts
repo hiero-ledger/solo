@@ -10,8 +10,6 @@ import {BASE_TEST_DIR, getTestLogger} from '../../e2e/test-utility.js';
 import {InjectTokens} from '../../../src/core/dependency-injection/inject-tokens.js';
 import {Argv} from '../../helpers/argv-wrapper.js';
 import {SoloPinoLogger} from '../../../src/core/logging/solo-pino-logger.js';
-import {type AnyYargs} from '../../../src/types/aliases.js';
-import type * as yargs from 'yargs';
 
 describe('ConfigManager', (): void => {
   beforeEach((): void => {
@@ -86,10 +84,6 @@ describe('ConfigManager', (): void => {
   });
 
   describe('should apply precedence', (): void => {
-    const aliases: Record<string, string[]> = {
-      [flags.debugMode.name]: [flags.debugMode.name, flags.debugMode.definition.alias as string],
-    }; // mock
-
     it('should take user input as the first preference', (): void => {
       // Given: config has value, argv has a different value
       // Expected:  argv should retain the value
@@ -97,12 +91,20 @@ describe('ConfigManager', (): void => {
       cm.setFlag(flags.debugMode, false);
       expect(cm.getFlag(flags.debugMode)).not.to.be.ok;
 
-      const argv: Argv = Argv.initializeEmpty();
-      argv.setArg(flags.debugMode, true); // debugMode flag is set in argv but cached config has it
+      const values: Record<string, unknown> = cm.applyPrecedence({[flags.debugMode.name]: true}, [
+        flags.debugMode.name,
+      ]);
+      expect(cm.getFlag(flags.debugMode)).to.be.false;
+      expect(values[flags.debugMode.name]).to.be.true;
+    });
 
-      const argv2: yargs.Argv<AnyYargs> = cm.applyPrecedence(argv.build() as unknown as yargs.Argv<AnyYargs>, aliases);
-      expect(cm.getFlag(flags.debugMode)).to.not.be.ok; // shouldn't have changed the config yet
-      expect(argv2[flags.debugMode.name]).to.be.ok; // retain the value
+    it('fills only the requested flag names from stored configuration', (): void => {
+      const cm: ConfigManager = container.resolve(InjectTokens.ConfigManager);
+      cm.setFlag(flags.debugMode, true);
+      cm.setFlag(flags.replicaCount, 3);
+
+      const values: Record<string, unknown> = cm.applyPrecedence({}, [flags.debugMode.name]);
+      expect(values).to.deep.equal({[flags.debugMode.name]: true});
     });
 
     it('should take default as the last preference', (): void => {
@@ -111,10 +113,9 @@ describe('ConfigManager', (): void => {
       const cm: ConfigManager = container.resolve(InjectTokens.ConfigManager);
       expect(cm.hasFlag(flags.debugMode)).not.to.be.ok; // shouldn't have set
 
-      const argv: Argv = Argv.initializeEmpty(); // debugMode flag is not set in argv and cached config doesn't have it either
-      const argv2: yargs.Argv<AnyYargs> = cm.applyPrecedence(argv.build() as unknown as yargs.Argv<AnyYargs>, aliases);
-      expect(cm.hasFlag(flags.debugMode)).to.not.be.ok; // shouldn't have set
-      expect(argv2[flags.debugMode.name]).to.not.be.ok; // should have set from the default
+      const values: Record<string, unknown> = cm.applyPrecedence({}, [flags.debugMode.name]);
+      expect(cm.hasFlag(flags.debugMode)).to.be.false;
+      expect(values[flags.debugMode.name]).to.equal(flags.debugMode.definition.defaultValue);
     });
   });
 

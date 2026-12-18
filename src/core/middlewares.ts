@@ -408,7 +408,7 @@ export class Middlewares {
       configManager.recordUserSuppliedFlags(argv, yargs.parsed?.defaulted ?? {});
 
       // apply precedence for flags
-      argv = configManager.applyPrecedence(argv, yargs.parsed.aliases);
+      configManager.applyPrecedence(argv, Object.keys(yargs.parsed.aliases));
 
       // Before update(), which coerces some values and would report its own error instead of a flag-scoped one.
       FlagValidation.assertAllValid(flags.allFlags, argv);
