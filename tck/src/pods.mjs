@@ -7,6 +7,8 @@ import {Processes} from './process.mjs';
 
 // How long a candidate container may stay unready before that alone names the candidate.
 const READY_GRACE = 180_000;
+// Restarts of a candidate container during deployment that make a crash loop without a CrashLoopBackOff state.
+const CANDIDATE_RESTARTS = 3;
 
 export class PodState {
   pods = new Map();
@@ -14,9 +16,11 @@ export class PodState {
   pullFailures = new Map();
   unreadySince = new Map();
 
-  // Images whose containers run the candidate; none when the candidate is not a container image (js-sdk).
-  constructor(candidateImages = []) {
+  // Images whose containers run the candidate; none when the candidate is not a container image (js-sdk). A
+  // candidate installed into another image (consensus-node) is named by its pods' labels and its container instead.
+  constructor(candidateImages = [], candidateContainers = []) {
     this.candidateImages = new Set(candidateImages.map(image => PodState.#reference(image)));
+    this.candidateContainers = candidateContainers;
   }
 
   // The runtime may report an image with the implicit Docker Hub prefixes its spec omitted.
@@ -26,8 +30,15 @@ export class PodState {
       .replace(/^library\//, '');
   }
 
-  #candidate(...images) {
-    return images.some(image => image && this.candidateImages.has(PodState.#reference(image)));
+  #candidate(pod, name, ...images) {
+    return (
+      images.some(image => image && this.candidateImages.has(PodState.#reference(image))) ||
+      this.candidateContainers.some(
+        container =>
+          container.name === name &&
+          Object.entries(container.labels).every(([key, value]) => pod.metadata.labels?.[key] === value),
+      )
+    );
   }
 
   observe(event, now = Date.now()) {
@@ -56,7 +67,9 @@ export class PodState {
     const containers = [...(pod.status?.initContainerStatuses || []), ...(pod.status?.containerStatuses || [])];
     const candidates = new Set(
       specs
-        .filter(spec => this.#candidate(spec.image, containers.find(status => status.name === spec.name)?.image))
+        .filter(spec =>
+          this.#candidate(pod, spec.name, spec.image, containers.find(status => status.name === spec.name)?.image),
+        )
         .map(spec => spec.name),
     );
     const unready = [];
@@ -75,6 +88,12 @@ export class PodState {
       }
       if (container.restartCount >= 2 && waiting === 'CrashLoopBackOff') {
         throw failure('unknown', 'Crash loop');
+      }
+      // A container its liveness probe kills is restarted at once, with no CrashLoopBackOff to observe in between (a
+      // retagged Block Node image starts but never serves). Before deployment ends, a candidate restarted this often
+      // is crash-looping all the same.
+      if (candidate && !this.baseline && container.restartCount >= CANDIDATE_RESTARTS) {
+        throw failure('unknown', `Crash loop (${container.restartCount} restarts)`);
       }
       if (['ImagePullBackOff', 'ErrImagePull'].includes(waiting)) {
         if (!this.pullFailures.has(key)) {
@@ -108,6 +127,8 @@ export class PodState {
       phase: pod.status?.phase,
       // The workload a pod belongs to, as its chart labels it; P3 identifies Mirror Node modules by it.
       component: pod.metadata.labels?.['app.kubernetes.io/component'],
+      // P3 identifies Relay and Block Node workloads by the release labels Solo selects them with.
+      labels: pod.metadata.labels ?? {},
       ready:
         pod.status?.phase === 'Succeeded' ||
         pod.status?.conditions?.some(condition => condition.type === 'Ready' && condition.status === 'True'),
@@ -165,6 +186,35 @@ export class PodState {
         }
       }
     }
+  }
+
+  // The Deployments and StatefulSets whose rollout has not finished: the controller has not seen the latest spec, or
+  // pods of an older template remain, or fewer updated pods are available than the spec asks for.
+  static rollingOut(workloads) {
+    return (workloads.items ?? [])
+      .filter(item => {
+        const wanted = item.spec?.replicas ?? 1;
+        const status = item.status ?? {};
+        if ((status.observedGeneration ?? 0) < (item.metadata?.generation ?? 0)) {
+          return true;
+        }
+        if (item.kind === 'StatefulSet') {
+          return (
+            (status.updatedReplicas ?? 0) < wanted ||
+            (status.readyReplicas ?? 0) < wanted ||
+            // An OnDelete StatefulSet keeps its old revision until something deletes its pods, so only readiness counts.
+            (item.spec?.updateStrategy?.type !== 'OnDelete' &&
+              status.updateRevision !== undefined &&
+              status.currentRevision !== status.updateRevision)
+          );
+        }
+        return (
+          (status.updatedReplicas ?? 0) < wanted ||
+          (status.replicas ?? 0) > (status.updatedReplicas ?? 0) ||
+          (status.availableReplicas ?? 0) < wanted
+        );
+      })
+      .map(item => `${item.kind.toLowerCase()}/${item.metadata.name}`);
   }
 
   deployed() {
@@ -241,8 +291,8 @@ export class PodWatcher {
     return {cpuCores: cores, memoryBytes: Number(match[1]) * scale};
   }
 
-  constructor(runtime, onFailure, candidateImages = []) {
-    this.state = new PodState(candidateImages);
+  constructor(runtime, onFailure, candidateImages = [], candidateContainers = []) {
+    this.state = new PodState(candidateImages, candidateContainers);
     this.runtime = runtime;
     this.onFailure = error => {
       if (!this.error) {
@@ -374,6 +424,36 @@ export class PodWatcher {
         break; /* Watcher was stopped. */
       }
     }
+  }
+
+  // Waits until every pod is Ready and every rollout has finished, or `timeout` passes, so the stability baseline is
+  // the deployment Solo converges to rather than one it is still changing. Solo returns without waiting for some
+  // workloads (the Relay's WebSocket server) and for some upgrades it starts last (the Mirror Node release it upgrades
+  // with the block node wiring). Returns the rollouts it waited for; whatever is still unready or rolling out at the
+  // end fails stability with its own reason.
+  async settle(timeout = READY_GRACE + 5000) {
+    const end = Date.now() + timeout;
+    const waited = new Set();
+    const rollingOut = async () => {
+      const names = PodState.rollingOut(
+        JSON.parse(
+          await Processes.command('kubectl', ['get', 'deployments,statefulsets', '-n', 'solo-tck', '-o', 'json'], {
+            ...this.runtime,
+            timeout: 10_000,
+          }),
+        ),
+      );
+      for (const name of names) {
+        waited.add(name);
+      }
+      return names.length > 0;
+    };
+    await this.snapshot();
+    while (((await rollingOut()) || this.state.notReady()) && Date.now() < end && !this.error) {
+      await delay(Math.min(2000, Math.max(0, end - Date.now())));
+      await this.snapshot();
+    }
+    return [...waited];
   }
 
   async stop() {

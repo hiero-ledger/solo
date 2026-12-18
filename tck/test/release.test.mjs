@@ -249,6 +249,9 @@ test('negative controls run the real lane and match their expected exit code, re
       {name: 'An unsupported Solo version', passed: true, exit: 2},
       {name: 'A missing branch-companion input', passed: true, exit: 2},
       {name: 'A missing branch-companion artifact', passed: true, exit: 2},
+      {name: 'A relay-version override in the relay lane', passed: true, exit: 2},
+      {name: 'A block-node-version override in the block-node lane', passed: true, exit: 2},
+      {name: 'A consensus-node candidate build with no jars', passed: true, exit: 2},
     ],
     JSON.stringify(results, null, 2),
   );

@@ -74,7 +74,10 @@ test('the mirror-node lane takes exactly its image, archive, chart and version i
     [{'--candidate-version': undefined, '--candidate-image': undefined}, /requires candidate-version, candidate-image/],
     [{'--candidate-packages': '/sdk'}, /does not take candidate-packages/],
     [{'--mirror-node-version': 'v0.167.1'}, /would override the mirror-node candidate/],
-    [{'--component': 'relay'}, /Unsupported component relay; this kit implements js-sdk, mirror-node/],
+    [
+      {'--component': 'solo'},
+      /Unsupported component solo; this kit implements js-sdk, mirror-node, relay, block-node, consensus-node/,
+    ],
   ]) {
     assert.throws(() => Contract.inputs(lane(overrides), policy), failure('invalid', pattern));
   }

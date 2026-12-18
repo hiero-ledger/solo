@@ -142,7 +142,7 @@ distributed from its Git ref.
 | `candidate-version`      | MN, BN, Relay, CN         | Semver of the candidate, unique to the run and built into it (§5.4)                     |
 | `candidate-image`        | MN, BN, Relay             | Image reference whose tag equals `candidate-version`. For MN, the prefix Solo expands   |
 | `candidate-archive`      | with `candidate-image`    | A `docker save` archive holding every candidate image                                   |
-| `candidate-chart-dir`    | MN; optional for BN, Relay | The PR's chart folder, passed as the lane's `--*-chart-dir` flag                       |
+| `candidate-chart-dir`    | MN, BN, Relay              | The PR's chart folder, passed as the lane's `--*-chart-dir` flag                       |
 | `candidate-packages`     | `js-sdk`                  | Folder of `pnpm pack` tarballs: the SDK and the workspace packages it depends on        |
 | `candidate-build-path`   | `consensus-node`          | The built `data` folder (`apps` and `lib`), passed as `--local-build-path`              |
 | `candidate-solo`         | `solo`                    | The Solo PR build, as an `npm pack` tarball                                              |
@@ -177,8 +177,8 @@ Each entry has `component`, `source.repository`, `source.commit` and a unique se
 | --- | --- | --- |
 | `consensus-node` | `buildPath`, containing `apps` and `lib` | `setup` section `--local-build-path`; top-level `--consensus-node-version` |
 | `mirror-node` | `image`, `archive`, `chartDir` | `mirrorNode` section `--component-image`, `--component-image-archive`, `--mirror-node-chart-dir`; top-level `--mirror-node-version` |
-| `block-node` | `image`, `archive`; optional `chartDir` | `blockNode` section image/archive and optional chart-dir; top-level `--block-node-version` |
-| `relay` | `image`, `archive`; optional `chartDir` | `relayNode` section image/archive and optional chart-dir; top-level `--relay-version` |
+| `block-node` | `image`, `archive`, `chartDir` | `blockNode` section `--component-image`, `--component-image-archive`, `--block-node-chart-dir`; top-level `--block-node-version` |
+| `relay` | `image`, `archive`, `chartDir` | `relayNode` section `--component-image`, `--component-image-archive`, `--relay-chart-dir`; top-level `--relay-version` |
 
 Paths resolve relative to the manifest's directory. Image tags equal `version`; MN archives contain the full module
 set. The caller builds each entry from its recorded source commit and records that checkout in its build output.
@@ -307,8 +307,17 @@ The caller builds the candidate with a semver version unique to the run and tags
   retagged BN image cannot start (local run 2b,
   [block-node L1058-L1066](https://github.com/hiero-ledger/solo/blob/bb9eb7659f7e894c496a66935d032d70157c9869/src/commands/block-node.ts#L1058-L1066)).
   MN tolerates a retag, but one rule for all lanes is simpler.
-- The kit passes it as the component's version flag, for example `--mirror-node-version v0.166.0-tck.38712.1`. For MN
-  that flag is also the chart version, so the MN lane also needs `candidate-chart-dir` (local run 1a).
+- The kit passes it as the component's version flag, for example `--mirror-node-version v0.166.0-tck.38712.1`. For MN,
+  BN and Relay that flag is also the chart version, so those lanes also need `candidate-chart-dir` (MN: local run 1a;
+  BN and Relay: the chart installs in `src/commands/block-node.ts` and `src/commands/relay.ts`). BN cannot pin a
+  released chart instead, because its `--chart-version` and `--block-node-version` are one Solo setting.
+- **BN image:** the candidate is the `-solo-dev` image `:app:createDockerImage` builds, which bundles the plugins;
+  Solo's block node values turn the chart's plugin resolution off, so the plain image would start without them.
+- **BN chart folder:** the lane passes the checkout's `charts` folder, and Solo installs `charts/block-node-server`
+  (its path from v0.30.0 to v0.48.0). With a chart folder, Solo runs `helm dependency update` before the install, so
+  the run needs the chart's other dependencies reachable even though `resources/block-node-values.yaml` keeps them
+  disabled: `kube-prometheus-stack` from `prometheus-community.github.io/helm-charts`, and `loki` and `promtail` from
+  `grafana.github.io/helm-charts`.
 
 ### 5.5 Recording
 
@@ -455,9 +464,9 @@ Identity rules for P3:
 | ---------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
 | `js-sdk`         | CN and MN; no Explorer or Relay                                                           | Solo runs on the candidate SDK: the deploy itself (node client and initial accounts), `solo ledger account create`, `solo ledger account update` with a new key. The candidate SDK as a client: the account holds the new key and signs the P5 transactions. | Local SDK 2.90.1 pilot passed with the #6228 source (§11.1). Separate local Falcon runs passed in #6238; released-fix adoption and Linux network acceptance remain (plan checkpoint) |
 | `mirror-node`    | CN and the candidate MN (five running modules), pinger off. Explorer and Relay off until #6225 is fixed | REST transaction and topic message by ID; the gRPC module streams the topic message to a subscriber; one rest-java and one web3 request that read the run's data (endpoints specified in the component-reviewed lane spec). After #6225: Explorer REST returns the run's transaction, and the Relay answers `eth_blockNumber` and relays a signed transfer. | Identity proven locally (run 1c). Pinger off through a section key, proven by a deploy on October 16 (§12). No Solo blocker for the lane itself |
-| `block-node`     | A CN that writes SHA-256 blocks, the candidate BN, and MN reading from that BN           | The path through the BN: with a block node present, Solo turns the MN importer's record download off and points the importer at the BN ([mirror-node L393-L532](https://github.com/hiero-ledger/solo/blob/bb9eb7659f7e894c496a66935d032d70157c9869/src/commands/mirror-node.ts#L393-L532)), so the P6 mirror read-back can only pass if the transaction went through the candidate BN. The lane checks that wiring (record download off, the importer's only block node is the candidate). Also: blocks advance and verify (the BN team names the signal), and a block query returns the block that holds the run's transaction | Requires a qualified SHA-256 CN/BN/MN tuple and the fixes in §15 |
-| `relay`          | CN, MN and the candidate Relay                                                            | `eth_chainId`, `eth_blockNumber`, a signed EVM transfer and its receipt through the candidate, a WebSocket `newHeads` subscription                                                        | Relay CI builds an image per PR but runs the relay outside Solo today |
-| `consensus-node` | The candidate CN and MN; BN when that CN version needs it, with MN reading from it as in the `block-node` lane | P5 and P6 through the candidate; with a BN, the read-back goes through the BN and the BN verifies the blocks                                                                       | CN `main` needs MN 0.165 and BN 0.45 overrides |
+| `block-node`     | A CN that writes SHA-256 blocks, the candidate BN, and MN reading from that BN           | The path through the BN: with a block node present, Solo turns the MN importer's record download off and points the importer at the BN ([mirror-node L393-L532](https://github.com/hiero-ledger/solo/blob/bb9eb7659f7e894c496a66935d032d70157c9869/src/commands/mirror-node.ts#L393-L532)), so the P6 mirror read-back can only pass if the transaction went through the candidate BN. The lane checks that wiring (record download off, the importer's only block node is the candidate). Also: blocks advance and verify (the BN team names the signal), and a block query returns the block that holds the run's transaction | Kit lane implemented ([spec](../../../tck/specs/block-node.md)); the signal is the kit's proposal, pending the BN team. Caller workflow #6532, adoption #6533 |
+| `relay`          | CN, MN and the candidate Relay                                                            | `eth_chainId`, `eth_blockNumber`, a signed EVM transfer and its receipt through the candidate, a WebSocket `newHeads` subscription                                                        | Kit lane implemented ([spec](../../../tck/specs/relay.md)). Relay CI builds an image per PR but runs the relay outside Solo; the per-PR build for Solo is the caller workflow, #6532. Adoption #6533 |
+| `consensus-node` | The candidate CN and MN; BN when that CN version needs it, with MN reading from it as in the `block-node` lane | P5 and P6 through the candidate; with a BN, the read-back goes through the BN and the BN verifies the blocks                                                                       | Kit lane implemented ([spec](../../../tck/specs/consensus-node.md)), CN and MN in RECORD mode: no supported CN version needs a BN yet. Caller workflow #6532, adoption #6533 |
 | `solo`           | Solo defaults                                                                             | The `js-sdk` lane's Solo-side probes, run on Solo's own pinned SDK                                                                                                                         | The Solo compatibility check on Solo PRs, run with the released kit (§13) |
 
 **Explorer** has no lane of its own (R7). Its REST API is probed inside the MN lane after component-image flags are
