@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import {type RemoteConfigLoader} from '../../../remote-config-loader.js';
 import {BlockProofVersions} from '../../../../business/compatibility/block-proof-versions.js';
 import {inject, injectable} from 'tsyringe-neo';
 import {type Listr, type ListrBaseClassOptions, type ListrContext, type ListrRendererValue} from 'listr2';
@@ -122,7 +123,9 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
     private readonly containerEngineResourceInspector: ContainerEngineResourceInspector,
     @inject(InjectTokens.ClusterTaskManager) private readonly clusterTaskManager: ClusterTaskManager,
     @inject(InjectTokens.FeatureFlags) private readonly featureFlags?: FeatureFlags,
+    @inject(InjectTokens.RemoteConfigLoader) private readonly remoteConfigLoader?: RemoteConfigLoader,
   ) {
+    this.remoteConfigLoader = patchInject(remoteConfigLoader, InjectTokens.RemoteConfigLoader, this.constructor.name);
     this.taskList = patchInject(taskList, InjectTokens.TaskList, this.constructor.name);
     this.eventBus = patchInject(eventBus, InjectTokens.SoloEventBus, this.constructor.name);
     this.accountManager = patchInject(accountManager, InjectTokens.AccountManager, this.constructor.name);
@@ -782,7 +785,7 @@ export class DefaultOneShotDeployOrchestrator implements OneShotDeployOrchestrat
         task: SoloListrTaskWrapper<OneShotSingleDeployContext>,
       ): Promise<Listr<OneShotSingleDeployContext>> => {
         await this.localConfig.load();
-        await this.remoteConfig.loadAndValidate(config.argv);
+        await this.remoteConfigLoader.loadAndValidate(config.argv);
 
         const subTasks: SoloListrTask<OneShotSingleDeployContext>[] = [];
 

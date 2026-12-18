@@ -413,7 +413,10 @@ export class ProfileManager {
   ): Promise<Record<ClusterReferenceName, string>> {
     const filesMapping: Record<ClusterReferenceName, string> = {};
 
-    for (const [clusterReference] of this.remoteConfig.getClusterRefs()) {
+    const clusterReferences: Set<ClusterReferenceName> = new Set(
+      consensusNodes.map((node: ConsensusNode): ClusterReferenceName => node.cluster),
+    );
+    for (const clusterReference of clusterReferences) {
       const nodeAliases: NodeAliases = consensusNodes
         .filter((node): boolean => node.cluster === clusterReference)
         .map((node): NodeAlias => node.name);

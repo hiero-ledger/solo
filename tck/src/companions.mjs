@@ -3,7 +3,7 @@
 import {createHash} from 'node:crypto';
 import {createReadStream, lstatSync, readFileSync, readdirSync, statSync} from 'node:fs';
 import path from 'node:path';
-import {Failure} from './contract.mjs';
+import {Failure, LANES} from './contract.mjs';
 import {Processes} from './process.mjs';
 
 // Raise only with a new manifest shape; schema version 1 is design §4.1.
@@ -32,28 +32,47 @@ export const COMPANIONS = {
     chart: 'hedera-mirror',
   },
   'block-node': {
-    required: ['image', 'archive'],
-    optional: ['chartDir'],
+    // Without a chart folder Solo installs the published chart at the per-run version, which no release carries;
+    // --chart-version is the same Solo setting as --block-node-version, so it cannot pin a released chart instead.
+    required: ['image', 'archive', 'chartDir'],
+    optional: [],
     section: 'blockNode',
     versionFlag: 'block-node-version',
     versionPrefix: '',
     chartFlag: 'block-node-chart-dir',
+    // Solo installs this chart from inside the chart directory it is given.
+    chart: 'block-node-server',
+    // The pods of Solo's block node release, by the label Solo selects them with.
+    workloads: {'block-node': {'app.kubernetes.io/instance': 'block-node-1'}},
   },
   relay: {
-    required: ['image', 'archive'],
-    optional: ['chartDir'],
+    // Without a chart folder Solo installs the published chart at the per-run version, which no release carries.
+    required: ['image', 'archive', 'chartDir'],
+    optional: [],
     section: 'relayNode',
     versionFlag: 'relay-version',
     versionPrefix: '',
     chartFlag: 'relay-chart-dir',
+    // Solo installs this chart from inside the chart directory it is given.
+    chart: 'hedera-json-rpc',
+    // The umbrella chart's two workloads, the HTTP relay and the WebSocket server, both running the one image.
+    workloads: {
+      relay: {'app.kubernetes.io/instance': 'relay-1', 'app.kubernetes.io/name': 'relay'},
+      ws: {'app.kubernetes.io/instance': 'relay-1', 'app.kubernetes.io/name': 'ws'},
+    },
   },
 };
-// Components each lane deploys; a companion outside its lane's topology could never run.
-export const LANE_COMPONENTS = {'js-sdk': ['consensus-node', 'mirror-node'], 'mirror-node': ['consensus-node']};
-// The candidate inputs that carry each image-built candidate's artifacts, by manifest field.
-const CANDIDATE_FIELDS = {image: 'candidate-image', archive: 'candidate-archive', chartDir: 'candidate-chart-dir'};
+// The candidate inputs that carry a candidate's artifacts, by manifest field.
+const CANDIDATE_FIELDS = {
+  image: 'candidate-image',
+  archive: 'candidate-archive',
+  chartDir: 'candidate-chart-dir',
+  buildPath: 'candidate-build-path',
+};
 // Where Solo installs a local consensus node build inside each node pod's root container.
 export const CONSENSUS_NODE_DATA = '/opt/hgcapp/services-hedera/HapiApp2.0/data';
+// The container a local consensus node build runs in, and the label of the pods that hold it.
+export const CONSENSUS_NODE_CONTAINER = {labels: {'solo.hedera.com/type': 'network-node'}, name: 'root-container'};
 
 const VERSION = /^\d+\.\d+\.\d+(?:-[\da-zA-Z.-]+)?(?:\+[\da-zA-Z.-]+)?$/;
 const REPOSITORY = /^[\w.-]+\/[\w.-]+$/;
@@ -149,7 +168,7 @@ export class Companions {
     return modules.map(module => `${repository}-${module}:${tag}`);
   }
 
-  static async #buildPath(directory, label) {
+  static async #buildPath(directory, label, subject) {
     const jars = {};
     for (const folder of ['apps', 'lib']) {
       const location = path.join(directory, folder);
@@ -157,7 +176,7 @@ export class Companions {
         ? readdirSync(location).filter(name => name.endsWith('.jar') && statSync(path.join(location, name)).isFile())
         : [];
       if (names.length === 0) {
-        throw Companions.#invalid(`${label}.buildPath ${directory} has no ${folder}/*.jar`);
+        throw Companions.#invalid(`${label}.buildPath ${directory} has no ${folder}/*.jar`, subject);
       }
       for (const name of names) {
         jars[`${folder}/${name}`] = await Companions.#sha256(path.join(location, name));
@@ -238,7 +257,7 @@ export class Companions {
       }
     }
     if (entry.buildPath !== undefined) {
-      artifacts.buildPath = await Companions.#buildPath(path.resolve(base, entry.buildPath), label);
+      artifacts.buildPath = await Companions.#buildPath(path.resolve(base, entry.buildPath), label, subject);
     }
     if (entry.image !== undefined) {
       artifacts.image = Companions.#image(entry, label, subject);
@@ -268,7 +287,7 @@ export class Companions {
     };
   }
 
-  // The lane's own image-built candidate, validated as its manifest entry would be (design §4.1 candidate inputs).
+  // The lane's own candidate, validated as its manifest entry would be (design §4.1 candidate inputs).
   // Its paths resolve against the working directory, as the caller's workspace paths do.
   static async candidate(component, options, runtime = {}) {
     const subject = 'candidate inputs';
@@ -330,7 +349,8 @@ export class Companions {
         throw Companions.#invalid(`${label} duplicates component ${entry.component}`);
       }
       seen.add(entry.component);
-      if (!LANE_COMPONENTS[lane]?.includes(entry.component)) {
+      // A companion outside its lane's topology could never run.
+      if (!LANES[lane]?.companions.includes(entry.component)) {
         throw Companions.#invalid(`the ${lane} lane does not deploy ${entry.component}`);
       }
       if (overrides[definition.versionFlag]) {
@@ -417,7 +437,8 @@ export class Companions {
     return names.slice(0, 5).join(', ') + (names.length > 5 ? ` and ${names.length - 5} more` : '');
   }
 
-  static compareJars(expected, observed, pod) {
+  // A candidate build whose jars differ is the candidate's failed identity check; a companion's is Solo's.
+  static compareJars(expected, observed, pod, role = 'companion') {
     const missing = Object.keys(expected).filter(name => !Object.hasOwn(observed, name));
     const extra = Object.keys(observed).filter(name => !Object.hasOwn(expected, name));
     const changed = Object.keys(expected).filter(
@@ -430,7 +451,7 @@ export class Companions {
     ].filter(Boolean);
     if (differences.length > 0) {
       throw Companions.#unobserved(
-        {component: 'consensus-node'},
+        {component: 'consensus-node', role},
         `${pod} jars differ from buildPath: ${differences.join('; ')}`,
       );
     }
@@ -440,28 +461,46 @@ export class Companions {
     return containers.map(container => `${container.pod}/${container.name}`).join(', ');
   }
 
+  // The workload an application container belongs to, as its chart labels its pod: a Mirror Node module by its
+  // component label, a Relay or Block Node workload by the release labels Solo selects it with.
+  static #workload(component, pod, container) {
+    if (container.init) {
+      return;
+    }
+    if (component === 'mirror-node') {
+      return MIRROR_NODE_MODULES.includes(pod.component) ? pod.component : undefined;
+    }
+    return Object.entries(COMPANIONS[component].workloads).find(([, labels]) =>
+      Object.entries(labels).every(([key, value]) => pod.labels?.[key] === value),
+    )?.[0];
+  }
+
   static observeImages(companion, pods) {
     const {component, artifacts} = companion;
     const mirror = component === 'mirror-node';
     const expected = new Map(artifacts.image.images.map(image => [Companions.#split(image).repository, image]));
-    // A Mirror Node module is identified by the workload label its chart sets, not by its image, so every replica of a
-    // module is checked, even one running a release image from another registry. Any other container counts only when
-    // it runs one of the candidate's repositories in a Ready pod.
-    const moduleOf = (pod, container) =>
-      mirror && !container.init && MIRROR_NODE_MODULES.includes(pod.component) ? pod.component : undefined;
+    // A workload is identified by the labels its chart sets, not by its image, so every replica of it is checked, even
+    // one running a release image from another registry. Any other container counts only when it runs one of the
+    // candidate's repositories in a Ready pod.
     const containers = pods.flatMap(pod =>
       pod.containers
-        .map(container => ({pod: pod.name, podReady: pod.ready, module: moduleOf(pod, container), ...container}))
+        .map(container => ({
+          pod: pod.name,
+          podReady: pod.ready,
+          workload: Companions.#workload(component, pod, container),
+          ...container,
+        }))
         .filter(
-          container => container.module || (pod.ready && expected.has(Companions.#split(container.image).repository)),
+          container => container.workload || (pod.ready && expected.has(Companions.#split(container.image).repository)),
         ),
     );
-    const moduleImage = module => Companions.images(component, artifacts.image.reference, [module])[0];
+    const workloadImage = workload =>
+      mirror ? Companions.images(component, artifacts.image.reference, [workload])[0] : artifacts.image.reference;
     const fallback = containers.filter(
       container =>
         container.image !==
-        (container.module
-          ? moduleImage(container.module)
+        (container.workload
+          ? workloadImage(container.workload)
           : expected.get(Companions.#split(container.image).repository)),
     );
     if (fallback.length > 0) {
@@ -482,7 +521,7 @@ export class Companions {
       // own chart is the only change from a released deployment; for a companion nothing names the cause.
       const monitor = containers.filter(
         container =>
-          container.module === 'monitor' || Companions.#split(container.image).repository.endsWith('-monitor'),
+          container.workload === 'monitor' || Companions.#split(container.image).repository.endsWith('-monitor'),
       );
       if (monitor.length > 0) {
         throw new Failure(
@@ -498,11 +537,11 @@ export class Companions {
     const serving = containers.filter(
       container => !container.init && container.podReady && container.running && container.ready,
     );
-    const missing = mirror
-      ? MIRROR_NODE_RUNNING_MODULES.filter(module => !serving.some(container => container.module === module)).map(
-          module => moduleImage(module),
-        )
-      : artifacts.image.images.filter(image => !serving.some(container => container.image === image));
+    // Every workload must serve: each running Mirror Node module, or each workload of a Relay or Block Node release.
+    const workloads = mirror ? MIRROR_NODE_RUNNING_MODULES : Object.keys(COMPANIONS[component].workloads);
+    const missing = workloads
+      .filter(workload => !serving.some(container => container.workload === workload))
+      .map(workload => (mirror ? workloadImage(workload) : `the ${workload} workload`));
     if (missing.length > 0) {
       throw Companions.#unobserved(companion, `no running, Ready application container runs ${missing.join(', ')}`);
     }
@@ -516,7 +555,18 @@ export class Companions {
   static async #observeJars(companion, runtime) {
     const listing = JSON.parse(
       await Companions.#kubectl(
-        ['get', 'pods', '-n', 'solo-tck', '-l', 'solo.hedera.com/type=network-node', '-o', 'json'],
+        [
+          'get',
+          'pods',
+          '-n',
+          'solo-tck',
+          '-l',
+          Object.entries(CONSENSUS_NODE_CONTAINER.labels)
+            .map(([key, value]) => `${key}=${value}`)
+            .join(','),
+          '-o',
+          'json',
+        ],
         10_000,
         'list the consensus node pods',
         runtime,
@@ -529,13 +579,24 @@ export class Companions {
     const pods = [];
     for (const name of names) {
       const output = await Companions.#kubectl(
-        ['exec', '-n', 'solo-tck', name, '-c', 'root-container', '--', 'sh', '-c', Companions.hashScript()],
+        [
+          'exec',
+          '-n',
+          'solo-tck',
+          name,
+          '-c',
+          CONSENSUS_NODE_CONTAINER.name,
+          '--',
+          'sh',
+          '-c',
+          Companions.hashScript(),
+        ],
         60_000,
         `hash the jars in ${name}`,
         runtime,
       );
       const observed = Companions.parseChecksums(output);
-      Companions.compareJars(companion.artifacts.buildPath.jars, observed, name);
+      Companions.compareJars(companion.artifacts.buildPath.jars, observed, name, companion.role);
       pods.push({pod: name, sha256: Companions.#digest(observed)});
     }
     return {pods};

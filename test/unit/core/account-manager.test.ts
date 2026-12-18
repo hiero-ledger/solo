@@ -108,6 +108,32 @@ describe('AccountManager createNewAccount', (): void => {
   });
 });
 
+describe('AccountManager createOrReplaceAccountKeySecret', (): void => {
+  for (const operation of ['create', 'replace'] as const) {
+    it(`only writes to consensus clusters during secret ${operation}`, async (): Promise<void> => {
+      const secrets: Record<typeof operation, sinon.SinonStub> = {
+        create: sinon.stub().resolves(true),
+        replace: sinon.stub().resolves(true),
+      };
+      const getK8: sinon.SinonStub = sinon.stub().returns({secrets: (): typeof secrets => secrets});
+      const getContexts: sinon.SinonStub = sinon.stub().returns(['consensus', 'components-only']);
+      getContexts.withArgs('consensus').returns(['consensus']);
+      const accountManager: AccountManager = Object.create(AccountManager.prototype) as AccountManager;
+      Object.assign(accountManager, {k8Factory: {getK8}, remoteConfig: {getContexts}});
+
+      await accountManager.createOrReplaceAccountKeySecret(
+        PrivateKey.generateED25519(),
+        AccountId.fromString('0.0.3'),
+        operation === 'replace',
+        NamespaceName.of('solo'),
+      );
+
+      expect(getK8.calledOnceWithExactly('consensus')).to.be.true;
+      expect(secrets[operation].calledOnce).to.be.true;
+    });
+  }
+});
+
 function secretNotFound(): ResourceNotFoundError {
   return new ResourceNotFoundError(ResourceOperation.READ, ResourceType.SECRET, NamespaceName.of('solo'), 'secret');
 }

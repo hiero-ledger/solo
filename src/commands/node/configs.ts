@@ -424,7 +424,7 @@ export class NodeCommandConfigs {
 
     context_.adminKey = argv[flags.adminKey?.name]
       ? PrivateKey.fromStringED25519(argv[flags.adminKey?.name])
-      : await GenesisKeyResolver.resolve(this.k8Factory, this.remoteConfig.getContexts(), config.namespace);
+      : await GenesisKeyResolver.resolve(this.k8Factory, this.remoteConfig.getContexts('consensus'), config.namespace);
     config.curDate = new Date();
     config.existingNodeAliases = [];
 
@@ -459,10 +459,10 @@ export class NodeCommandConfigs {
     );
 
     config.consensusNodes = this.remoteConfig.getConsensusNodes();
-    config.contexts = this.remoteConfig.getContexts();
+    config.contexts = this.remoteConfig.getContexts('consensus');
 
     if (!config.clusterRef) {
-      config.clusterRef = this.remoteConfig.getClusterRefs()?.entries()?.next()?.value[0];
+      config.clusterRef = this.remoteConfig.getClusterRefs('consensus').keys().next().value;
       if (!config.clusterRef) {
         throw new SoloErrors.system.clusterReferenceUndetermined();
       }
@@ -493,7 +493,7 @@ export class NodeCommandConfigs {
       nodeAliasesUnparsed: this.configManager.getFlag(flags.nodeAliasesUnparsed),
       deployment: this.configManager.getFlag(flags.deployment),
       consensusNodes: this.remoteConfig.getConsensusNodes(),
-      contexts: this.remoteConfig.getContexts(),
+      contexts: this.remoteConfig.getContexts('consensus'),
     } as NodeLogsConfigClass;
 
     return context_.config;
@@ -504,7 +504,7 @@ export class NodeCommandConfigs {
     context_: NodeConnectionsContext,
     task: SoloListrTaskWrapper<NodeConnectionsContext>,
   ): Promise<NodeConnectionsConfigClass> {
-    const context: Context = this.remoteConfig.getContexts()[0];
+    const context: Context = this.remoteConfig.getContexts('consensus')[0];
     context_.config = {
       deployment: this.configManager.getFlag(flags.deployment),
       check: this.configManager.getFlag<boolean>(flags.check),
@@ -533,7 +533,7 @@ export class NodeCommandConfigs {
       nodeAliasesUnparsed: this.configManager.getFlag(flags.nodeAliasesUnparsed),
       deployment: this.configManager.getFlag(flags.deployment),
       consensusNodes,
-      contexts: this.remoteConfig.getContexts(),
+      contexts: this.remoteConfig.getContexts('consensus'),
     } as NodeStatesConfigClass;
 
     return context_.config;
@@ -616,7 +616,7 @@ export class NodeCommandConfigs {
       nodeAliasesUnparsed: this.configManager.getFlag(flags.nodeAliasesUnparsed),
       deployment: this.configManager.getFlag(flags.deployment),
       consensusNodes,
-      contexts: this.remoteConfig.getContexts(),
+      contexts: this.remoteConfig.getContexts('consensus'),
     } as NodeStopConfigClass;
 
     await checkNamespace(context_.config.consensusNodes, this.k8Factory, context_.config.namespace);
@@ -632,7 +632,7 @@ export class NodeCommandConfigs {
       namespace: await resolveNamespaceFromDeployment(this.localConfig, this.configManager, task),
       deployment: this.configManager.getFlag(flags.deployment),
       consensusNodes: this.remoteConfig.getConsensusNodes(),
-      contexts: this.remoteConfig.getContexts(),
+      contexts: this.remoteConfig.getContexts('consensus'),
       freezeBlockDrainSeconds: this.configManager.getFlag<number>(flags.freezeBlockDrainSeconds),
     } as NodeFreezeConfigClass;
 
@@ -706,7 +706,7 @@ export class NodeCommandConfigs {
       namespace: await resolveNamespaceFromDeployment(this.localConfig, this.configManager, task),
       deployment: this.configManager.getFlag(flags.deployment),
       consensusNodes: this.remoteConfig.getConsensusNodes(),
-      contexts: this.remoteConfig.getContexts(),
+      contexts: this.remoteConfig.getContexts('consensus'),
     } as NodeRestartConfigClass;
 
     await checkNamespace(context_.config.consensusNodes, this.k8Factory, context_.config.namespace);
@@ -723,7 +723,7 @@ export class NodeCommandConfigs {
       namespace: await resolveNamespaceFromDeployment(this.localConfig, this.configManager, task),
       deployment: this.configManager.getFlag(flags.deployment),
       consensusNodes: this.remoteConfig.getConsensusNodes(),
-      contexts: this.remoteConfig.getContexts(),
+      contexts: this.remoteConfig.getContexts('consensus'),
       nodeAlias: this.configManager.getFlag(flags.nodeAlias),
     } as NodeCollectJfrLogsConfigClass;
 

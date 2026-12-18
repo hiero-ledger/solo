@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import {type RemoteConfigLoader} from '../remote-config-loader.js';
 import {SoloErrors} from '../../core/errors/solo-errors.js';
 import {type AccountManager} from '../../core/account-manager.js';
 import {type ConfigManager} from '../../core/config-manager.js';
@@ -385,7 +386,9 @@ export class NodeCommandTasks {
     @inject(InjectTokens.GitClient) private readonly gitClient: GitClient,
     @inject(InjectTokens.ConfigProvider) configProvider: ConfigProvider,
     @inject(InjectTokens.SoloEventBus) private readonly eventBus: SoloEventBus,
+    @inject(InjectTokens.RemoteConfigLoader) private readonly remoteConfigLoader?: RemoteConfigLoader,
   ) {
+    this.remoteConfigLoader = patchInject(remoteConfigLoader, InjectTokens.RemoteConfigLoader, this.constructor.name);
     this.logger = patchInject(logger, InjectTokens.SoloLogger, this.constructor.name);
     this.accountManager = patchInject(accountManager, InjectTokens.AccountManager, this.constructor.name);
     this.configManager = patchInject(configManager, InjectTokens.ConfigManager, this.constructor.name);
@@ -1336,7 +1339,11 @@ export class NodeCommandTasks {
         const nodeAlias: NodeAlias = (context_ as NodeUpdateContext | NodeDestroyContext).config.nodeAlias;
         config.adminKey = nodeAlias
           ? await this.accountManager.getNodeAdminKey(nodeAlias, config.namespace, config.consensusNodes)
-          : await GenesisKeyResolver.resolve(this.k8Factory, this.remoteConfig.getContexts(), config.namespace);
+          : await GenesisKeyResolver.resolve(
+              this.k8Factory,
+              this.remoteConfig.getContexts('consensus'),
+              config.namespace,
+            );
       },
     };
   }
@@ -1677,7 +1684,7 @@ export class NodeCommandTasks {
       title: 'Load configuration',
       task: async () => {
         await this.localConfig.load();
-        await this.remoteConfig.loadAndValidate(argv, validateRemoteConfig);
+        await this.remoteConfigLoader.loadAndValidate(argv, validateRemoteConfig);
         if (!this.oneShotState.isActive()) {
           leaseWrapper.lease = await leaseManager.create();
         }
@@ -2389,7 +2396,7 @@ export class NodeCommandTasks {
 
     const genesisKey: PrivateKey = await GenesisKeyResolver.resolve(
       this.k8Factory,
-      this.remoteConfig.getContexts(),
+      this.remoteConfig.getContexts('consensus'),
       namespace,
     );
     const genesisPublicKey: string = genesisKey.publicKey.toString();
@@ -3298,9 +3305,10 @@ export class NodeCommandTasks {
 
         const profileValuesFile: Record<ClusterReferenceName, string> = {};
 
+        const consensusClusterReferences: ClusterReferences = this.remoteConfig.getClusterRefs('consensus');
         const clusterReferences: ClusterReferenceName[] = [];
 
-        for (const [clusterReference] of this.remoteConfig.getClusterRefs()) {
+        for (const [clusterReference] of consensusClusterReferences) {
           clusterReferences.push(clusterReference);
 
           const cachedValuesFile: string = PathEx.join(config.cacheDir, `solo-${clusterReference}.yaml`);
@@ -3309,7 +3317,7 @@ export class NodeCommandTasks {
         }
 
         const valuesFiles: Record<ClusterReferenceName, HelmChartValues> = this.prepareHelmChartValuesFilesMap(
-          this.remoteConfig.getClusterRefs(),
+          consensusClusterReferences,
           config.chartDirectory,
           profileValuesFile,
           config.valuesFile,
@@ -4638,7 +4646,7 @@ export class NodeCommandTasks {
         // Prepare parameter and update the network node chart
         const config: NodeDestroyConfigClass | NodeAddConfigClass | NodeUpdateConfigClass = context_.config;
         const consensusNodes: ConsensusNode[] = context_.config.consensusNodes;
-        const clusterReferences: ClusterReferences = this.remoteConfig.getClusterRefs();
+        const clusterReferences: ClusterReferences = this.remoteConfig.getClusterRefs('consensus');
 
         // Make sure valuesArgMap is initialized with empty strings
         const nodeChartValuesMap: Record<ClusterReferenceName, HelmChartValues> = {};
@@ -5599,7 +5607,7 @@ export class NodeCommandTasks {
       title: 'Initialize',
       task: async (context_, task): Promise<SoloListr<AnyListrContext> | void> => {
         await this.localConfig.load();
-        await this.remoteConfig.loadAndValidate(argv, validateRemoteConfig);
+        await this.remoteConfigLoader.loadAndValidate(argv, validateRemoteConfig);
 
         if (argv[flags.debugMode.name]) {
           this.logger.setDevMode(true);
@@ -5622,7 +5630,7 @@ export class NodeCommandTasks {
         const config: AnyListrContext = await configInit(argv, context_, task, shouldLoadNodeClient);
         context_.config = config;
         config.consensusNodes = this.remoteConfig.getConsensusNodes();
-        config.contexts = this.remoteConfig.getContexts();
+        config.contexts = this.remoteConfig.getContexts('consensus');
 
         for (const flag of required) {
           if (config[flag.constName] === undefined) {
