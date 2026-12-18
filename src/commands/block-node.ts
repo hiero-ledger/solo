@@ -647,7 +647,7 @@ export class BlockNodeCommand extends BaseCommand {
   }
 
   private async buildBlockNodeHostAliases(targetBlockNode: BlockNodeStateSchema): Promise<BlockNodeHostAlias[]> {
-    const k8: K8 = this.k8Factory.getK8(this.remoteConfig.getClusterRefs()[targetBlockNode.cluster]);
+    const k8: K8 = this.k8Factory.getK8(this.remoteConfig.getClusterRefs().get(targetBlockNode.cluster));
     const hostAliases: BlockNodeHostAlias[] = [];
 
     const peerBlockNodes: BlockNodeStateSchema[] = this.remoteConfig.configuration.state.blockNodes.filter(
@@ -682,7 +682,7 @@ export class BlockNodeCommand extends BaseCommand {
     const targetBlockNodes: BlockNodeStateSchema[] = this.remoteConfig.configuration.state.blockNodes.filter(
       (blockNode): boolean => blockNode.cluster === clusterReference,
     );
-    const k8: K8 = this.k8Factory.getK8(this.remoteConfig.getClusterRefs()[clusterReference]);
+    const k8: K8 = this.k8Factory.getK8(this.remoteConfig.getClusterRefs().get(clusterReference));
     let patched: boolean = false;
 
     for (const targetBlockNode of targetBlockNodes) {
@@ -1241,6 +1241,7 @@ export class BlockNodeCommand extends BaseCommand {
               config.id,
               config.namespace,
               config.context,
+              config.clusterRef,
             );
 
             config.id = id;
@@ -1393,7 +1394,7 @@ export class BlockNodeCommand extends BaseCommand {
             config.clusterRef = this.getClusterReference();
             config.context = this.getClusterContext(config.clusterRef);
 
-            config.id = this.inferBlockNodeId(config.id);
+            config.id = this.inferBlockNodeId(config.id, config.clusterRef);
 
             await this.throwIfNamespaceIsMissing(config.context, config.namespace);
 
@@ -1474,7 +1475,7 @@ export class BlockNodeCommand extends BaseCommand {
             config.clusterRef = this.getClusterReference();
             config.context = this.getClusterContext(config.clusterRef);
 
-            config.id = this.inferBlockNodeId(config.id);
+            config.id = this.inferBlockNodeId(config.id, config.clusterRef);
 
             config.isLegacyChartInstalled = await this.checkIfLegacyChartIsInstalled(
               config.id,
@@ -2186,16 +2187,31 @@ export class BlockNodeCommand extends BaseCommand {
 
   public async close(): Promise<void> {} // no-op
 
-  private inferBlockNodeId(id: Optional<ComponentId>): ComponentId {
+  private inferBlockNodeId(id: Optional<ComponentId>, clusterReference?: ClusterReferenceName): ComponentId {
     if (typeof id === 'number') {
       return id;
     }
 
-    if (this.remoteConfig.configuration.components.state.blockNodes.length === 0) {
+    const blockNodes: BlockNodeStateSchema[] = this.remoteConfig.configuration.components.state.blockNodes;
+    if (blockNodes.length === 0) {
       throw new SoloErrors.system.blockNodeNotInRemoteConfig(id);
     }
 
-    return this.remoteConfig.configuration.components.state.blockNodes[0].id;
+    // `block node destroy|upgrade|collect-jfr --cluster-ref <c>` without an explicit id must not pick a block node on
+    // another cluster: that would remove the wrong component while leaving <c>'s block node in place, and the destroy's
+    // host-aliases patch would then wait on a pod that never reaches ready.
+    if (!clusterReference) {
+      return blockNodes[0].id;
+    }
+
+    const onTargetCluster: BlockNodeStateSchema | undefined = blockNodes.find(
+      (blockNode): boolean => blockNode.cluster === clusterReference,
+    );
+    if (!onTargetCluster) {
+      throw new SoloErrors.system.blockNodeNotInRemoteConfig(`on cluster ${clusterReference}`);
+    }
+
+    return onTargetCluster.id;
   }
 
   private inferExternalBlockNodeId(id: Optional<ComponentId>): ComponentId {
@@ -2220,8 +2236,13 @@ export class BlockNodeCommand extends BaseCommand {
       : false;
   }
 
-  private async inferDestroyData(id: ComponentId, namespace: NamespaceName, context: Context): Promise<InferredData> {
-    id = this.inferBlockNodeId(id);
+  private async inferDestroyData(
+    id: ComponentId,
+    namespace: NamespaceName,
+    context: Context,
+    clusterReference?: ClusterReferenceName,
+  ): Promise<InferredData> {
+    id = this.inferBlockNodeId(id, clusterReference);
     const releaseName: string = this.renderReleaseName(id);
     const isChartInstalled: boolean = await this.chartManager.isChartInstalled(namespace, releaseName, context);
 

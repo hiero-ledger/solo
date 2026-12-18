@@ -1379,8 +1379,8 @@ export class NetworkCommand extends BaseCommand {
     );
 
     config.consensusNodes = this.remoteConfig.getConsensusNodes();
-    config.contexts = this.remoteConfig.getContexts();
-    config.clusterRefs = this.remoteConfig.getClusterRefs();
+    config.contexts = this.remoteConfig.getContexts('consensus');
+    config.clusterRefs = this.remoteConfig.getClusterRefs('consensus');
     config.nodeAliases = parseNodeAliases(config.nodeAliasesUnparsed, config.consensusNodes, this.configManager);
     argv[flags.nodeAliasesUnparsed.name] = config.nodeAliases.join(',');
 

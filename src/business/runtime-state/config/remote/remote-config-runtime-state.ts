@@ -17,6 +17,7 @@ import {patchInject} from '../../../../core/dependency-injection/container-helpe
 import {
   type ClusterReferenceName,
   type ClusterReferences,
+  type ClusterScope,
   type Context,
   type DeploymentName,
   type NamespaceNameAsString,
@@ -696,8 +697,11 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
   //* Common Commands
 
   /**
-   * Get the consensus nodes from the remoteConfig and use the localConfig to get the context
+   * Get the consensus nodes from the remoteConfig and use the localConfig to get the context. Each node's context is
+   * resolved through {@link getClusterRefs} so it agrees with {@link getContexts}('consensus') for the same deployment.
    * @returns an array of ConsensusNode objects
+   * @throws ClusterReferenceNotFoundError if a consensus cluster has no context in the local config (see
+   *   {@link getClusterRefs}).
    */
   public getConsensusNodes(): ConsensusNode[] {
     if (!this.isLoaded()) {
@@ -705,14 +709,13 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
     }
 
     const consensusNodes: ConsensusNode[] = [];
+    const consensusClusterContexts: ClusterReferences = this.getClusterRefs('consensus');
 
     for (const node of Object.values(this.configuration.state.consensusNodes)) {
       const cluster: ClusterSchema = this.configuration.clusters.find(
         (cluster: ClusterSchema): boolean => cluster.name === node.cluster,
       );
-      const context: Context =
-        this.localConfig.configuration.clusterRefs.get(node.cluster)?.toString() ??
-        this.configManager.getFlag(flags.context);
+      const context: Context = consensusClusterContexts.get(node.cluster);
       const nodeAlias: NodeAlias = Templates.renderNodeAliasFromNumber(node.id);
       const nodeId: NodeId = Templates.renderNodeIdFromComponentId(node.id);
 
@@ -743,27 +746,43 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
     return consensusNodes;
   }
 
-  /**
-   * Gets a list of distinct contexts from the consensus nodes.
-   * @returns an array of context strings.
-   */
-  public getContexts(): Context[] {
-    return [...new Set(this.getConsensusNodes().map((node): Context => node.context))];
+  /** Distinct deployment contexts, optionally limited to clusters that run consensus nodes. */
+  public getContexts(scope: ClusterScope = 'deployment'): Context[] {
+    return [...new Set(this.getClusterRefs(scope).values())];
   }
 
   /**
-   * Gets a list of distinct cluster references from the consensus nodes.
-   * @returns an object of cluster references.
+   * Map the deployment's cluster references to this user's kubeconfig contexts.
+   *
+   * @throws ClusterReferenceNotFoundError if a cluster in scope has no context in the local config (a `--context` flag
+   *   only resolves a single-cluster deployment, since another cluster might own that context).
    */
-  public getClusterRefs(): ClusterReferences {
-    const nodes: ConsensusNode[] = this.getConsensusNodes();
-    const accumulator: ClusterReferences = new Map<string, string>();
-
-    for (const node of nodes) {
-      accumulator.set(node.cluster, node.context);
+  public getClusterRefs(scope: ClusterScope = 'deployment'): ClusterReferences {
+    const clusters: readonly ClusterSchema[] = this.configuration.clusters;
+    const names: Set<ClusterReferenceName> = new Set(
+      scope === 'consensus'
+        ? this.configuration.state.consensusNodes.map(
+            (node: ConsensusNodeStateSchema): ClusterReferenceName => node.cluster,
+          )
+        : clusters.map((cluster: ClusterSchema): ClusterReferenceName => cluster.name),
+    );
+    const references: ClusterReferences = new Map();
+    for (const name of names) {
+      // A context flag can identify a single-cluster deployment, but cannot resolve a missing
+      // mapping when another cluster might own that context.
+      const context: Context =
+        this.localConfig.configuration.clusterRefs.get(name)?.toString() ??
+        (clusters.length === 1 ? this.configManager.getFlag(flags.context) : undefined);
+      if (!context) {
+        throw new SoloErrors.deployment.clusterRefNotFound(
+          name,
+          flags.getFormattedFlagKey(flags.clusterRef),
+          flags.getFormattedFlagKey(flags.context),
+        );
+      }
+      references.set(name, context);
     }
-
-    return accumulator;
+    return references;
   }
 
   private async getContextForFirstCluster(): Promise<string> {
