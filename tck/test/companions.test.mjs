@@ -250,6 +250,61 @@ test('manifest rejection: the candidate component, a conflicting version overrid
   await assert.rejects(Companions.load('/absent/companions.json', 'js-sdk'), failure('invalid', /cannot read/));
 });
 
+// Solo installs the BN and Relay charts at the version flag's value unless it is given a chart folder, and no
+// published chart carries a per-run version, so both builds must bring the chart Solo installs.
+for (const {component, version, image, chart, section, chartFlag, versionFlag} of [
+  {
+    component: 'block-node',
+    version: '0.45.0-tck.38712.1',
+    image: 'ghcr.io/hiero-ledger/hiero-block-node/block-node-server:0.45.0-tck.38712.1',
+    chart: 'block-node-server',
+    section: 'blockNode',
+    chartFlag: 'block-node-chart-dir',
+    versionFlag: 'block-node-version',
+  },
+  {
+    component: 'relay',
+    version: '0.84.0-tck.38712.1',
+    image: 'ghcr.io/hiero-ledger/hiero-json-rpc-relay:0.84.0-tck.38712.1',
+    chart: 'hedera-json-rpc',
+    section: 'relayNode',
+    chartFlag: 'relay-chart-dir',
+    versionFlag: 'relay-version',
+  },
+]) {
+  test(`a ${component} build requires the chart folder that holds ${chart} and is wired as --${chartFlag}`, async context => {
+    const directory = mkdtempSync(path.join(tmpdir(), `solo-tck-${component}-`));
+    context.after(() => rmSync(directory, {recursive: true, force: true}));
+    mkdirSync(path.join(directory, 'charts', chart), {recursive: true});
+    mkdirSync(path.join(directory, 'other'));
+    writeFileSync(path.join(directory, 'charts', chart, 'Chart.yaml'), `name: ${chart}\nversion: 1.0.0\n`);
+    await archive(path.join(directory, 'image.tar'), [image]);
+    const options = (overrides = {}) => ({
+      'candidate-version': version,
+      'candidate-image': image,
+      'candidate-archive': path.join(directory, 'image.tar'),
+      'candidate-chart-dir': path.join(directory, 'charts'),
+      ...overrides,
+    });
+
+    await assert.rejects(
+      Companions.candidate(component, options({'candidate-chart-dir': undefined})),
+      failure('invalid', /missing artifact chartDir/),
+    );
+    await assert.rejects(
+      Companions.candidate(component, options({'candidate-chart-dir': path.join(directory, 'other')})),
+      failure('invalid', new RegExp(String.raw`has no ${chart}/Chart\.yaml`)),
+    );
+    const build = await Companions.candidate(component, options());
+    assert.equal(build.artifacts.chartDir.path, path.join(directory, 'charts'));
+    assert.match(
+      Companions.falcon([build]).values,
+      new RegExp(String.raw`^${section}:\n(?:.*\n)* {2}--${chartFlag}: ".*/charts"\n$`),
+    );
+    assert.deepEqual(Companions.falcon([build]).flags, [`--${versionFlag}`, version]);
+  });
+}
+
 function mirrorPods(overrides = {}) {
   return MIRROR_NODE_RUNNING_MODULES.map(module => ({
     name: `mirror-1-${module}-0`,

@@ -27,7 +27,7 @@ with **zero** consensus nodes, hosting only a block node and a mirror node
 
 ```sh
 task            # deploy and verify
-task destroy    # clean up
+task destroy    # clean up (removes Solo's namespace from both clusters, then deletes the Kind clusters)
 ```
 
 ## Files

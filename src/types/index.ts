@@ -67,6 +67,8 @@ export type Realm = number | Long;
 export type Shard = number | Long;
 export type ClusterReferenceName = string;
 export type ClusterReferences = Map<ClusterReferenceName, Context>;
+/** The clusters a context/cluster-ref lookup covers: every attached cluster, or only those running consensus nodes. */
+export type ClusterScope = 'deployment' | 'consensus';
 export type PriorityMapping = [blockNodeId: ComponentId, priority: number];
 export type NodeAliasToAddressMapping = Record<NodeAlias, {address: string; port: number}>;
 /**

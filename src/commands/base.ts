@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import {type RemoteConfigLoader} from './remote-config-loader.js';
 import {MirrorNodeResourceNames} from '../core/mirror-node-resource-names.js';
 import {SoloErrors} from '../core/errors/solo-errors.js';
-import {SoloError} from '../core/errors/solo-error.js';
 import {ShellRunner} from '../core/shell-runner.js';
 import {type LockManager} from '../core/lock/lock-manager.js';
 import {type ChartManager} from '../core/chart-manager.js';
@@ -81,9 +81,11 @@ export abstract class BaseCommand extends ShellRunner {
     @inject(InjectTokens.ConfigProvider) private readonly configProvider?: ConfigProvider,
     @inject(InjectTokens.KindBuilder) protected readonly kindBuilder?: DefaultKindClientBuilder,
     @inject(InjectTokens.FeatureFlags) protected readonly featureFlags?: FeatureFlags,
+    @inject(InjectTokens.RemoteConfigLoader) protected readonly remoteConfigLoader?: RemoteConfigLoader,
   ) {
     super();
 
+    this.remoteConfigLoader = patchInject(remoteConfigLoader, InjectTokens.RemoteConfigLoader, this.constructor.name);
     this.helm = patchInject(helm, InjectTokens.Helm, this.constructor.name);
     this.k8Factory = patchInject(k8Factory, InjectTokens.K8Factory, this.constructor.name);
     this.chartManager = patchInject(chartManager, InjectTokens.ChartManager, this.constructor.name);
@@ -108,7 +110,7 @@ export abstract class BaseCommand extends ShellRunner {
     skipConsensusNodesValidation: boolean = true,
   ): Promise<boolean> {
     try {
-      await this.remoteConfig.loadAndValidate(argv, validate, skipConsensusNodesValidation);
+      await this.remoteConfigLoader.loadAndValidate(argv, validate, skipConsensusNodesValidation);
       return true;
     } catch (error) {
       this.logger.warn(
@@ -256,8 +258,11 @@ export abstract class BaseCommand extends ShellRunner {
         }
       }
     } catch (error) {
-      // If it's our SoloError about multiple clusters, re-throw it
-      if (error instanceof SoloError && error.message.includes('Multiple clusters found')) {
+      // Falling back after a deployment targeting error could target the wrong cluster.
+      if (
+        error instanceof SoloErrors.deployment.clusterRefNotFound ||
+        error instanceof SoloErrors.validation.multipleClustersFound
+      ) {
         throw error;
       }
       // Otherwise, fall through to default behavior
