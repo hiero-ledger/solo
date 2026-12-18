@@ -3,6 +3,7 @@
 import {Listr} from 'listr2';
 import {SoloErrors} from '../core/errors/solo-errors.js';
 import * as constants from '../core/constants.js';
+import {LISTR_DEFAULT_OPTIONS} from '../core/task-list/listr-options.js';
 import {NETWORK_LOAD_GENERATOR_POD_LABELS, SOLO_MIRROR_REST_NAME_LABEL} from '../core/pod-label-selectors.js';
 import {NetworkLoadGeneratorLibraries} from '../core/network-load-generator-libraries.js';
 import {BaseCommand} from './base.js';
@@ -1121,7 +1122,7 @@ export class RapidFireCommand extends BaseCommand {
         this.deployNlgChart(),
         this.startLoadTest(leaseReference),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     try {
@@ -1180,7 +1181,7 @@ export class RapidFireCommand extends BaseCommand {
     const leaseReference: {lease?: Lock} = {}; // This allows the lease to be passed by reference to the init task
     const tasks: SoloListr<RapidFireStopContext> = new Listr(
       [this.stopInitializeTask(argv, leaseReference), stopTask],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     try {
@@ -1238,7 +1239,7 @@ export class RapidFireCommand extends BaseCommand {
     const leaseReference: {lease?: Lock} = {}; // This allows the lease to be passed by reference to the init task
     const tasks: SoloListr<RapidFireStopContext> = new Listr(
       [this.stopInitializeTask(argv, leaseReference), this.stopLoadTest()],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     try {

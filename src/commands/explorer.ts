@@ -6,6 +6,7 @@ import {confirm as confirmPrompt} from '@inquirer/prompts';
 import {SoloErrors} from '../core/errors/solo-errors.js';
 import {UserBreak} from '../core/errors/user-break.js';
 import * as constants from '../core/constants.js';
+import {LISTR_DEFAULT_OPTIONS} from '../core/task-list/listr-options.js';
 import {SoloChartRepository} from '../core/solo-chart-repository.js';
 import {BaseCommand} from './base.js';
 import {Flags as flags} from './flags.js';
@@ -900,7 +901,7 @@ export class ExplorerCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'explorer node add',
     );
@@ -1021,7 +1022,7 @@ export class ExplorerCommand extends BaseCommand {
         this.checkLoadBalancerIsAssignedTask(),
         this.enablePortForwardingTask(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'explorer node upgrade',
     );
@@ -1140,7 +1141,7 @@ export class ExplorerCommand extends BaseCommand {
         },
         this.disableMirrorNodeExplorerComponents(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'explorer node destroy',
     );
