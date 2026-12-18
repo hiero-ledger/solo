@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import {type RemoteConfigLoadOptions} from '../../api/remote-config-load-options.js';
 import {SoloErrors} from '../../../../core/errors/solo-errors.js';
 import {type SoloError} from '../../../../core/errors/solo-error.js';
 import {inject, injectable} from 'tsyringe-neo';
@@ -17,25 +18,18 @@ import {patchInject} from '../../../../core/dependency-injection/container-helpe
 import {
   type ClusterReferenceName,
   type ClusterReferences,
+  type ClusterScope,
   type Context,
   type DeploymentName,
-  type NamespaceNameAsString,
   Optional,
 } from '../../../../types/index.js';
-import {
-  type AnyObject,
-  type ArgvStruct,
-  type NodeAlias,
-  type NodeAliases,
-  type NodeId,
-} from '../../../../types/aliases.js';
+import {type NodeAlias, type NodeAliases, type NodeId} from '../../../../types/aliases.js';
 import {NamespaceName} from '../../../../types/namespace/namespace-name.js';
 import {Templates} from '../../../../core/templates.js';
 import {DeploymentPhase, DEPLOYMENT_PHASE_ORDER} from '../../../../data/schema/model/remote/deployment-phase.js';
 import {getSoloVersion} from '../../../../../version.js';
 import * as constants from '../../../../core/constants.js';
 import {Flags as flags} from '../../../../commands/flags.js';
-import {promptTheUserForDeployment} from '../../../../core/resolvers.js';
 import {ConsensusNode} from '../../../../core/model/consensus-node.js';
 import {RemoteConfigRuntimeStateApi} from '../../api/remote-config-runtime-state-api.js';
 import {type RemoteConfigValidatorApi} from '../../../../core/config/remote/api/remote-config-validator-api.js';
@@ -213,7 +207,7 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
   }
 
   public async create(
-    argv: ArgvStruct,
+    command: string,
     ledgerPhase: LedgerPhase,
     nodeAliases: NodeAliases,
     namespace: NamespaceName,
@@ -222,8 +216,9 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
     context: Context,
     dnsBaseDomain: string,
     dnsConsensusNodePattern: string,
+    chartVersion?: string,
   ): Promise<void> {
-    this.populateClusterReferences(deploymentName);
+    this.populateClusterReferences(deploymentName, namespace, context);
 
     const consensusNodeStates: ConsensusNodeStateSchema[] = nodeAliases.map(
       (nodeAlias: NodeAlias): ConsensusNodeStateSchema => {
@@ -238,7 +233,6 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
 
     const userIdentity: Readonly<UserIdentitySchema> = this.localConfig.configuration.userIdentity;
     const cliVersion: SemanticVersion<string> = new SemanticVersion<string>(getSoloVersion());
-    const command: string = argv._.join(' ');
 
     const cluster: ClusterSchema = new ClusterSchema(
       clusterReference,
@@ -267,7 +261,7 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
     await this.populateFromConfigMap(configMap, remoteConfig);
 
     // record default component versions up front so they are not left as 0.0.0 until each component is deployed
-    this.initializeComponentVersions(argv, remoteConfig);
+    this.initializeComponentVersions(chartVersion, remoteConfig);
 
     await this.persist();
   }
@@ -280,12 +274,12 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
     dnsBaseDomain: string,
     dnsConsensusNodePattern: string,
     existingClusterContext: Context,
-    argv: ArgvStruct,
+    command: string,
     nodeAliases: NodeAliases,
   ): Promise<void> {
     await this.populateFromExisting(namespace, existingClusterContext);
 
-    this.populateClusterReferences(deploymentName);
+    this.populateClusterReferences(deploymentName, namespace, existingClusterContext);
 
     const newClusterContext: Context = this.localConfig.configuration.clusterRefs
       .get(clusterReference.toString())
@@ -296,7 +290,7 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
     await this.persist();
 
     //* update the command history
-    this.addCommandToHistory(argv._.join(' '));
+    this.addCommandToHistory(command);
 
     //* add the new clusters
     this.configuration.addCluster(
@@ -462,18 +456,20 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
     return !!configMap;
   }
 
-  public populateClusterReferences(deploymentName: DeploymentName): Context {
+  public populateClusterReferences(
+    deploymentName: DeploymentName,
+    namespace: NamespaceName | string,
+    fallbackContext: Context,
+  ): Context {
     let deployment: Deployment;
     try {
       deployment = this.localConfig.configuration.deploymentByName(deploymentName);
     } catch {
       // Deployment not in local config — fall back to namespace/context already resolved from remote config scan.
-      const namespaceFromConfig: NamespaceName | string = this.configManager.getFlag(flags.namespace);
-      if (namespaceFromConfig) {
-        this.namespace =
-          typeof namespaceFromConfig === 'string' ? NamespaceName.of(namespaceFromConfig) : namespaceFromConfig;
+      if (namespace) {
+        this.namespace = typeof namespace === 'string' ? NamespaceName.of(namespace) : namespace;
       }
-      return this.configManager.getFlag<Context>(flags.context);
+      return fallbackContext;
     }
 
     this.namespace = NamespaceName.of(deployment.namespace);
@@ -486,27 +482,16 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
     return this.localConfig.configuration.clusterRefs.get(deployment.clusters.get(0)?.toString())?.toString();
   }
 
-  /**
-   * Performs the loading of the remote configuration.
-   * Checks if the configuration is already loaded, otherwise loads and adds the command to history.
-   *
-   * @param argv - arguments containing command input for historical reference.
-   * @param validate - whether to validate the remote configuration.
-   * @param [skipConsensusNodesValidation] - whether or not to validate the consensusNodes
-   */
-  public async loadAndValidate(
-    argv: {_: string[]} & AnyObject,
-    validate: boolean = true,
-    skipConsensusNodesValidation: boolean = true,
-  ): Promise<void> {
-    await this.setDefaultNamespaceAndDeploymentIfNotSet(argv);
-    await this.setDefaultContextIfNotSet();
-
-    // Sync resolved context back to argv so subsequent configManager.update(argv) preserves it.
-    argv[flags.context.name] ||= this.configManager.getFlag<Context>(flags.context);
-
-    const deploymentName: DeploymentName = this.configManager.getFlag(flags.deployment);
-    const context: Context = this.populateClusterReferences(deploymentName);
+  public async loadAndValidate({
+    deployment: deploymentName,
+    namespace,
+    context: fallbackContext,
+    commandHistory,
+    chartVersion,
+    validate = true,
+    skipConsensusNodesValidation = true,
+  }: RemoteConfigLoadOptions): Promise<void> {
+    const context: Context = this.populateClusterReferences(deploymentName, namespace, fallbackContext);
 
     // TODO: Compare configs from clusterReferences
     try {
@@ -537,21 +522,19 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
       this.configuration.state,
     );
 
-    const currentCommand: string = argv._?.join(' ');
-    const commandArguments: string = flags.stringifyArgv(argv);
-
     this.addCommandToHistory(
-      `Executed by ${this.localConfig.configuration.userIdentity.name}: ${currentCommand} ${commandArguments}`.trim(),
+      `Executed by ${this.localConfig.configuration.userIdentity.name}: ${commandHistory}`.trim(),
     );
-
-    this.initializeComponentVersions(argv, this.source.modelData);
+    this.initializeComponentVersions(chartVersion, this.source.modelData);
     this.updateCliVersion();
 
     await this.persist();
   }
 
-  private initializeComponentVersions(argv: AnyObject, remoteConfig: RemoteConfigSchema): void {
-    const chartVersionArgument: string | undefined = argv[flags.soloChartVersion.name] as string | undefined;
+  private initializeComponentVersions(
+    chartVersionArgument: string | undefined,
+    remoteConfig: RemoteConfigSchema,
+  ): void {
     if (chartVersionArgument) {
       // Explicit CLI flag always wins.
       remoteConfig.versions.chart = new SemanticVersion(chartVersionArgument);
@@ -628,76 +611,14 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
     await this.persist();
   }
 
-  private async setDefaultNamespaceAndDeploymentIfNotSet(argv: AnyObject): Promise<void> {
-    let namespaceFromConfig: NamespaceNameAsString = this.configManager.getFlag(flags.namespace);
-    let deploymentName: DeploymentName = this.configManager.getFlag(flags.deployment);
-    const deploymentFromArgv: DeploymentName = argv[flags.deployment.name] as DeploymentName;
-    const namespaceFromArgv: NamespaceNameAsString = argv[flags.namespace.name] as NamespaceNameAsString;
-
-    // Keep config manager in sync when deployment/namespace are resolved directly in argv by caller logic.
-    if (!deploymentName && deploymentFromArgv) {
-      this.configManager.setFlag(flags.deployment, deploymentFromArgv);
-      deploymentName = deploymentFromArgv;
-    }
-
-    // Keep config manager in sync when namespace is resolved directly in argv by caller logic.
-    // argv takes precedence over the default namespace that middleware may have set from kubectl context.
-    if (namespaceFromArgv) {
-      this.configManager.setFlag(flags.namespace, namespaceFromArgv);
-      namespaceFromConfig = namespaceFromArgv;
-    }
-
-    if (namespaceFromConfig && deploymentName) {
-      return;
-    }
-
-    if (!deploymentName) {
-      deploymentName = await promptTheUserForDeployment(this.configManager, undefined, this.localConfig);
-      // TODO: Fix once we have the DataManager,
-      //       without this the user will be prompted a second time for the deployment
-      // TODO: we should not be mutating argv
-      argv[flags.deployment.name] = deploymentName;
-      this.logger.warn(
-        `Deployment name not found in flags or local config, setting it in argv and config manager to: ${deploymentName}`,
-      );
-      this.configManager.setFlag(flags.deployment, deploymentName);
-    }
-
-    // TODO: Current quick fix for commands where namespace is not passed
-    const currentDeployment: Deployment = this.localConfig.configuration.deploymentByName(deploymentName);
-
-    const namespace: NamespaceNameAsString = currentDeployment.namespace;
-
-    this.logger.warn(`Namespace not found in flags, setting it to: ${namespace}`);
-    this.configManager.setFlag(flags.namespace, namespace);
-    argv[flags.namespace.name] = namespace;
-  }
-
-  private async setDefaultContextIfNotSet(): Promise<void> {
-    if (this.configManager.hasFlag(flags.context)) {
-      return;
-    }
-
-    let context: Context;
-    try {
-      context = await this.getContextForFirstCluster();
-    } catch {
-      context = this.k8Factory.default().contexts().readCurrent();
-    }
-
-    if (!context) {
-      throw new SoloErrors.internal.remoteConfigContextUnavailable();
-    }
-
-    this.logger.warn(`Context not found in flags, setting it to: ${context}`);
-    this.configManager.setFlag(flags.context, context);
-  }
-
   //* Common Commands
 
   /**
-   * Get the consensus nodes from the remoteConfig and use the localConfig to get the context
+   * Get the consensus nodes from the remoteConfig and use the localConfig to get the context. Each node's context is
+   * resolved through {@link getClusterRefs} so it agrees with {@link getContexts}('consensus') for the same deployment.
    * @returns an array of ConsensusNode objects
+   * @throws ClusterReferenceNotFoundError if a consensus cluster has no context in the local config (see
+   *   {@link getClusterRefs}).
    */
   public getConsensusNodes(): ConsensusNode[] {
     if (!this.isLoaded()) {
@@ -705,14 +626,13 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
     }
 
     const consensusNodes: ConsensusNode[] = [];
+    const consensusClusterContexts: ClusterReferences = this.getClusterRefs('consensus');
 
     for (const node of Object.values(this.configuration.state.consensusNodes)) {
       const cluster: ClusterSchema = this.configuration.clusters.find(
         (cluster: ClusterSchema): boolean => cluster.name === node.cluster,
       );
-      const context: Context =
-        this.localConfig.configuration.clusterRefs.get(node.cluster)?.toString() ??
-        this.configManager.getFlag(flags.context);
+      const context: Context = consensusClusterContexts.get(node.cluster);
       const nodeAlias: NodeAlias = Templates.renderNodeAliasFromNumber(node.id);
       const nodeId: NodeId = Templates.renderNodeIdFromComponentId(node.id);
 
@@ -743,41 +663,43 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
     return consensusNodes;
   }
 
-  /**
-   * Gets a list of distinct contexts from the consensus nodes.
-   * @returns an array of context strings.
-   */
-  public getContexts(): Context[] {
-    return [...new Set(this.getConsensusNodes().map((node): Context => node.context))];
+  /** Distinct deployment contexts, optionally limited to clusters that run consensus nodes. */
+  public getContexts(scope: ClusterScope = 'deployment'): Context[] {
+    return [...new Set(this.getClusterRefs(scope).values())];
   }
 
   /**
-   * Gets a list of distinct cluster references from the consensus nodes.
-   * @returns an object of cluster references.
+   * Map the deployment's cluster references to this user's kubeconfig contexts.
+   *
+   * @throws ClusterReferenceNotFoundError if a cluster in scope has no context in the local config (a `--context` flag
+   *   only resolves a single-cluster deployment, since another cluster might own that context).
    */
-  public getClusterRefs(): ClusterReferences {
-    const nodes: ConsensusNode[] = this.getConsensusNodes();
-    const accumulator: ClusterReferences = new Map<string, string>();
-
-    for (const node of nodes) {
-      accumulator.set(node.cluster, node.context);
+  public getClusterRefs(scope: ClusterScope = 'deployment'): ClusterReferences {
+    const clusters: readonly ClusterSchema[] = this.configuration.clusters;
+    const names: Set<ClusterReferenceName> = new Set(
+      scope === 'consensus'
+        ? this.configuration.state.consensusNodes.map(
+            (node: ConsensusNodeStateSchema): ClusterReferenceName => node.cluster,
+          )
+        : clusters.map((cluster: ClusterSchema): ClusterReferenceName => cluster.name),
+    );
+    const references: ClusterReferences = new Map();
+    for (const name of names) {
+      // A context flag can identify a single-cluster deployment, but cannot resolve a missing
+      // mapping when another cluster might own that context.
+      const context: Context =
+        this.localConfig.configuration.clusterRefs.get(name)?.toString() ??
+        (clusters.length === 1 ? this.configManager.getFlag(flags.context) : undefined);
+      if (!context) {
+        throw new SoloErrors.deployment.clusterRefNotFound(
+          name,
+          flags.getFormattedFlagKey(flags.clusterRef),
+          flags.getFormattedFlagKey(flags.context),
+        );
+      }
+      references.set(name, context);
     }
-
-    return accumulator;
-  }
-
-  private async getContextForFirstCluster(): Promise<string> {
-    const deploymentName: DeploymentName = this.configManager.getFlag(flags.deployment);
-
-    const clusterReference: ClusterReferenceName =
-      this.localConfig.configuration.deploymentByName(deploymentName)?.clusters?.get(0)?.toString() ??
-      this.k8Factory.default().clusters().readCurrent();
-
-    const context: Context = this.localConfig.configuration.clusterRefs.get(clusterReference)?.toString();
-
-    this.logger.debug(`Using context ${context} for cluster ${clusterReference} for deployment ${deploymentName}`);
-
-    return context;
+    return references;
   }
 
   public getNamespace(): NamespaceName {
@@ -787,8 +709,7 @@ export class RemoteConfigRuntimeState implements RemoteConfigRuntimeStateApi {
   /**
    * The kube context of the cluster that holds the deployment lease: the first cluster of the remote config, mapped to
    * a context through the local config. The remote config is the same on all clusters, so every command and every user
-   * locks the same cluster. Not to be confused with getContextForFirstCluster(), which follows the local deployment's
-   * cluster order.
+   * locks the same cluster.
    *
    * @throws ClusterReferenceNotFoundError if the local config has no context for that cluster.
    */

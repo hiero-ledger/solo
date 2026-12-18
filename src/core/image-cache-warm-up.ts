@@ -3,7 +3,6 @@
 import fs from 'node:fs';
 import chalk from 'chalk';
 import {confirm as confirmPrompt} from '@inquirer/prompts';
-import {hideBin} from 'yargs/helpers';
 import * as constants from './constants.js';
 import {type SoloLogger} from './logging/solo-logger.js';
 import {PathEx} from '../business/utils/path-ex.js';
@@ -54,18 +53,17 @@ export class ImageCacheWarmUp {
    * Offers the image cache pull when no marker exists yet. Never throws: a failure is logged and the
    * offer is left for the next command.
    *
-   * @param argv the full process arguments of the command that just completed
+   * @param commandArguments the command and flags that Solo just ran
    * @param pull runs `solo cache image pull`
    * @param confirm asks the user whether to pull now
    */
   public static async offerIfFirstRun(
-    argv: string[],
+    commandArguments: readonly string[],
     logger: SoloLogger,
     pull: () => Promise<void>,
     confirm: (message: string) => Promise<boolean> = ImageCacheWarmUp.confirmPull,
   ): Promise<void> {
     try {
-      const commandArguments: string[] = hideBin(argv);
       if (!ImageCacheWarmUp.isPending() || ImageCacheWarmUp.isExcluded(commandArguments)) {
         return;
       }
@@ -128,7 +126,7 @@ export class ImageCacheWarmUp {
   }
 
   /** Cache commands manage the cache themselves, and a notice would corrupt JSON or YAML output. */
-  private static isExcluded(commandArguments: string[]): boolean {
+  private static isExcluded(commandArguments: readonly string[]): boolean {
     if (commandArguments[0] === 'cache') {
       return true;
     }

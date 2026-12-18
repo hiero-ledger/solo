@@ -15,14 +15,41 @@ export const PACKAGES = ['@hiero-ledger/sdk', '@hiero-ledger/proto', '@hiero-led
 // Solo one-shot's fixed Mirror REST and Explorer ports; never read from run state, so probes cannot be redirected.
 export const MIRROR_URL = 'http://127.0.0.1:38081';
 export const EXPLORER_URL = 'http://127.0.0.1:38080';
-// Each lane's candidate inputs, the companion override it may not take (its own component) and its topology.
+const IMAGE_INPUTS = ['candidate-version', 'candidate-image', 'candidate-archive', 'candidate-chart-dir'];
+// Each lane's candidate inputs, its own version override (which it may not take), the other components it deploys
+// (whose overrides and branch builds it accepts) and the optional components its topology turns on.
 export const LANES = {
-  'js-sdk': {inputs: ['candidate-packages'], explorer: false},
+  'js-sdk': {inputs: ['candidate-packages'], companions: ['consensus-node', 'mirror-node']},
   'mirror-node': {
-    inputs: ['candidate-version', 'candidate-image', 'candidate-archive', 'candidate-chart-dir'],
+    inputs: IMAGE_INPUTS,
     ownVersion: 'mirror-node-version',
+    companions: ['consensus-node'],
     explorer: true,
   },
+  relay: {
+    inputs: IMAGE_INPUTS,
+    ownVersion: 'relay-version',
+    companions: ['consensus-node', 'mirror-node'],
+    relay: true,
+  },
+  'block-node': {
+    inputs: IMAGE_INPUTS,
+    ownVersion: 'block-node-version',
+    companions: ['consensus-node', 'mirror-node'],
+    blockNode: true,
+  },
+  'consensus-node': {
+    inputs: ['candidate-version', 'candidate-build-path'],
+    ownVersion: 'consensus-node-version',
+    companions: ['mirror-node'],
+  },
+};
+// The version override input of each component a lane can deploy.
+export const VERSION_INPUTS = {
+  'consensus-node': 'consensus-node-version',
+  'mirror-node': 'mirror-node-version',
+  'block-node': 'block-node-version',
+  relay: 'relay-version',
 };
 const CANDIDATE_INPUTS = [...new Set(Object.values(LANES).flatMap(lane => lane.inputs))];
 export const LIMITS = {
@@ -58,8 +85,7 @@ export class Contract {
             'solo-version',
             'solo-tarball',
             'cluster-name',
-            'consensus-node-version',
-            'mirror-node-version',
+            ...Object.values(VERSION_INPUTS),
             'companion-builds',
           ].map(name => [name, {type: 'string'}]),
         ),
@@ -88,6 +114,11 @@ export class Contract {
         `--${lane.ownVersion} would override the ${values.component} candidate; the lane always deploys the candidate.`,
       );
     }
+    for (const [component, name] of Object.entries(VERSION_INPUTS)) {
+      if (values[name] && component !== values.component && !lane.companions.includes(component)) {
+        throw invalid(`--${name} overrides ${component}, which the ${values.component} lane does not deploy.`);
+      }
+    }
     const version = values['solo-version'] || policy.default;
     const commit = typeof version === 'string' && /^[0-9a-f]{40}$/.test(version);
     if (!commit && !policy.supported.includes(version)) {
@@ -102,7 +133,7 @@ export class Contract {
     if (cluster !== 'solo-cluster' && !/^solo-tck-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(cluster)) {
       throw invalid('Local cluster-name must start with solo-tck- and contain lowercase letters, digits and hyphens.');
     }
-    for (const name of ['consensus-node-version', 'mirror-node-version']) {
+    for (const name of Object.values(VERSION_INPUTS)) {
       if (values[name] && !/^v?\d+\.\d+\.\d+(?:-[\da-zA-Z.-]+)?$/.test(values[name])) {
         throw invalid(`Invalid ${name}: ${values[name]}`);
       }
@@ -135,7 +166,10 @@ export class Contract {
         /((?:privateKey|ed25519PrivateKey|ecdsaPrivateKey|operatorKey)["']?\s*[:=]\s*["']?)[\da-f]{32,}/gi,
         '$1<REDACTED_TEST_KEY>',
       )
-      .replaceAll(/((?:--ed25519-private-key|--operator-key)[=\s]+)[\da-f]{32,}/gi, '$1<REDACTED_TEST_KEY>');
+      .replaceAll(
+        /((?:--ed25519-private-key|--ecdsa-private-key|--operator-key)[=\s]+)(?:0x)?[\da-f]{32,}/gi,
+        '$1<REDACTED_TEST_KEY>',
+      );
   }
 
   static complete(result, watchFailure) {

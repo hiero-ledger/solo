@@ -1,13 +1,20 @@
 # Solo TCK
 
-Development implementation of the Solo Technology Compatibility Kit. Two lanes are implemented:
+Development implementation of the Solo Technology Compatibility Kit. Each lane deploys one component's candidate
+through Solo with Falcon and proves it is the one running and serving the network. The first, `js-sdk`, installs the
+candidate SDK inside Solo, deploys CN and MN, and uses the same SDK as a client. It reuses the package-identity and
+account/transaction scenarios from [SDK pilot #4537](https://github.com/hiero-ledger/hiero-sdk-js/pull/4537).
 
-* `js-sdk` installs the candidate SDK inside Solo, deploys CN and MN with Falcon, and uses the same SDK as a client.
-  It reuses the package-identity and account/transaction scenarios from
-  [SDK pilot #4537](https://github.com/hiero-ledger/hiero-sdk-js/pull/4537).
-* `mirror-node` deploys the candidate's six module images and chart beside a CN and Explorer, proves every module runs
-  the candidate, and reads the run's data back through REST, gRPC, rest-java, web3 and Explorer's proxied route. See
-  [the lane spec](specs/mirror-node.md) and [what Solo assumes about the Mirror Node](specs/mirror-node-assumptions.md).
+| Lane | Candidate inputs | Topology | Spec |
+| --- | --- | --- | --- |
+| `js-sdk` | `candidate-packages` | CN, MN | [js-sdk](specs/js-sdk.md), [assumptions](specs/js-sdk-assumptions.md) |
+| `mirror-node` | `candidate-version`, `candidate-image` (the module prefix), `candidate-archive`, `candidate-chart-dir` | CN, the candidate MN in RECORD mode, Explorer | [mirror-node](specs/mirror-node.md), [assumptions](specs/mirror-node-assumptions.md) |
+| `relay` | `candidate-version`, `candidate-image`, `candidate-archive`, `candidate-chart-dir` | CN, MN, the candidate Relay with its WebSocket server | [relay](specs/relay.md), [assumptions](specs/relay-assumptions.md) |
+| `block-node` | `candidate-version`, `candidate-image` (the `-solo-dev` image), `candidate-archive`, `candidate-chart-dir` | CN, the candidate BN, MN in BLOCK mode reading only from it | [block-node](specs/block-node.md), [assumptions](specs/block-node-assumptions.md) |
+| `consensus-node` | `candidate-version`, `candidate-build-path` (the built `data` folder) | the candidate CN, MN in RECORD mode | [consensus-node](specs/consensus-node.md), [assumptions](specs/consensus-node-assumptions.md) |
+
+Each lane rejects another lane's candidate inputs, an override of its own component's version, and an override of a
+component it does not deploy.
 
 This is separate from the SDK conformance TCK. No qualified kit release, supported Solo release, Linux acceptance,
 or caller migration is claimed.
@@ -21,8 +28,9 @@ version in a comment. Solo's npm package excludes `tck/`; the action source is f
 
 ## Run locally
 
-Requirements: Node 22.x, npm, tar, Git, Docker, Kind and kubectl. Docker needs at least 6 CPUs and 12 GiB RAM; the
-working filesystem needs 20 GiB free. Linux is the intended CI platform; macOS is useful for local validation.
+Requirements: Node 22.4 or a later 22.x, npm, tar, Git, Docker, Kind and kubectl. Docker needs at least 6 CPUs and
+12 GiB RAM; the working filesystem needs 20 GiB free. Linux is the intended CI platform; macOS is useful for local
+validation.
 
 Build the SDK and pack its three workspace packages in the SDK checkout:
 
@@ -41,28 +49,9 @@ node tck/src/run.mjs --component js-sdk --candidate-packages /tmp/sdk-candidate 
   --solo-version 24dc1ffcd42d24876bdc422b1b459496afec220e
 ```
 
-For the `mirror-node` lane, build the six module images with one tag, save them and pass the checkout's `charts`
-folder (Solo installs `charts/hedera-mirror`). These are the JVM images, which Solo runs with its JVM memory limits:
-
-```bash
-version=0.168.0-tck.local.1
-./gradlew -PimageTag="${version}" :importer:dockerBuild :grpc:dockerBuild :rest:dockerBuild \
-  :rest-java:dockerBuild :web3:dockerBuild :monitor:dockerBuild
-docker save -o /tmp/mirror-candidate.tar \
-  $(for module in importer grpc rest rest-java web3 monitor; do echo "gcr.io/mirrornode/hedera-mirror-${module}:${version}"; done)
-helm dependency update charts/hedera-mirror
-node tck/src/run.mjs --component mirror-node --candidate-version "${version}" \
-  --candidate-image "gcr.io/mirrornode/hedera-mirror:${version}" --candidate-archive /tmp/mirror-candidate.tar \
-  --candidate-chart-dir /path/to/hiero-mirror-node/charts --solo-version <full Solo commit SHA>
-```
-
-Solo initializes the database with the checkout's own `importer/.../db/scripts/init.sh`, found next to `charts`, so the
-candidate version needs no matching release tag.
-
 A commit input fetches exactly that SHA from `hiero-ledger/solo`, runs `npm ci`, compiles and packs Solo, then installs
 the tarball in a fresh npm project. It imports no Solo source modules. Optional `--consensus-node-version` and
-`--mirror-node-version` flags deliberately override companions; absent flags leave the defaults to Solo. A lane never
-accepts an override of its own component.
+`--mirror-node-version` flags deliberately override companions; absent flags leave the defaults to Solo.
 
 The normal path requires no existing `solo-cluster`. It never adopts an existing cluster. Every run has a fresh
 `SOLO_HOME` and `KUBECONFIG`, deployment and namespace `solo-tck`, and fixed one-shot endpoints. Occupied one-shot
@@ -117,21 +106,18 @@ while observing is `environment`. There is no release fallback.
 
 ## Action interface
 
-`tck/action.yml` exposes `component`; the `js-sdk` candidate input `candidate-packages`; the `mirror-node` candidate
-inputs `candidate-version`, `candidate-image`, `candidate-archive` and `candidate-chart-dir`; `solo-version`; the two
-companion overrides above; `companion-builds`; and `artifact-name`. Each lane requires its own candidate inputs and
-rejects the others'.
-It selects Node 22, runs the lane, and uploads its evidence even when the run fails, as `solo-tck-<component>-<run
-attempt>` unless `artifact-name` names it. A workflow run that calls the kit more than once, such as a matrix, needs a
-unique `artifact-name` per call. The action needs only `contents: read` and no secrets. The caller builds its
-candidate and owns its 30-minute job deadline, build included.
+`tck/action.yml` exposes `component`, the candidate inputs in the lanes table, `solo-version`, the two companion
+overrides above and `companion-builds`.
+It selects Node 22, runs the lane, and uploads its evidence even when the run fails. It needs only `contents: read`
+and no secrets. The caller builds its candidate and owns its 30-minute job deadline, build included.
 
 The action's shared release identifies its source. `solo-versions.json` independently records the qualified default
 and supported CLI releases, which can differ from the action version. Only Solo's release workflow writes it, from
 release verification below; nobody edits it by hand. Until a release has passed verification, the file has no default
 and an empty `supported` list, so an explicit full Solo SHA is required. A released version cannot bypass this check.
 The SDK caller switch is a separate change. [ADOPTION.md](ADOPTION.md) covers how a component repository makes a
-lane a required check: triggers, forks, the observation gate, triage, the bypass and its audit.
+lane a required check: triggers, forks, the observation gate, triage, the bypass and its audit. The audit is a
+second action, `tck/audit/action.yml`, which the caller runs on each push.
 
 ## Release verification
 
@@ -144,8 +130,11 @@ design §6.3 and §6.4). `src/release.mjs` holds each step:
    A prerelease is verified against the list but never joins it.
 2. Each planned release runs every implemented lane, with the released SDK that Solo release ships (`sdk`) as the
    candidate.
-3. `controls` runs the negative controls of the implemented lanes, each of which must fail with its expected exit code
-   and reason. `exclusion` proves the Solo npm package leaves out `tck/`.
+3. `controls` runs the negative controls of the implemented lanes, each of which must fail with its expected exit code,
+   reason and error. Most controls exit 2 `invalid`, so the error is what proves a control hit the rejection it names.
+   Today these are an unsupported Solo version, a missing branch-companion manifest or artifact, an override of the
+   relay or block-node candidate, and a consensus-node build with no jars. `exclusion` proves the Solo npm package
+   leaves out `tck/`.
 4. `admit` writes the new `solo-versions.json`: every verified release, newest as default. **Any failed, missing or
    ambiguous result blocks the Solo release.** The release commit carries the file (`.releaserc`).
 5. The release job refuses to publish if its branch moved past the verified commit, and checks the packed npm tarball
@@ -158,33 +147,9 @@ design §6.3 and §6.4). `src/release.mjs` holds each step:
 
 Run the workflow by hand (`workflow_dispatch` with the version being released) to verify without releasing.
 
-## Kit development check
-
-A pull request that changes `tck/` runs `.github/workflows/tck-kit-development.yaml` (design §13). It calls the kit
-through `uses: $/tck`, as a caller would, once for each release in `supported`. Solo comes from npm, and the
-candidate is the released SDK that Solo release ships, so a red run points at the kit change, not at an unreleased
-Solo or SDK. An empty `supported` list fails the check rather than skipping every lane. Release verification runs
-`src/run.mjs` directly, so this is also the only check that exercises `action.yml` before the kit ships.
-
-## Nightly
-
-`.github/workflows/zxc-tck-nightly.yaml` runs as a job of the weekday Nightly Extended Tests workflow, whose Slack
-alert reports a red run; the kit files no issues itself (design §13). Its three runs use as candidate the released SDK
-pinned by the Solo under test:
-
-1. The newest released kit, pinned by SHA and bumped by Dependabot like any caller's, builds Solo from `main`. A red
-   run is a Solo change that breaks the kit that callers pin.
-2. The kit on `main` against the `default` Solo release. A red run is a kit change that breaks a released Solo.
-3. The same, with the newest published consensus node and mirror node releases as companions. They are looked up
-   once and passed as overrides, so `tck-result.json` records them; a failed lookup fails the run. A consensus node
-   release counts as published only once its build is on builds.hedera.com, where Solo downloads it, because the
-   GitHub release can come first.
-
 ## Contract and reports
 
-The `js-sdk` lane is below; see [its spec](specs/js-sdk.md) and [the SDK assumptions exercised](specs/js-sdk-assumptions.md).
-The `mirror-node` lane shares P1, P2, P4, P5, P6 and P8 with the probe SDK as the client, proves P3 on the deployed
-module images, and runs its module probes as P7 ([spec](specs/mirror-node.md)).
+See [the lane spec](specs/js-sdk.md) and [the SDK assumptions exercised](specs/js-sdk-assumptions.md).
 
 * P1 validates the lane, packages, Solo selection and any companion-builds manifest.
 * P3 proves one copy of each candidate package by tarball sha512 and both SDK resolutions from Solo's package. After
@@ -196,7 +161,9 @@ module images, and runs its module probes as P7 ([spec](specs/mirror-node.md)).
 * P8 submits 2,400 alternating transfers and topic messages over two minutes at 20 transactions per second, checks
   every receipt, then reads back the last transfer and message.
 * P4 watches pods from deployment onward, rejects OOMs, crashes, definitive image failures, and any post-deploy
-  restart/replacement or non-Ready pod. Container CPU/memory peaks are sampled every 15 seconds after deployment.
+  restart/replacement or non-Ready pod. Deployment ends once Solo returns, every pod is Ready and every Deployment and
+  StatefulSet rollout has finished (Solo returns before some of these), or three minutes later. Container CPU/memory
+  peaks are sampled every 15 seconds after deployment.
   Missing metrics are reported explicitly; CPU and memory ceilings remain report-only.
 
 One 20-minute deadline covers the kit. Test stages stop by minute 17, reserving three minutes for diagnostics,
@@ -206,8 +173,7 @@ the probe verdict, as proposed in the design.
 
 `tck-result.json` carries `schemaVersion` 1; removing, renaming or changing the meaning of a field raises it. Its
 `reportOnly` list names probes that run and are recorded but cannot fail the run; a report-only failure appears in
-JUnit as skipped, never as passed. A lane whose account setup is not one of P1-P8 records it as `sdk.setup`, which
-JUnit and the summary report as a separate `setup` case; a failed setup leaves the probes after it not reached.
+JUnit as skipped, never as passed.
 
 The final `artifacts/` directory contains `tck-result.json`, `junit.xml`, `summary.md`, command logs, sanitized Solo
 logs, and failure diagnostics. Results are written after cleanup and include requested inputs, observed package
@@ -222,11 +188,13 @@ rejected the input: `invalid`. A failed Kind cluster creation is `environment`, 
 local-only cluster or Falcon created `solo-cluster`: a deploy that fails and leaves no cluster failed before any
 candidate pod existed.
 
-A pod failure is `candidate` only when the failing container runs a candidate image: a crash loop, an OOM kill, an
-image error, or staying unready for three minutes while every other container is Ready. The same failure in any
-other container is `unknown`, except image errors, which are `environment`. The js-sdk candidate is npm packages, so
-no container runs a candidate image and this lane never reports `candidate` from pod evidence. In the `mirror-node` lane the
-candidate images are the six module images.
+A pod failure is `candidate` only when the failing container runs the candidate: a crash loop (including three
+restarts during deployment with no `CrashLoopBackOff` between them, as a liveness probe causes), an OOM kill, an image
+error, or staying unready for three minutes while every other container is Ready. A container runs the candidate when
+it runs a candidate image or, in the consensus-node lane, when it is the `root-container` of a network node pod, where
+Solo installs the candidate build. The same failure in any other container is `unknown`, except image errors, which
+are `environment`. The js-sdk candidate is npm packages, so no container runs it and that lane never reports
+`candidate` from pod evidence.
 
 ## Test
 

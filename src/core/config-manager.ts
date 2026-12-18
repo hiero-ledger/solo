@@ -4,13 +4,12 @@ import {SoloErrors} from './errors/solo-errors.js';
 import {inject, injectable} from 'tsyringe-neo';
 import {type SoloLogger} from './logging/solo-logger.js';
 import {Flags, Flags as flags} from '../commands/flags.js';
-import type * as yargs from 'yargs';
 import {type CommandFlag} from '../types/flag-types.js';
 import {patchInject} from './dependency-injection/container-helper.js';
 import {StorageType} from './constants.js';
 import {NamespaceName} from '../types/namespace/namespace-name.js';
 import {InjectTokens} from './dependency-injection/inject-tokens.js';
-import {type ArgvStruct, type AnyListrContext, type AnyObject, type AnyYargs} from '../types/aliases.js';
+import {type ArgvStruct, type AnyListrContext, type AnyObject} from '../types/aliases.js';
 import {type Optional, type SoloListrTaskWrapper} from '../types/index.js';
 import {PathEx} from '../business/utils/path-ex.js';
 import {getSoloVersion} from '../../version.js';
@@ -47,7 +46,7 @@ export class ConfigManager {
     this.reset();
   }
 
-  private applyLegacyVersionArgAliases(argv: ArgvStruct): void {
+  private applyLegacyVersionArgAliases(argv: Record<string, unknown>): void {
     const aliasMappings: LegacyVersionAliasMapping[] = [
       {canonical: flags.consensusNodeVersion, legacy: flags.releaseTag},
       {canonical: flags.relayVersion, legacy: flags.relayReleaseTag},
@@ -131,11 +130,11 @@ export class ConfigManager {
    *  1. User input of the command flag
    *  2. Default value of the command flag if the command is not 'init'.
    */
-  public applyPrecedence(argv: yargs.Argv<AnyYargs>, aliases: AnyObject): yargs.Argv<AnyYargs> {
+  public applyPrecedence(argv: Record<string, unknown>, flagNames: readonly string[]): Record<string, unknown> {
     const activeConfig: AnyObject = this.getActiveConfig();
-    this.applyLegacyVersionArgAliases(argv as unknown as ArgvStruct);
+    this.applyLegacyVersionArgAliases(argv);
     this.applyLegacyVersionConfigAliases(activeConfig);
-    for (const key of Object.keys(aliases)) {
+    for (const key of flagNames) {
       const flag: CommandFlag = flags.allFlagsMap.get(key);
       if (flag) {
         if (argv[key] !== undefined) {
@@ -245,19 +244,10 @@ export class ConfigManager {
   }
 
   /**
-   * Record which flags the user explicitly supplied on the command line.
-   *
-   * A flag whose value comes from its default is indistinguishable from an explicitly supplied one
-   * once {@link applyPrecedence} and {@link update} have run, because yargs backfills defaults and
-   * rewrites legacy aliases. Capturing the raw parse here lets later resolution (e.g. upgrade
-   * version precedence, see {@link wasFlagProvidedByUser}) tell the two apart.
-   *
-   * Must be called against the raw parsed argv, before {@link applyPrecedence}.
-   *
-   * @param argv - the raw parsed argv straight from yargs
-   * @param defaulted - yargs' `parsed.defaulted` map: keys populated from their default value
+   * Record explicit flags before precedence fills missing values and synchronizes legacy aliases.
+   * The caller identifies flags that were populated from defaults, keyed by flag name or constName.
    */
-  public recordUserSuppliedFlags(argv: ArgvStruct, defaulted: Record<string, boolean>): void {
+  public recordUserSuppliedFlags(argv: Readonly<Record<string, unknown>>, defaulted: Record<string, boolean>): void {
     const activeConfig: AnyObject = this.getActiveConfig();
     const suppliedFlags: Set<string> = new Set<string>();
     const defaultedKeys: Record<string, boolean> = defaulted ?? {};

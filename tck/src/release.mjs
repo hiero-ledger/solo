@@ -13,12 +13,110 @@ import {Processes} from './process.mjs';
 const kit = fileURLToPath(new URL('..', import.meta.url));
 const repository = path.dirname(kit);
 const VERSION = /^\d+\.\d+\.\d+(?:-[\da-zA-Z.-]+)?$/;
+// A development Solo commit for controls that fail before Solo is fetched. A commit skips the supported-list check, so
+// these controls never depend on the `default` the release is about to write, and the commit itself is never fetched.
+const CONTROL_SOLO_COMMIT = '0'.repeat(40);
+// An image-built candidate's four inputs. Their files are never read: each control using them fails on the inputs alone.
+const CONTROL_IMAGE_INPUTS = directory => [
+  '--candidate-version',
+  '0.0.0-tck.0.0',
+  '--candidate-image',
+  'registry.example/candidate:0.0.0-tck.0.0',
+  '--candidate-archive',
+  path.join(directory, 'images.tar'),
+  '--candidate-chart-dir',
+  path.join(directory, 'charts'),
+];
 
 export class Release {
-  // Negative controls for the implemented lanes (§6.4 step 3). The remaining rows arrive with the MN lane and the
-  // branch-companion manifest, which they exercise.
+  // Negative controls for the implemented lanes (§6.4 step 3). Each must fail with its exit code and reason, and with
+  // its own error: every control here fails `invalid`, so the reason alone cannot tell one rejection from another.
+  // `arguments` receives an empty directory for the control's inputs. A control without a `lane` runs the js-sdk lane
+  // with the released SDK as its candidate; one with a `lane` supplies that lane's inputs itself. The controls that
+  // need a deployment are proven by the lane runs and the lane unit tests.
   static CONTROLS = [
-    {name: 'An unsupported Solo version', arguments: ['--solo-version', '0.0.0'], exit: 2, reason: 'invalid'},
+    {
+      name: 'An unsupported Solo version',
+      arguments: () => ['--solo-version', '0.0.0'],
+      exit: 2,
+      reason: 'invalid',
+      error: /^Unsupported Solo 0\.0\.0\./,
+    },
+    {
+      name: 'A missing branch-companion input',
+      arguments: directory => [
+        '--solo-version',
+        CONTROL_SOLO_COMMIT,
+        '--companion-builds',
+        path.join(directory, 'absent.json'),
+      ],
+      exit: 2,
+      reason: 'invalid',
+      error: /^Invalid companion-builds: cannot read .*absent\.json/,
+    },
+    {
+      name: 'A missing branch-companion artifact',
+      arguments: directory => {
+        const manifest = path.join(directory, 'companions.json');
+        const consensusNode = {
+          component: 'consensus-node',
+          source: {repository: 'hiero-ledger/hiero-consensus-node', commit: 'c'.repeat(40)},
+          version: '0.0.0',
+          buildPath: 'absent',
+        };
+        writeFileSync(manifest, JSON.stringify({schemaVersion: 1, components: [consensusNode]}));
+        return ['--solo-version', CONTROL_SOLO_COMMIT, '--companion-builds', manifest];
+      },
+      exit: 2,
+      reason: 'invalid',
+      error: /^Invalid companion-builds: components\[0\]\.buildPath .*absent has no apps\/\*\.jar$/,
+    },
+    {
+      name: 'A relay-version override in the relay lane',
+      lane: 'relay',
+      arguments: directory => [
+        '--solo-version',
+        CONTROL_SOLO_COMMIT,
+        ...CONTROL_IMAGE_INPUTS(directory),
+        '--relay-version',
+        '0.82.0',
+      ],
+      exit: 2,
+      reason: 'invalid',
+      error: /^--relay-version would override the relay candidate/,
+    },
+    {
+      name: 'A block-node-version override in the block-node lane',
+      lane: 'block-node',
+      arguments: directory => [
+        '--solo-version',
+        CONTROL_SOLO_COMMIT,
+        ...CONTROL_IMAGE_INPUTS(directory),
+        '--block-node-version',
+        '0.47.0',
+      ],
+      exit: 2,
+      reason: 'invalid',
+      error: /^--block-node-version would override the block-node candidate/,
+    },
+    {
+      name: 'A consensus-node candidate build with no jars',
+      lane: 'consensus-node',
+      arguments: directory => {
+        mkdirSync(path.join(directory, 'data'));
+        return [
+          '--solo-version',
+          CONTROL_SOLO_COMMIT,
+          '--candidate-version',
+          '0.0.0-tck.0.0',
+          '--candidate-build-path',
+          path.join(directory, 'data'),
+        ];
+      },
+      exit: 2,
+      reason: 'invalid',
+      error: /^Invalid candidate inputs: candidate\.buildPath .*data has no apps\/\*\.jar$/,
+    },
   ];
 
   // A failed linux-x64 binary already fails the installer job; these prove the Solo release kept its own assets.
@@ -175,25 +273,26 @@ export class Release {
     return Release.CONTROLS.map(control => {
       const temporary = mkdtempSync(path.join(process.env.RUNNER_TEMP || tmpdir(), 'solo-tck-control-'));
       try {
+        // Inputs live beside the run's own RUNNER_TEMP, never inside it, so the run cannot touch them.
+        const inputs = path.join(temporary, 'inputs');
+        const runnerTemporary = path.join(temporary, 'run');
+        mkdirSync(inputs);
+        mkdirSync(runnerTemporary);
+        const lane = control.lane
+          ? ['--component', control.lane]
+          : ['--component', 'js-sdk', '--candidate-packages', candidatePackages];
         const run = spawnSync(
           process.execPath,
-          [
-            path.join(kit, 'src/run.mjs'),
-            '--component',
-            'js-sdk',
-            '--candidate-packages',
-            candidatePackages,
-            ...control.arguments,
-          ],
-          {env: {...environment, RUNNER_TEMP: temporary}, shell: false, encoding: 'utf8', timeout: 120_000},
+          [path.join(kit, 'src/run.mjs'), ...lane, ...control.arguments(inputs)],
+          {env: {...environment, RUNNER_TEMP: runnerTemporary}, shell: false, encoding: 'utf8', timeout: 120_000},
         );
         const file = /Result: (.+tck-result\.json)/.exec(run.stdout ?? '')?.[1];
-        const reason = file ? JSON.parse(readFileSync(file, 'utf8')).reason : undefined;
+        const {reason, error} = file ? JSON.parse(readFileSync(file, 'utf8')) : {};
         return {
           name: control.name,
-          expected: {exit: control.exit, reason: control.reason},
-          observed: {exit: run.status, reason},
-          passed: run.status === control.exit && reason === control.reason,
+          expected: {exit: control.exit, reason: control.reason, error: control.error.source},
+          observed: {exit: run.status, reason, error},
+          passed: run.status === control.exit && reason === control.reason && control.error.test(error ?? ''),
         };
       } finally {
         rmSync(temporary, {recursive: true, force: true});
@@ -397,7 +496,7 @@ export class Release {
           console.log(`${result.passed ? 'pass' : 'FAIL'}: ${result.name} ${JSON.stringify(result.observed)}`);
         }
         if (!results.every(result => result.passed)) {
-          throw new Error('A negative control did not fail with its expected exit code and reason');
+          throw new Error('A negative control did not fail with its expected exit code, reason and error');
         }
         break;
       }

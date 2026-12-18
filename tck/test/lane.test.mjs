@@ -207,6 +207,30 @@ for (const [name, status, reason] of [
   });
 }
 
+test('a candidate its liveness probe keeps restarting is a crash loop without CrashLoopBackOff', () => {
+  const restarted = count => {
+    const value = pod();
+    value.status.conditions[0].status = 'False';
+    value.status.containerStatuses = [{name: 'main', restartCount: count, ready: false, state: {running: {}}}];
+    return value;
+  };
+  // The retagged Block Node image of the CI control: Running, never Ready, restarted by its liveness probe.
+  assert.throws(
+    () => new PodState(['test:v1']).observe(restarted(3)),
+    error => failure('candidate')(error) && /^Crash loop \(3 restarts\)/.test(error.message),
+  );
+  assert.doesNotThrow(() => new PodState(['test:v1']).observe(restarted(2)));
+  // Another container restarting during deploy is not named, and after deployment any restart is P4's.
+  assert.doesNotThrow(() => new PodState(['other:v1']).observe(restarted(3)));
+  const state = new PodState(['test:v1']);
+  state.observe(restarted(2));
+  state.baseline = new Map([[pod().metadata.name, {uid: 'original', restarts: {main: 2}}]]);
+  assert.throws(
+    () => state.observe(restarted(3)),
+    error => failure('unknown')(error) && error.message.startsWith('Container restarted after deployment'),
+  );
+});
+
 test('a candidate image matches whether or not the runtime reports the implicit Docker Hub prefix', () => {
   for (const [candidate, reported] of [
     ['hiero/importer:1.0.0', 'docker.io/hiero/importer:1.0.0'],
@@ -450,4 +474,48 @@ test('packing a Solo source tree tolerates lifecycle output before the npm resul
   const archive = await Packages.packSolo(checkout, destination);
   const metadata = JSON.parse(await Processes.command('tar', ['-xOf', archive, 'package/package.json']));
   assert.equal(metadata.name, '@hiero-ledger/solo');
+});
+
+test('the stability baseline waits for every rollout Solo started, not only for Ready pods', () => {
+  const deployment = (name, generation, status, replicas = 1) => ({
+    kind: 'Deployment',
+    metadata: {name, generation},
+    spec: {replicas},
+    status,
+  });
+  const statefulSet = (name, status, strategy = 'RollingUpdate') => ({
+    kind: 'StatefulSet',
+    metadata: {name, generation: 1},
+    spec: {replicas: 1, updateStrategy: {type: strategy}},
+    status: {observedGeneration: 1, ...status},
+  });
+  const done = {observedGeneration: 2, replicas: 1, updatedReplicas: 1, availableReplicas: 1};
+  assert.deepEqual(
+    PodState.rollingOut({
+      items: [
+        deployment('mirror-1-rest', 2, done),
+        // Solo's last Mirror Node upgrade: the old importer still serves while the new one starts.
+        deployment('mirror-1-importer', 2, {...done, replicas: 2}),
+        deployment('mirror-1-grpc', 3, done),
+        deployment('mirror-1-web3', 2, {...done, availableReplicas: 0}),
+        deployment('mirror-1-monitor', 1, {observedGeneration: 1}, 0),
+        statefulSet('block-node-1', {readyReplicas: 1, updatedReplicas: 1, currentRevision: 'a', updateRevision: 'a'}),
+        statefulSet('network-node1', {readyReplicas: 1, updatedReplicas: 1, currentRevision: 'a', updateRevision: 'b'}),
+        statefulSet(
+          'on-delete',
+          {readyReplicas: 1, updatedReplicas: 1, currentRevision: 'a', updateRevision: 'b'},
+          'OnDelete',
+        ),
+        statefulSet('starting', {readyReplicas: 0, updatedReplicas: 1}),
+      ],
+    }),
+    [
+      'deployment/mirror-1-importer',
+      'deployment/mirror-1-grpc',
+      'deployment/mirror-1-web3',
+      'statefulset/network-node1',
+      'statefulset/starting',
+    ],
+  );
+  assert.deepEqual(PodState.rollingOut({items: []}), []);
 });
