@@ -8,7 +8,6 @@ import {type K8Factory} from '../integration/kube/k8-factory.js';
 import {type NamespaceName} from '../types/namespace/namespace-name.js';
 import {type Context} from '../types/index.js';
 import {type Pod} from '../integration/kube/resources/pod/pod.js';
-import {type ContainerStatus} from '../integration/kube/resources/pod/container-status.js';
 import {type PodVolumeMount} from '../integration/kube/resources/pod/pod-volume-mount.js';
 import {type PvcDetail} from '../integration/kube/resources/pvc/pvc-detail.js';
 import {type Container} from '../integration/kube/resources/container/container.js';
@@ -137,7 +136,9 @@ export class PvcMountVerifier {
 
     for (const [containerName, containerMounts] of mountsByContainerName) {
       if (!PvcMountVerifier.shouldProbeContainer(pod, containerName)) {
-        this.logger.debug(`PVC mount verification skipping container ${containerName} of ${podName}: not running`);
+        this.logger.debug(
+          `PVC mount verification skipping container ${containerName} of ${podName}: init container already completed`,
+        );
         continue;
       }
 
@@ -177,22 +178,14 @@ export class PvcMountVerifier {
   }
 
   /**
-   * Whether a container with PVC mounts should be probed. Exec into a container that Kubernetes
-   * reports as terminated or waiting fails with "unable to upgrade connection: container not
-   * found", which the exec layer retries as a transient failure (30 attempts, ~30s), stalling
-   * verification on pods whose init containers have completed. Such a probe can never succeed,
-   * so skipping it changes no finding. Containers with no reported status are probed (best effort).
+   * Whether a container with PVC mounts should be probed. A run-once init container that already
+   * completed can never be exec'd again ("container not found"), and the exec layer retries that as
+   * a transient failure (30 attempts, ~30s), so skipping it changes no finding. Every other state
+   * (waiting, restarting, no status) is still probed, because the container may start within that
+   * retry window.
    */
   private static shouldProbeContainer(pod: Pod, containerName: string): boolean {
-    const status: ContainerStatus | undefined = pod.allContainerStatuses?.find(
-      (candidate: ContainerStatus): boolean => candidate.name === containerName,
-    );
-    return (
-      status === undefined ||
-      (status.waitingReason === undefined &&
-        status.terminatedReason === undefined &&
-        status.terminatedExitCode === undefined)
-    );
+    return !(pod.completedInitContainerNames ?? []).includes(containerName);
   }
 
   /**

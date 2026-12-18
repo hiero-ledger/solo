@@ -65,6 +65,7 @@ export class K8ClientPod implements Pod {
     public readonly phase?: string,
     public readonly allContainerStatuses?: ContainerStatus[],
     public readonly persistentVolumeClaimMounts?: PodVolumeMount[],
+    public readonly completedInitContainerNames?: string[],
   ) {
     this.logger = container.resolve(InjectTokens.SoloLogger);
   }
@@ -478,6 +479,25 @@ export class K8ClientPod implements Pod {
     return mounts;
   }
 
+  /**
+   * Names of init containers that exited 0 and are not native sidecars (`restartPolicy: Always`).
+   * Kubernetes never re-runs these within the same pod sandbox. The exit code alone decides, since
+   * the termination `reason` is optional.
+   */
+  private static resolveCompletedInitContainerNames(v1Pod: V1Pod): string[] {
+    const runOnceInitContainerNames: Set<string> = new Set<string>(
+      (v1Pod.spec?.initContainers ?? [])
+        .filter((initContainer): boolean => initContainer.restartPolicy !== 'Always')
+        .map((initContainer): string => initContainer.name),
+    );
+
+    return (v1Pod.status?.initContainerStatuses ?? [])
+      .filter(
+        (status): boolean => runOnceInitContainerNames.has(status.name) && status.state?.terminated?.exitCode === 0,
+      )
+      .map((status): string => status.name);
+  }
+
   public static fromV1Pod(
     v1Pod: V1Pod,
     pods: Pods,
@@ -515,6 +535,7 @@ export class K8ClientPod implements Pod {
       v1Pod.status?.phase,
       allContainerStatuses,
       K8ClientPod.resolvePersistentVolumeClaimMounts(v1Pod),
+      K8ClientPod.resolveCompletedInitContainerNames(v1Pod),
     );
   }
 }
