@@ -8,7 +8,7 @@ A feature flag is a boolean that turns a piece of Solo behaviour on or off witho
 for behaviour being rolled out, benchmarked, or kept as an escape hatch. Do not use one for a per-deployment
 setting — that is a CLI flag or a plain `SoloConfigSchema` field.
 
----
+***
 
 ## Current flags
 
@@ -25,7 +25,7 @@ flag — it defaults on; new flags default off.
 
 Keep this table in the same commit as the code change.
 
----
+***
 
 ## Adding a flag
 
@@ -47,7 +47,7 @@ The flag's property name generates its environment variable name, so renaming it
 change. Note that `unicorn/prevent-abbreviations` is an ESLint error here — `copyWrapsLibraryInParallel`,
 not `copyWrapsLibInParallel`.
 
----
+***
 
 ## Reading a flag
 
@@ -74,7 +74,7 @@ public constructor(
 Read the flag where the behaviour branches, never into a field in a constructor. Reads are cheap, and
 reading late is what keeps the value current.
 
----
+***
 
 ## Why flags are not on the `SoloConfig` facade
 
@@ -88,7 +88,7 @@ would reintroduce the same bug: the provider returns the same `Config` object ac
 invalidation event, so a cache populated before the first refresh would pin every flag to its default. The
 same reasoning applies to consumers — do not cache a flag value.
 
----
+***
 
 ## Environment variable names
 
@@ -117,7 +117,7 @@ applied explicitly rather than taken from decorator declaration order. An alias 
 uniquely-typed schema field — a reused type such as `HelmChartSchema` fails fast at startup. Setting two
 spellings at once logs a warning naming the one that won.
 
----
+***
 
 ## Flag values
 
@@ -135,7 +135,7 @@ then the environment variable.
 
 The same rule applies to a flag set in a YAML file, and it matters more there: the `yaml` package reads
 YAML 1.2, where `off`, `no` and `yes` are **strings**, not booleans. `skipNodePing: off` is therefore
-rejected rather than read as the truthy string `"off"` — which would have switched the flag _on_. Write
+rejected rather than read as the truthy string `"off"` — which would have switched the flag *on*. Write
 `false` (or quote a value the rule accepts, `"0"`).
 
 ```yaml
@@ -148,7 +148,7 @@ The check lives in `DeclaredTypeCoercer` (`src/data/key/declared-type-coercer.ts
 `EnvironmentConfigSource` and `LayeredModelConfigSource`, so a flag cannot mean one thing in the
 environment and another in a file.
 
----
+***
 
 ## The `withDefaults()` gotcha
 
@@ -165,7 +165,7 @@ Do not fix this by setting `exposeDefaultValues` globally in `ClassToObjectMappe
 ordinal and `ReflectAssist.merge` skips only `undefined`/`null`, so a source returning defaults instead of
 `undefined` would clobber every value set in `helm-chart-config.yaml` and `tss-config.yaml`.
 
----
+***
 
 ## Promoting and retiring a flag
 

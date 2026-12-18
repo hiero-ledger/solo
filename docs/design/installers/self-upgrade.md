@@ -21,28 +21,28 @@ research in the macOS installer proposal ([#5873](https://github.com/hiero-ledge
 | Linux install script                                     | [#6093](https://github.com/hiero-ledger/solo/pull/6093) (merged) | Picks `solo-linux-<arch>[-musl]`, checks it against `SHA256SUMS`, copies it into the target folder, runs `--version` on the copy, then renames it over `solo`. The binary swap in §7 repeats these steps so both paths behave the same.               |
 | Unpacked SEA resources                                   | `sea/sea-main.template.cjs`                                 | Each version unpacks into `~/.solo/sea-resources/<version>/` on its first run. Nothing removes old versions.                                                                                                                                          |
 
----
+***
 
 ## 2. Goals
 
-- Tell the user when a newer release exists and offer to install it, once per release.
-- One `solo update` command for every install channel. Solo never replaces a binary it does not own.
-- The user always ends with a working `solo`. The new binary is verified and run before anything is replaced, and
+* Tell the user when a newer release exists and offer to install it, once per release.
+* One `solo update` command for every install channel. Solo never replaces a binary it does not own.
+* The user always ends with a working `solo`. The new binary is verified and run before anything is replaced, and
   any failure leaves the current binary untouched.
-- No background process, and no more network calls per command than today.
+* No background process, and no more network calls per command than today.
 
 ## 3. Non-Goals
 
-- Building the installers ([#5723](https://github.com/hiero-ledger/solo/issues/5723),
+* Building the installers ([#5723](https://github.com/hiero-ledger/solo/issues/5723),
   [#5724](https://github.com/hiero-ledger/solo/issues/5724), [#5725](https://github.com/hiero-ledger/solo/issues/5725)),
   publishing their assets ([#5727](https://github.com/hiero-ledger/solo/issues/5727)) or signing them
   ([#5717](https://github.com/hiero-ledger/solo/issues/5717), [#5900](https://github.com/hiero-ledger/solo/issues/5900)).
-- The install layout ([#5721](https://github.com/hiero-ledger/solo/issues/5721)). `solo update` replaces the file the
+* The install layout ([#5721](https://github.com/hiero-ledger/solo/issues/5721)). `solo update` replaces the file the
   running binary was started from, wherever that is (§6.2).
-- Updating without asking. Solo only installs a release after the user says yes or runs `solo update`.
-- Upgrading deployed networks (`consensus network upgrade` and the other per-resource `upgrade` commands).
+* Updating without asking. Solo only installs a release after the user says yes or runs `solo update`.
+* Upgrading deployed networks (`consensus network upgrade` and the other per-resource `upgrade` commands).
 
----
+***
 
 ## 4. Version Check
 
@@ -79,15 +79,15 @@ latest). A version is offered only when it is strictly newer than the running on
 
 Where it runs today: in `index.ts`, after `ArgumentProcessor.process` returns. A command that fails never reaches it.
 
-- At most one check every 24 hours. The cached answer is reused in between. This fixes the interval to
+* At most one check every 24 hours. The cached answer is reused in between. This fixes the interval to
   `Duration.ofHours(24).toMillis()`.
-- 2 s timeout per request. Offline, timed out or any other error: no banner and no prompt, only a debug log line.
-- Off by default for SEA binaries until the `enableUpdateCheck` feature flag is removed (§4.4).
-- Skipped when stdin or stdout is not a TTY, when `CI` is set, when `--quiet-mode` is set, when
+* 2 s timeout per request. Offline, timed out or any other error: no banner and no prompt, only a debug log line.
+* Off by default for SEA binaries until the `enableUpdateCheck` feature flag is removed (§4.4).
+* Skipped when stdin or stdout is not a TTY, when `CI` is set, when `--quiet-mode` is set, when
   `SOLO_NO_UPDATE_CHECK=true`, and for `solo update` itself. While the flag exists, setting it also runs the
   request without a TTY and with `CI` set (§4.4). `SOLO_NO_UPDATE_CHECK` is the lasting off switch for users. The
   flag is only for the rollout.
-- No LaunchAgent, scheduled task or other background job. The macOS proposal mentioned one. It would need its own
+* No LaunchAgent, scheduled task or other background job. The macOS proposal mentioned one. It would need its own
   entry in the uninstall design, and the check on the next command does the same job.
 
 ### 4.3 Cache file
@@ -104,10 +104,10 @@ Where it runs today: in `index.ts`, after `ArgumentProcessor.process` returns. A
 }
 ```
 
-- `channel` (`sea` or `npm`): one user can have both an npm install and a SEA binary, and they share
+* `channel` (`sea` or `npm`): one user can have both an npm install and a SEA binary, and they share
   `SOLO_CACHE_DIR`. A cache entry written by the other channel is treated as stale.
-- `skippedVersion`: the version the user said no to (§5).
-- `lastPromptEpochMilliseconds`: when Solo last asked (§5).
+* `skippedVersion`: the version the user said no to (§5).
+* `lastPromptEpochMilliseconds`: when Solo last asked (§5).
 
 ### 4.4 Rollout behind a feature flag
 
@@ -124,20 +124,20 @@ The flag uses the feature-flag mechanism from [#6021](https://github.com/hiero-l
 | Turn on (env)    | `SOLO_FF_ENABLE_UPDATE_CHECK=true`, or the generated `SOLO_FEATURE_FLAGS_ENABLE_UPDATE_CHECK=true` |
 | Turn on (config) | `featureFlags.enableUpdateCheck: true` in `~/.solo/solo-config.yaml`                               |
 
-- **Flag off (the default):** a SEA binary makes no automatic request to GitHub and never prompts (§5). npm installs
+* **Flag off (the default):** a SEA binary makes no automatic request to GitHub and never prompts (§5). npm installs
   keep today's npm registry banner. It never calls GitHub, so it is not gated.
-- **Flag on:** the check in §4.2 runs. It also runs without a TTY and with `CI` set, so CI jobs make the request.
+* **Flag on:** the check in §4.2 runs. It also runs without a TTY and with `CI` set, so CI jobs make the request.
   The banner and the prompt still need a TTY and no `CI`.
-- **CI.** Every Solo workflow that runs a SEA binary sets `SOLO_FF_ENABLE_UPDATE_CHECK=true`
+* **CI.** Every Solo workflow that runs a SEA binary sets `SOLO_FF_ENABLE_UPDATE_CHECK=true`
   (`flow-build-sea.yaml` and `flow-linux-install-script.yaml` today). A fresh runner has no cache, so each job
   makes one request. A failed check logs the HTTP status, so a `403` or `429` from github.com shows in the job log.
-- **`solo update` is not gated.** The user asked for the lookup, and it is one request per run (§6).
+* **`solo update` is not gated.** The user asked for the lookup, and it is one request per run (§6).
 
 Removing the flag: once the flag has been on in those workflows for two releases with no `403` or `429` from
 github.com, and the check has not slowed or failed a command, a follow-up deletes the flag as the "Retiring" steps in
 `docs/contributing/feature-flags.md` describe. The check is then on by default, with the skips in §4.2.
 
----
+***
 
 ## 5. Prompt
 
@@ -151,10 +151,10 @@ Release notes: https://github.com/hiero-ledger/solo/releases/tag/v0.92.0
 Update now? (y/N)
 ```
 
-- **Yes:** runs the same code as `solo update` (§6) for that version, then exits.
-- **No (the default, also Enter):** records `skippedVersion`. Solo does not ask about or show a banner for that
+* **Yes:** runs the same code as `solo update` (§6) for that version, then exits.
+* **No (the default, also Enter):** records `skippedVersion`. Solo does not ask about or show a banner for that
   version again. `solo update` still installs it, and the next release asks again.
-- **No answer in 30 seconds:** treated as "not now". Nothing is recorded as skipped, but `lastPromptEpochMilliseconds`
+* **No answer in 30 seconds:** treated as "not now". Nothing is recorded as skipped, but `lastPromptEpochMilliseconds`
   is, and Solo asks at most once every 24 hours. Without this, a script that runs several `solo` commands in a
   terminal (the `examples/` Taskfiles do) would stop at every command. The timeout uses the `signal` option of
   `@inquirer/prompts`, which Solo already uses.
@@ -162,7 +162,7 @@ Update now? (y/N)
 npm installs keep today's banner and never prompt, because Solo cannot update an npm install itself (§6.1). The
 banner adds the exact command: `npm install -g @hiero-ledger/solo@0.92.0`.
 
----
+***
 
 ## 6. `solo update`
 
@@ -208,7 +208,7 @@ correct.
 binary keeps a working link, and the real file is the one replaced. This is also why the open install-layout
 question in #5721 (`~/.solo/bin` or `~/.local/bin`) does not block this design.
 
----
+***
 
 ## 7. Binary Swap (Linux, and SEA binaries on macOS)
 
@@ -266,7 +266,7 @@ Solo does not keep the old binary as `solo.old`. The new binary has already run 
 anything. A release that runs but misbehaves is undone with `solo update --target-version <previous tag>`, which goes
 through the same verified steps.
 
----
+***
 
 ## 8. Integrity
 
@@ -281,21 +281,21 @@ Every download is verified before it is used, and a missing signature refuses th
    install script's `cosign verify-blob`.
 3. Check the downloaded file's SHA-256 against its line in the verified manifest.
 
-- **Stricter than the install script on purpose.** A shell script can only run `cosign` when the user has it, so it
+* **Stricter than the install script on purpose.** A shell script can only run `cosign` when the user has it, so it
   warns when the signature cannot be checked. Solo carries the verifier itself, so it always checks. A checksum alone
   only catches a corrupted download: it comes from the same place as the binary, so whoever can replace one can
   replace the other.
-- **Trust root.** `sigstore` downloads Sigstore's TUF trust root and caches it. The default cache folder is outside
+* **Trust root.** `sigstore` downloads Sigstore's TUF trust root and caches it. The default cache folder is outside
   `~/.solo`, so Solo sets `cachePath` to a folder under `SOLO_CACHE_DIR`, where uninstall removes it.
-- **Installer packages** (`.pkg`, the Windows installer) go through the same three steps, so they must be listed in
+* **Installer packages** (`.pkg`, the Windows installer) go through the same three steps, so they must be listed in
   `SHA256SUMS`. On top of that, macOS `installer` checks the `.pkg`'s Developer ID signature itself.
-- **Cost.** `sigstore` and its `@sigstore/*` packages become dependencies, bundled into the SEA binary by esbuild.
+* **Cost.** `sigstore` and its `@sigstore/*` packages become dependencies, bundled into the SEA binary by esbuild.
   \#5728 records the size change.
 
 This makes [#5901](https://github.com/hiero-ledger/solo/pull/5901) (or whatever signs the assets) a hard
 prerequisite: every release that `solo update` can install must carry `SHA256SUMS.sigstore.json`.
 
----
+***
 
 ## 9. Installer Packages
 
@@ -307,9 +307,9 @@ records the new version.
 
 Requirements for #5724:
 
-- Publish the bare `.pkg` as a release asset with a fixed name pattern, listed in `SHA256SUMS`, even if the
+* Publish the bare `.pkg` as a release asset with a fixed name pattern, listed in `SHA256SUMS`, even if the
   user-facing download is a DMG that wraps it (option A in #5873). Mounting a DMG to reach the `.pkg` is not needed.
-- Use one package ID for every version, so `pkgutil --file-info` identifies the channel.
+* Use one package ID for every version, so `pkgutil --file-info` identifies the channel.
 
 ### 9.2 Windows installer ([#5723](https://github.com/hiero-ledger/solo/issues/5723))
 
@@ -318,15 +318,15 @@ waits for it to exit, and reports its exit code.
 
 Requirements for #5723:
 
-- `/S` over an existing install upgrades in place and keeps the `PATH` entry and the uninstall registry key, with
+* `/S` over an existing install upgrades in place and keeps the `PATH` entry and the uninstall registry key, with
   the new `DisplayVersion`.
-- Windows cannot overwrite a running `.exe`, and `solo.exe` is always running at that moment: the `solo update` that
+* Windows cannot overwrite a running `.exe`, and `solo.exe` is always running at that moment: the `solo update` that
   started the installer, other terminals, and the persist port-forward workers. Windows does allow renaming a running
   `.exe`, so the installer renames the old `solo.exe` to `solo.exe.old` before it writes the new one. Solo deletes
   `solo.exe.old` when it next starts, and ignores a failure (another old process may still hold it).
-- The installer replaces the MSYS2 bundle in `msys64\` in the same run.
+* The installer replaces the MSYS2 bundle in `msys64\` in the same run.
 
----
+***
 
 ## 10. Unpacked SEA Resources
 
@@ -335,7 +335,7 @@ update (step 7 in §7, or after the installer exits in §9), Solo deletes every 
 replaced and the new one. The replaced version stays because processes still running it may read it. The next
 update removes it. At most two versions stay on disk.
 
----
+***
 
 ## 11. Delivery
 
@@ -353,43 +353,43 @@ update removes it. At most two versions stay on disk.
    4. **Windows installer path** (§9.2). Blocked on #5723.
    5. **Remove the `enableUpdateCheck` flag** when the exit criteria in §4.4 are met.
 
----
+***
 
 ## 12. Risks / Open Questions
 
-- **Scripts run in a terminal.** The prompt can pause a script that runs `solo` in a TTY for up to 30 seconds, at
+* **Scripts run in a terminal.** The prompt can pause a script that runs `solo` in a TTY for up to 30 seconds, at
   most once a day. `CI=true` or `SOLO_NO_UPDATE_CHECK=true` turns it off.
-- **Going back to an older version.** `solo update --target-version` can install a release older than the local config it
+* **Going back to an older version.** `solo update --target-version` can install a release older than the local config it
   finds. This is the same risk as installing an older npm version today. Solo warns but does not block.
-- **The `releases/latest` redirect is not a documented API.** It has been stable for years, and the install script
+* **The `releases/latest` redirect is not a documented API.** It has been stable for years, and the install script
   already depends on it. If it changes, the check finds nothing and stays quiet. It does not fail the command.
-- **GitHub may rate limit the redirect** even though it is not part of the REST API limit. The check starts behind
+* **GitHub may rate limit the redirect** even though it is not part of the REST API limit. The check starts behind
   the `enableUpdateCheck` flag and runs in Solo's own CI first (§4.4). A rate-limited check acts like an offline one:
   no banner, no prompt, the command still succeeds.
-- **The two `latest` values can disagree for a short time** during a release (npm published, GitHub assets still
+* **The two `latest` values can disagree for a short time** during a release (npm published, GitHub assets still
   uploading). Each channel reads its own source, so each one only offers what it can install.
-- **Shared macOS binary.** A `.pkg` update changes the binary for every user on the machine. Other users' unpacked
+* **Shared macOS binary.** A `.pkg` update changes the binary for every user on the machine. Other users' unpacked
   resources for the old version stay until they run `solo update` themselves.
-- **System-wide Linux installs** (`--prefix /usr/local/bin` with `sudo`) are not updated in place. Solo prints the
+* **System-wide Linux installs** (`--prefix /usr/local/bin` with `sudo`) are not updated in place. Solo prints the
   install-script command (§7 step 1) instead of running `sudo` itself.
 
----
+***
 
 ## 13. References
 
-- [Linux installer evaluation](linux-installer-evaluation.md): §6.1 (`SHA256SUMS` and keyless signing), §7.3 (first
+* [Linux installer evaluation](linux-installer-evaluation.md): §6.1 (`SHA256SUMS` and keyless signing), §7.3 (first
   sketch of `solo update`)
-- [#5873](https://github.com/hiero-ledger/solo/pull/5873): macOS installer proposal, §9 (self-upgrade research:
+* [#5873](https://github.com/hiero-ledger/solo/pull/5873): macOS installer proposal, §9 (self-upgrade research:
   rate limits, Windows rename-aside, rollback)
-- [#6093](https://github.com/hiero-ledger/solo/pull/6093) (Linux install script), [#6102](https://github.com/hiero-ledger/solo/pull/6102)
+* [#6093](https://github.com/hiero-ledger/solo/pull/6093) (Linux install script), [#6102](https://github.com/hiero-ledger/solo/pull/6102)
   (Linux release assets), [#5901](https://github.com/hiero-ledger/solo/pull/5901) (release signing)
-- [GitHub REST API rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
-- [`sigstore` npm package](https://github.com/sigstore/sigstore-js/tree/main/packages/client) ·
+* [GitHub REST API rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
+* [`sigstore` npm package](https://github.com/sigstore/sigstore-js/tree/main/packages/client) ·
   [`@sigstore/tuf`](https://github.com/sigstore/sigstore-js/tree/main/packages/tuf)
-- [`rename(2)`](https://man7.org/linux/man-pages/man2/rename.2.html): atomic replace on the same filesystem
-- [NSIS silent installs](https://nsis.sourceforge.io/Docs/Chapter3.html#installerusagecommon) ·
+* [`rename(2)`](https://man7.org/linux/man-pages/man2/rename.2.html): atomic replace on the same filesystem
+* [NSIS silent installs](https://nsis.sourceforge.io/Docs/Chapter3.html#installerusagecommon) ·
   [`installer(8)`](https://ss64.com/mac/installer.html)
 
----
+***
 
 *Last updated: 2026-10-23*

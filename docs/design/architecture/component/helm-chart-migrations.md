@@ -9,10 +9,10 @@ Helm releases need the same treatment. A chart release can stop generating a val
 start depending on a value the old release never set. A plain `helm upgrade` across that boundary then either fails
 or silently drops configuration:
 
-- With `--reuse-values`, Helm merges the old release values back in, including keys the new chart rejects. For
+* With `--reuse-values`, Helm merges the old release values back in, including keys the new chart rejects. For
   example, mirror node v0.157.0 moved block node importer properties from `nodes[].host/port` to
   `nodes[].endpoints[].host/port`, and the importer fails strict binding on the stale keys.
-- Without `--reuse-values`, every value set at install time and not supplied again (for example a `--values-file`
+* Without `--reuse-values`, every value set at install time and not supplied again (for example a `--values-file`
   passed to `mirror node add`) is lost.
 
 Until now, each command has handled these boundaries by hand. `MirrorNodeCommand.shouldReuseValuesOnUpgrade()` turns
@@ -22,23 +22,23 @@ passes them back as a low-precedence values file. This document describes the fr
 
 ## 2. Goals
 
-- A chart migration declares the deployed chart versions it applies to, the same way `SchemaMigration` declares its
+* A chart migration declares the deployed chart versions it applies to, the same way `SchemaMigration` declares its
   source versions, and runs automatically when an upgrade crosses its boundary.
-- A migration holds its own logic and can act before and after the upgrade: read the deployed release or the cluster,
+* A migration holds its own logic and can act before and after the upgrade: read the deployed release or the cluster,
   and feed the result into the `helm upgrade` as extra values.
-- Every chart upgrade gets this without command-specific wiring: the framework runs inside `ChartManager.upgrade`.
-- Values the user or Solo supplies for the upgrade always win over values a migration contributes.
-- Little cost: while no migration is registered, upgrades make no extra Helm calls; otherwise each upgrade makes one
+* Every chart upgrade gets this without command-specific wiring: the framework runs inside `ChartManager.upgrade`.
+* Values the user or Solo supplies for the upgrade always win over values a migration contributes.
+* Little cost: while no migration is registered, upgrades make no extra Helm calls; otherwise each upgrade makes one
   `helm list` call, plus `helm history` only when the latest revision is not deployed and `helm get values` only for a
   migration that reads the release values.
 
 ## 3. Non-Goals
 
-- **Upgrade strategy.** Choosing between an in-place `helm upgrade` and an uninstall/reinstall stays with
+* **Upgrade strategy.** Choosing between an in-place `helm upgrade` and an uninstall/reinstall stays with
   `ComponentUpgradeMigrationRules` (`src/commands/migrations/`), which block node uses for StatefulSet changes that
   Kubernetes cannot apply in place. See section 7.
-- **Downgrades.** A migration only runs for an upgrade that crosses its boundary going forward.
-- **Concrete migrations.** This change ships the framework and the Helm plumbing; the mirror node migration from
+* **Downgrades.** A migration only runs for an upgrade that crosses its boundary going forward.
+* **Concrete migrations.** This change ships the framework and the Helm plumbing; the mirror node migration from
   PR #6414 moves onto it separately.
 
 ## 4. Design
@@ -57,10 +57,10 @@ All types live in `src/business/chart-migration/`.
 
 The Helm plumbing it relies on:
 
-- `HelmClient.getValues()` (`helm get values -o json`, via `ReleaseGetValuesRequest`) reads the user-supplied values of
+* `HelmClient.getValues()` (`helm get values -o json`, via `ReleaseGetValuesRequest`) reads the user-supplied values of
   a release, of a given revision (`--revision`) or the latest one.
-- `HelmClient.releaseHistory()` (`helm history -o json`, via `ReleaseHistoryRequest`) lists the revisions of a release.
-- `ReleaseRevision.chartName` and `ReleaseRevision.chartVersion` parse the chart name and version from the `chart` field
+* `HelmClient.releaseHistory()` (`helm history -o json`, via `ReleaseHistoryRequest`) lists the revisions of a release.
+* `ReleaseRevision.chartName` and `ReleaseRevision.chartVersion` parse the chart name and version from the `chart` field
   that `helm list` (`ReleaseItem`) and `helm history` (`ReleaseHistoryItem`) report (`<chart name>-<version>`).
 
 ### 4.2 When a migration applies
@@ -96,9 +96,9 @@ the first attempt.
 
 The framework skips migrations, logging why at debug level, when:
 
-- no migration is registered (no Helm call is made at all), or none for the deployed chart;
-- the release is not installed yet (`helm upgrade --install` of a new release), or none of its revisions is deployed;
-- the deployed chart reports no version, or the target version is empty or not a semantic version.
+* no migration is registered (no Helm call is made at all), or none for the deployed chart;
+* the release is not installed yet (`helm upgrade --install` of a new release), or none of its revisions is deployed;
+* the deployed chart reports no version, or the target version is empty or not a semantic version.
 
 ### 4.3 Lifecycle
 
@@ -120,12 +120,12 @@ migration chain.
 
 A migration contributes values in one of two ways:
 
-- **`carryReleaseValues(values)`** carries the deployed release's values into the upgraded release, rewritten for the
+* **`carryReleaseValues(values)`** carries the deployed release's values into the upgraded release, rewritten for the
   new chart. It replaces whatever an earlier migration carried, and `releaseValues()` returns the values carried so far
   (or the deployed values, read once per upgrade, if none were carried), so migrations across several boundaries each
   rewrite the output of the previous one. Carrying values replaces `--reuse-values`: reusing would merge the original,
   un-migrated values back in and undo the rewrite, so the upgrade runs without it.
-- **`addInheritedValues(values)`** adds values the old release implied but the new chart no longer generates, typically
+* **`addInheritedValues(values)`** adds values the old release implied but the new chart no longer generates, typically
   derived from cluster state. These are layered on top, so `--reuse-values` is kept when the caller asked for it.
 
 Helm receives the values in this order, lowest precedence first:
@@ -147,10 +147,10 @@ migration will read.
 
 ### 4.5 Errors
 
-- A failing hook stops the upgrade and is reported as `HelmChartMigrationFailedSoloError` (`SOLO-5105`), naming the
+* A failing hook stops the upgrade and is reported as `HelmChartMigrationFailedSoloError` (`SOLO-5105`), naming the
   migration and the release. If `beforeUpgrade` fails, `helm upgrade` does not run. `ChartManager.upgrade` lets this
   error through instead of wrapping it in `HelmChartUpgradeFailedSoloError`.
-- Failing to read the release values raises `HelmReleaseValuesReadFailedSoloError` (`SOLO-5104`) rather than returning
+* Failing to read the release values raises `HelmReleaseValuesReadFailedSoloError` (`SOLO-5104`) rather than returning
   empty values: carrying on would silently drop them.
 
 ## 5. Adding a migration
@@ -185,18 +185,18 @@ export class MirrorNodeBlockNodeEndpointsChartMigration implements ChartMigratio
 
 ## 6. Testing
 
-- `test/unit/business/chart-migration/chart-migrator.test.ts` covers range matching (including pre-release
+* `test/unit/business/chart-migration/chart-migrator.test.ts` covers range matching (including pre-release
   boundaries), ordering, chaining of carried values, `--reuse-values` handling, the precedence of the values files,
   removal of the temporary files and error reporting.
-- `test/unit/core/chart-manager.test.ts` covers the hand-off between `ChartManager.upgrade` and the migrator.
-- `test/unit/business/chart-migration/chart-migration-registry.test.ts` guards the registered migrations.
-- Each concrete migration needs unit tests for its value rewriting and an end-to-end upgrade across its boundary.
+* `test/unit/core/chart-manager.test.ts` covers the hand-off between `ChartManager.upgrade` and the migrator.
+* `test/unit/business/chart-migration/chart-migration-registry.test.ts` guards the registered migrations.
+* Each concrete migration needs unit tests for its value rewriting and an end-to-end upgrade across its boundary.
 
 ## 7. Relation to `ComponentUpgradeMigrationRules`
 
-Block node's `ComponentUpgradeMigrationRules` plans _how_ to upgrade: a JSON-configured list of version boundaries
+Block node's `ComponentUpgradeMigrationRules` plans *how* to upgrade: a JSON-configured list of version boundaries
 that pick an `in-place` or `recreate` strategy per segment, executed by `BlockNodeCommand`. Chart migrations decide
-_with what values_ to upgrade, and hold code rather than configuration. The two solve different problems and coexist.
+*with what values* to upgrade, and hold code rather than configuration. The two solve different problems and coexist.
 
 They could later be unified by adding a strategy to `ChartMigration` (e.g. a migration that requires the release to be
 recreated), with `ChartManager` performing the uninstall and reinstall. That would let every chart use recreate
