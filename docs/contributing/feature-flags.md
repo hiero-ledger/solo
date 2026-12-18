@@ -129,9 +129,8 @@ scripts set it before it was parsed strictly, so such a value logs a warning and
 
 So `SOLO_FF_SKIP_NODE_PING=false` and `=FALSE` and `=0` all genuinely mean "off", unlike the
 `Boolean('false')` reads these flags replaced. An empty or whitespace-only value counts as unset and falls
-through to the default. Precedence, lowest to highest: the `FeatureFlagsSchema` constructor default, then a
-`resources/config/*.yaml` entry (there is no feature-flag file today), then `~/.solo/solo-config.yaml`,
-then the environment variable.
+through to the default. Precedence, lowest to highest: the `FeatureFlagsSchema` constructor default,
+then `~/.solo/solo-config.yaml`, then the environment variable.
 
 The same rule applies to a flag set in a YAML file, and it matters more there: the `yaml` package reads
 YAML 1.2, where `off`, `no` and `yes` are **strings**, not booleans. `skipNodePing: off` is therefore
@@ -163,7 +162,7 @@ straight off a `plainToInstance` result.
 
 Do not fix this by setting `exposeDefaultValues` globally in `ClassToObjectMapper`: config sources merge by
 ordinal and `ReflectAssist.merge` skips only `undefined`/`null`, so a source returning defaults instead of
-`undefined` would clobber every value set in `helm-chart-config.yaml` and `tss-config.yaml`.
+`undefined` would clobber values from the bundled Helm chart and TSS config sources.
 
 ---
 
