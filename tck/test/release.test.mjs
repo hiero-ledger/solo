@@ -182,6 +182,13 @@ test("every implemented lane has a released candidate with that lane's inputs", 
   assert.throws(() => Release.candidateArguments('explorer', '1.2.3', '/candidate'), /Unknown lane explorer/);
 });
 
+test("a candidate's inputs become step outputs named as the action's inputs", () => {
+  assert.equal(
+    Release.candidateOutputs(Release.candidateArguments('consensus-node', '0.79.2', '/candidate')),
+    'candidate-version=0.79.2\ncandidate-build-path=/candidate/build/data\n',
+  );
+});
+
 test('the Solo npm package listing must not hold the kit', () => {
   assert.deepEqual(Release.kitFiles(['package.json', 'dist/solo.js', 'tck-notes.md']), []);
   assert.deepEqual(Release.kitFiles(['package.json', 'tck/action.yml', 'tck']), ['tck/action.yml', 'tck']);

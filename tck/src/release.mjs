@@ -3,7 +3,7 @@
 // Release verification for the kit Solo co-releases (design §6.3, §6.4). The Solo release workflow runs these steps;
 // any failure blocks the release, so a published kit ref and its supported list are always the ones verified.
 import {spawnSync} from 'node:child_process';
-import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
+import {appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -398,6 +398,15 @@ export class Release {
     ];
   }
 
+  // The same inputs as GitHub step outputs, named as the action's inputs, for a caller that runs the lane with `uses:`.
+  static candidateOutputs(candidate) {
+    const lines = [];
+    for (let index = 0; index < candidate.length; index += 2) {
+      lines.push(`${candidate[index].replace(/^--/, '')}=${candidate[index + 1]}\n`);
+    }
+    return lines.join('');
+  }
+
   // The released SDK a Solo release ships with, and the proto and cryptography versions that SDK pins.
   static async #sdk(values, directory) {
     const sdk = JSON.parse(await Release.#pinned(values, 'package.json')).dependencies['@hiero-ledger/sdk'];
@@ -476,7 +485,7 @@ export class Release {
   }
 
   // Prepares a lane's candidate from the releases a Solo release pins, and writes its run.mjs inputs to
-  // `arguments.json` in the same folder.
+  // `arguments.json` in the same folder and, in a workflow, to the step's outputs.
   static async #candidate(values) {
     const lane = values.lane;
     if (!Object.hasOwn(LANES, lane ?? '')) {
@@ -497,6 +506,9 @@ export class Release {
     }
     const candidate = Release.candidateArguments(lane, version, directory);
     writeFileSync(path.join(directory, 'arguments.json'), `${JSON.stringify(candidate)}\n`);
+    if (process.env.GITHUB_OUTPUT) {
+      appendFileSync(process.env.GITHUB_OUTPUT, Release.candidateOutputs(candidate));
+    }
     console.log(`Solo TCK release: prepared the ${lane} ${version} candidate in ${directory}`);
   }
 
