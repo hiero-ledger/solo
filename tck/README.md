@@ -135,8 +135,10 @@ design §6.3 and §6.4). `src/release.mjs` holds each step:
 3. `controls` runs the negative controls of the implemented lanes, each of which must fail with its expected exit code,
    reason and error. Most controls exit 2 `invalid`, so the error is what proves a control hit the rejection it names.
    Today these are an unsupported Solo version, a missing branch-companion manifest or artifact, an override of the
-   relay or block-node candidate, and a consensus-node build with no jars. `exclusion` proves the Solo npm package
-   leaves out `tck/`.
+   relay or block-node candidate, a consensus-node build with no jars, and a mirror-node archive missing a module
+   image. `control` runs the controls that need a deployment, each in its own job against the release candidate: a
+   companion override Solo itself rejects (exit 2 `invalid`), and a relay candidate rebuilt from the release to exit
+   at start or to never become Ready (exit 1 `candidate`). `exclusion` proves the Solo npm package leaves out `tck/`.
 4. `admit` writes the new `solo-versions.json`: every release that passed every lane, newest as default. **A failed
    lane of the release being cut, or a missing or ambiguous result, blocks the Solo release.** A supported release
    that fails a lane leaves the list instead (design §6.3), and the release notes say so; only a later release can

@@ -60,6 +60,7 @@ test('the plan verifies the release being cut and every supported release still 
       {solo: '0.99.0', source: 'npm', lane: 'js-sdk'},
       {solo: '0.99.0', source: 'npm', lane: 'relay'},
     ],
+    controls: ['companion-override-rejected', 'candidate-exits-at-start', 'candidate-never-ready'],
   });
 });
 
@@ -154,6 +155,16 @@ test('each component candidate is the release that version.ts pins', () => {
     () => Release.pinnedVersion(pinned.replace('v0.167.1', 'main'), 'MIRROR_NODE_VERSION'),
     /pins no MIRROR_NODE_VERSION release: main/,
   );
+});
+
+test('every deploy control names a lane, a unique id and the rejection it expects', () => {
+  const ids = Release.DEPLOY_CONTROLS.map(control => control.id);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const control of Release.DEPLOY_CONTROLS) {
+    assert.ok(Object.hasOwn(LANES, control.lane), control.id);
+    assert.equal(typeof control.prepare, 'function', control.id);
+    assert.ok(control.error instanceof RegExp, control.id);
+  }
 });
 
 test("every implemented lane has a released candidate with that lane's inputs", () => {
@@ -323,6 +334,7 @@ test('negative controls run the real lane and match their expected exit code, re
       {name: 'A relay-version override in the relay lane', passed: true, exit: 2},
       {name: 'A block-node-version override in the block-node lane', passed: true, exit: 2},
       {name: 'A consensus-node candidate build with no jars', passed: true, exit: 2},
+      {name: 'A module image missing from the mirror-node archive', passed: true, exit: 2},
     ],
     JSON.stringify(results, null, 2),
   );

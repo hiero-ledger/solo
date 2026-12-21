@@ -9,7 +9,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {isDeepStrictEqual, parseArgs} from 'node:util';
 import {MIRROR_NODE_MODULES} from './companions.mjs';
-import {LANES} from './contract.mjs';
+import {LANES, LIMITS} from './contract.mjs';
 import {Processes} from './process.mjs';
 
 const kit = fileURLToPath(new URL('..', import.meta.url));
@@ -119,6 +119,67 @@ export class Release {
       reason: 'invalid',
       error: /^Invalid candidate inputs: candidate\.buildPath .*data has no apps\/\*\.jar$/,
     },
+    {
+      name: 'A module image missing from the mirror-node archive',
+      lane: 'mirror-node',
+      arguments: directory => {
+        const [, version, , image, , archive, , charts] = CONTROL_IMAGE_INPUTS(directory);
+        mkdirSync(path.join(charts, 'hedera-mirror'), {recursive: true});
+        writeFileSync(path.join(charts, 'hedera-mirror', 'Chart.yaml'), 'name: hedera-mirror\n');
+        // A docker save manifest holding every module image but the monitor.
+        const prefix = image.slice(0, image.lastIndexOf(':'));
+        const tags = MIRROR_NODE_MODULES.filter(module => module !== 'monitor').map(
+          module => `${prefix}-${module}:${version}`,
+        );
+        writeFileSync(path.join(directory, 'manifest.json'), JSON.stringify([{RepoTags: tags}]));
+        spawnSync('tar', ['-cf', archive, '-C', directory, 'manifest.json'], {shell: false});
+        return ['--solo-version', CONTROL_SOLO_COMMIT, ...CONTROL_IMAGE_INPUTS(directory)];
+      },
+      exit: 2,
+      reason: 'invalid',
+      error:
+        /^Invalid candidate inputs: candidate\.archive .*images\.tar does not hold \S+-monitor:0\.0\.0-tck\.0\.0; Mirror Node archives must hold the full module set$/,
+    },
+  ];
+
+  // The negative controls that need a deployment (§6.4 step 3). Each runs alone, on a runner with Docker and Kind,
+  // against the Solo being released; `prepare` builds its inputs in an empty directory and returns the lane's inputs.
+  static DEPLOY_CONTROLS = [
+    {
+      id: 'companion-override-rejected',
+      name: 'A companion override Solo rejects',
+      lane: 'js-sdk',
+      prepare: async directory => {
+        await Release.#sdk({checkout: repository}, directory);
+        // Older than the mirror node Solo's TSS-Nova consensus node needs (MINIMUM_MIRROR_NODE_VERSION_FOR_SHA256_HASHING
+        // in version.ts), so Solo's own compatibility check rejects it after the kit accepted a well-formed version.
+        return ['--candidate-packages', directory, '--mirror-node-version', 'v0.165.0'];
+      },
+      exit: 2,
+      reason: 'invalid',
+      error: /Unsupported component version combination/,
+    },
+    {
+      id: 'candidate-exits-at-start',
+      name: 'A candidate image whose process exits at start',
+      lane: 'relay',
+      // The relay chart runs the image's own entrypoint, for the relay and the WebSocket server alike.
+      prepare: directory => Release.#brokenRelay(directory, ['ENTRYPOINT ["node", "-e", "process.exit(1)"]', 'CMD []']),
+      exit: 1,
+      reason: 'candidate',
+      error: /Crash loop.*: \S*relay\S*\/(relay|ws)$/,
+    },
+    {
+      id: 'candidate-never-ready',
+      name: 'A candidate image that starts but never becomes Ready',
+      lane: 'relay',
+      // Stays up without serving, so no probe passes; the startup probe restarts it until the kit gives up on it.
+      prepare: directory =>
+        Release.#brokenRelay(directory, ['ENTRYPOINT ["node", "-e", "setInterval(() => {}, 60000)"]', 'CMD []']),
+      exit: 1,
+      reason: 'candidate',
+      error: /(Crash loop.*|Candidate not Ready): \S*relay/,
+    },
   ];
 
   // What each component lane verifies a Solo release with: the component release that Solo release pins in version.ts,
@@ -188,7 +249,7 @@ export class Release {
     const entries = releases
       .toSorted((left, right) => Release.compare(right.solo, left.solo))
       .flatMap(release => lanes.map(lane => ({...release, lane})));
-    return {version, commit, entries};
+    return {version, commit, entries, controls: Release.DEPLOY_CONTROLS.map(control => control.id)};
   }
 
   static #matches(result, entry, commit) {
@@ -325,17 +386,58 @@ export class Release {
           {env: {...environment, RUNNER_TEMP: runnerTemporary}, shell: false, encoding: 'utf8', timeout: 120_000},
         );
         const file = /Result: (.+tck-result\.json)/.exec(run.stdout ?? '')?.[1];
-        const {reason, error} = file ? JSON.parse(readFileSync(file, 'utf8')) : {};
-        return {
-          name: control.name,
-          expected: {exit: control.exit, reason: control.reason, error: control.error.source},
-          observed: {exit: run.status, reason, error},
-          passed: run.status === control.exit && reason === control.reason && control.error.test(error ?? ''),
-        };
+        return Release.#verdict(control, run.status, file ? JSON.parse(readFileSync(file, 'utf8')) : {});
       } finally {
         rmSync(temporary, {recursive: true, force: true});
       }
     });
+  }
+
+  // A control passes only on its expected exit code and reason, and an error naming the rejection it is for.
+  static #verdict(control, status, {reason, error} = {}) {
+    return {
+      name: control.name,
+      expected: {exit: control.exit, reason: control.reason, error: control.error.source},
+      observed: {exit: status, reason, error},
+      passed: status === control.exit && reason === control.reason && control.error.test(error ?? ''),
+    };
+  }
+
+  // Runs one deploy control against a Solo selection, keeping the run's evidence in `<out>/evidence`.
+  static async #deployControl(values) {
+    const control = Release.DEPLOY_CONTROLS.find(entry => entry.id === values.control);
+    if (!control) {
+      throw new Error(
+        `Unknown control ${values.control}; expected ${Release.DEPLOY_CONTROLS.map(entry => entry.id).join(', ')}`,
+      );
+    }
+    const out = path.resolve(values.out);
+    const [inputs, evidence] = ['inputs', 'evidence'].map(name => path.join(out, name));
+    for (const directory of [inputs, evidence]) {
+      mkdirSync(directory, {recursive: true});
+    }
+    const lane = await control.prepare(inputs);
+    const environment = {...process.env, RUNNER_TEMP: evidence};
+    // The control's own failing run must not write the calling job's outputs or summary.
+    delete environment.GITHUB_OUTPUT;
+    delete environment.GITHUB_STEP_SUMMARY;
+    const solo = ['--solo-version', values['solo-version']];
+    if (values['solo-tarball']) {
+      solo.push('--solo-tarball', values['solo-tarball']);
+    }
+    const run = spawnSync(
+      process.execPath,
+      [path.join(kit, 'src/run.mjs'), '--component', control.lane, ...lane, ...solo],
+      {
+        env: environment,
+        shell: false,
+        stdio: 'inherit',
+        timeout: LIMITS.total + 300_000,
+      },
+    );
+    const [result] = Release.#results(evidence);
+    rmSync(inputs, {recursive: true, force: true});
+    return Release.#verdict(control, run.status, result);
   }
 
   // One listing and one read per result, with no separate check of a path that could change in between.
@@ -426,8 +528,18 @@ export class Release {
     return sdk;
   }
 
-  // A released component's images, saved for this runner's platform, and its release tag's chart folder.
-  static async #images(component, version, directory) {
+  // The relay release that the checkout pins, rebuilt with `instructions` appended under the same reference, so the lane
+  // loads a candidate that is broken in a known way.
+  static async #brokenRelay(directory, instructions) {
+    const relay = Release.COMPONENTS.relay;
+    const version = Release.pinnedVersion(readFileSync(path.join(repository, 'version.ts'), 'utf8'), relay.constant);
+    await Release.#images(relay, version, directory, [`FROM ${relay.image(version)}`, ...instructions]);
+    return Release.candidateArguments('relay', version, directory);
+  }
+
+  // A released component's images, saved for this runner's platform, and its release tag's chart folder. A
+  // `dockerfile` rebuilds the single image on top of the release, under the same reference.
+  static async #images(component, version, directory, dockerfile) {
     await Processes.command(
       'git',
       [
@@ -445,6 +557,12 @@ export class Release {
     const images = component.images?.(version) ?? [component.image(version)];
     for (const image of images) {
       await Processes.command('docker', ['pull', '--quiet', image], {timeout: 600_000});
+    }
+    if (dockerfile) {
+      const context = path.join(directory, 'build');
+      mkdirSync(context);
+      writeFileSync(path.join(context, 'Dockerfile'), `${dockerfile.join('\n')}\n`);
+      await Processes.command('docker', ['build', '--quiet', '--tag', images[0], context], {timeout: 600_000});
     }
     // A pulled image is multi-platform, but only this platform was downloaded. Saving the whole index leaves Kind's
     // `ctr import --all-platforms` looking for layers the archive does not hold.
@@ -645,6 +763,9 @@ export class Release {
             'policy',
             'branch',
             'candidate-packages',
+            'control',
+            'solo-version',
+            'solo-tarball',
           ].map(name => [name, {type: 'string'}]),
         ),
         publish: {type: 'boolean'},
@@ -679,6 +800,15 @@ export class Release {
         }
         break;
       }
+      case 'control': {
+        const result = await Release.#deployControl(values);
+        writeFileSync(path.join(path.resolve(values.out), 'control.json'), `${JSON.stringify(result, null, 2)}\n`);
+        console.log(`${result.passed ? 'pass' : 'FAIL'}: ${result.name} ${JSON.stringify(result.observed)}`);
+        if (!result.passed) {
+          throw new Error('The negative control did not fail with its expected exit code, reason and error');
+        }
+        break;
+      }
       case 'exclusion': {
         await Release.#exclusion(values);
         break;
@@ -703,7 +833,7 @@ export class Release {
       }
       default: {
         throw new Error(
-          `Unknown command ${command}; expected plan, candidate, controls, exclusion, admit, notes or readback`,
+          `Unknown command ${command}; expected plan, candidate, controls, control, exclusion, admit, notes or readback`,
         );
       }
     }
