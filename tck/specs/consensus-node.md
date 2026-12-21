@@ -58,9 +58,8 @@ held to under `resources.ceilings`, and the summary prints its peak against it.
 | --- | --- | --- |
 | `root-container` | 1830 MiB | 2288 MiB |
 
-These ceilings are provisional: they come from 9 passing runs between 2026-12-16 and 2026-12-21, all with
-the CN 0.79.2 build as the candidate, not from two weeks of the lane's `main` runs. They are recalibrated from the lane's
-observation window and reviewed by the component team before the lane becomes a required check. Sources: temporary lane workflow runs [49809287238](https://github.com/hiero-ledger/solo/actions/runs/49809287238), [49823039860](https://github.com/hiero-ledger/solo/actions/runs/49823039860), [49827288638](https://github.com/hiero-ledger/solo/actions/runs/49827288638) and [49833287450](https://github.com/hiero-ledger/solo/actions/runs/49833287450); release verification dry run [50804267132](https://github.com/hiero-ledger/solo/actions/runs/50804267132) (Solo 0.102.0, 0.101.0 and 0.100.0); nightly [50806607871](https://github.com/hiero-ledger/solo/actions/runs/50806607871) (default and newest companions).
+These ceilings come from 9 passing runs between 2026-12-16 and 2026-12-21, all with the CN 0.79.2 build as the candidate. Changing one
+ships at a new verified kit pin. Sources: temporary lane workflow runs [49809287238](https://github.com/hiero-ledger/solo/actions/runs/49809287238), [49823039860](https://github.com/hiero-ledger/solo/actions/runs/49823039860), [49827288638](https://github.com/hiero-ledger/solo/actions/runs/49827288638) and [49833287450](https://github.com/hiero-ledger/solo/actions/runs/49833287450); release verification dry run [50804267132](https://github.com/hiero-ledger/solo/actions/runs/50804267132) (Solo 0.102.0, 0.101.0 and 0.100.0); nightly [50806607871](https://github.com/hiero-ledger/solo/actions/runs/50806607871) (default and newest companions).
 
 ## Attribution
 

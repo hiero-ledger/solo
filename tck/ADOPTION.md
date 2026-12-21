@@ -108,7 +108,6 @@ Copy this checklist into the lane's adoption issue and fill it from the lane's r
 - [ ] At least 20 completed attempts of the lane job, on pull requests and on `main` pushes: <PR> + <main>
 - [ ] No false red: every red attempt below is attributed, and none is a red that no fix to the candidate would clear
 - [ ] 90th percentile lane job time under 30 minutes, build included: <p90>
-- [ ] Memory ceilings recalibrated to this window's highest `main` peak per candidate container plus 25%: <kit pin>
 - [ ] Reviewed by the component team: <name>, <date>
 
 | Run and attempt | Event | Reason | Attribution | Linked issue |

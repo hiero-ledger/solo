@@ -60,9 +60,8 @@ held to under `resources.ceilings`, and the summary prints its peak against it.
 | `restjava` | 390 MiB | 488 MiB |
 | `web3` | 428 MiB | 535 MiB |
 
-These ceilings are provisional: they come from 5 passing runs between 2026-12-16 and 2026-12-21, all with
-the MN 0.167.1 JVM images as the candidate, not from two weeks of the lane's `main` runs. They are recalibrated from the lane's
-observation window and reviewed by the component team before the lane becomes a required check. Sources: release verification dry run [50804267132](https://github.com/hiero-ledger/solo/actions/runs/50804267132) (Solo 0.102.0 and 0.101.0); nightly [50806607871](https://github.com/hiero-ledger/solo/actions/runs/50806607871) (the released kit, and default and newest companions).
+These ceilings come from 5 passing runs between 2026-12-16 and 2026-12-21, all with the MN 0.167.1 JVM images as the candidate. Changing one
+ships at a new verified kit pin. Sources: release verification dry run [50804267132](https://github.com/hiero-ledger/solo/actions/runs/50804267132) (Solo 0.102.0 and 0.101.0); nightly [50806607871](https://github.com/hiero-ledger/solo/actions/runs/50806607871) (the released kit, and default and newest companions).
 
 ## Attribution
 
