@@ -56,6 +56,10 @@ export class KeyManager {
 
   static TLSCertKeyExtendedUsages: any[] = [x509.ExtendedKeyUsage.serverAuth, x509.ExtendedKeyUsage.clientAuth];
 
+  // The address gRPC clients (notably the Java SDK) use as the TLS authority; the gRPC certificate's subjectAltName
+  // must cover it or hostname verification rejects the handshake. Matches the IP SAN on mainnet/testnet node certs.
+  static readonly TLS_CERTIFICATE_SAN_IP: string = '127.0.0.1';
+
   static ECKeyAlgo: {name: string; namedCurve: string; hash: string} = {
     name: 'ECDSA',
     namedCurve: 'P-384',
@@ -401,6 +405,10 @@ export class KeyManager {
           new x509.BasicConstraintsExtension(false, 0, true),
           new x509.KeyUsagesExtension(KeyManager.TLSCertKeyUsages, true),
           new x509.ExtendedKeyUsageExtension(KeyManager.TLSCertKeyExtendedUsages, true),
+          // The Java SDK sets the TLS authority to 127.0.0.1 and grpc-java verifies the hostname against the
+          // certificate, so without this SAN the handshake fails with "No subject alternative names present".
+          // Mainnet and testnet node certificates carry the same IP SAN.
+          new x509.SubjectAlternativeNameExtension([{type: 'ip', value: KeyManager.TLS_CERTIFICATE_SAN_IP}]),
           await x509.SubjectKeyIdentifierExtension.create(keypair.publicKey, false),
           await x509.AuthorityKeyIdentifierExtension.create(keypair.publicKey, false),
         ],

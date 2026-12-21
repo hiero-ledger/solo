@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import sinon from 'sinon';
+import * as x509 from '@peculiar/x509';
 import {KeyManager} from '../../../src/core/key-manager.js';
 import * as constants from '../../../src/core/constants.js';
 import {type NodeAlias} from '../../../src/types/aliases.js';
@@ -86,6 +87,20 @@ describe('KeyManager', (): void => {
     ).to.be.true;
 
     fs.rmSync(temporaryDirectory, {recursive: true});
+  }).timeout(Duration.ofSeconds(20).toMillis());
+
+  it('should include an IP subjectAltName on the gRPC TLS certificate so SDK TLS clients pass hostname verification', async (): Promise<void> => {
+    const nodeAlias: NodeAlias = 'node1';
+
+    const tlsKey: NodeKeyObject = await keyManager.generateGrpcTlsKey(nodeAlias);
+
+    // Without this SAN, grpc-java's hostname verification rejects the handshake with
+    // "No subject alternative names present" (hiero-ledger/solo#6528).
+    const subjectAltName: x509.SubjectAlternativeNameExtension | null = tlsKey.certificate.getExtension(
+      x509.SubjectAlternativeNameExtension,
+    );
+    expect(subjectAltName).not.to.be.null;
+    expect(subjectAltName?.names.toJSON()).to.deep.include({type: 'ip', value: KeyManager.TLS_CERTIFICATE_SAN_IP});
   }).timeout(Duration.ofSeconds(20).toMillis());
 
   it('should replace an existing certificate file when the key is stored again', async (): Promise<void> => {
