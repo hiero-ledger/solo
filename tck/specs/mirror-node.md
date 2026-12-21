@@ -54,15 +54,15 @@ held to under `resources.ceilings`, and the summary prints its peak against it.
 
 | Container | Observed peak | Ceiling |
 | --- | --- | --- |
-| `grpc` | 336 MiB | 420 MiB |
-| `importer` | 443 MiB | 554 MiB |
-| `rest` | 40 MiB | 50 MiB |
-| `restjava` | 392 MiB | 490 MiB |
-| `web3` | 417 MiB | 522 MiB |
+| `grpc` | 342 MiB | 428 MiB |
+| `importer` | 451 MiB | 564 MiB |
+| `rest` | 41 MiB | 52 MiB |
+| `restjava` | 390 MiB | 488 MiB |
+| `web3` | 428 MiB | 535 MiB |
 
-These ceilings are provisional: they come from a single pull request run, not from two weeks of the lane's `main`
-runs. They are recalibrated from the lane's observation window and reviewed by the component team before the lane
-becomes a required check. Source: run [47131062390](https://github.com/hiero-ledger/solo/actions/runs/47131062390), MN 0.167.1 JVM images, 2026-12-03.
+These ceilings are provisional: they come from 5 passing runs between 2026-12-16 and 2026-12-21, all with
+the MN 0.167.1 JVM images as the candidate, not from two weeks of the lane's `main` runs. They are recalibrated from the lane's
+observation window and reviewed by the component team before the lane becomes a required check. Sources: release verification dry run [50804267132](https://github.com/hiero-ledger/solo/actions/runs/50804267132) (Solo 0.102.0 and 0.101.0); nightly [50806607871](https://github.com/hiero-ledger/solo/actions/runs/50806607871) (the released kit, and default and newest companions).
 
 ## Attribution
 

@@ -31,11 +31,11 @@ export const LANES = {
     companions: ['consensus-node'],
     explorer: true,
     memoryCeilings: {
-      grpc: 420 * MEBIBYTE,
-      importer: 554 * MEBIBYTE,
-      rest: 50 * MEBIBYTE,
-      restjava: 490 * MEBIBYTE,
-      web3: 522 * MEBIBYTE,
+      grpc: 428 * MEBIBYTE,
+      importer: 564 * MEBIBYTE,
+      rest: 52 * MEBIBYTE,
+      restjava: 488 * MEBIBYTE,
+      web3: 535 * MEBIBYTE,
     },
   },
   relay: {
@@ -43,20 +43,20 @@ export const LANES = {
     ownVersion: 'relay-version',
     companions: ['consensus-node', 'mirror-node'],
     relay: true,
-    memoryCeilings: {relay: 107 * MEBIBYTE, ws: 140 * MEBIBYTE},
+    memoryCeilings: {relay: 108 * MEBIBYTE, ws: 142 * MEBIBYTE},
   },
   'block-node': {
     inputs: IMAGE_INPUTS,
     ownVersion: 'block-node-version',
     companions: ['consensus-node', 'mirror-node'],
     blockNode: true,
-    memoryCeilings: {'block-node-server': 572 * MEBIBYTE},
+    memoryCeilings: {'block-node-server': 627 * MEBIBYTE},
   },
   'consensus-node': {
     inputs: ['candidate-version', 'candidate-build-path'],
     ownVersion: 'consensus-node-version',
     companions: ['mirror-node'],
-    memoryCeilings: {'root-container': 2208 * MEBIBYTE},
+    memoryCeilings: {'root-container': 2288 * MEBIBYTE},
   },
 };
 // The version override input of each component a lane can deploy.
