@@ -146,6 +146,10 @@ export class PodState {
           init: (pod.spec?.initContainers || []).includes(container),
           running: Boolean(status?.state?.running),
           ready: Boolean(status?.ready),
+          // Its process exited non-zero, now or before its last restart: it is not still starting.
+          exited: [status?.state?.terminated, status?.lastState?.terminated].some(
+            terminated => terminated && terminated.exitCode !== 0,
+          ),
           resources: container.resources,
         };
       }),
@@ -153,7 +157,8 @@ export class PodState {
   }
 
   // Which pods are not Ready, and whether that names the candidate: every unready container runs a candidate
-  // image and has been unready for the grace period. A candidate waiting on an unready dependency is not named.
+  // image and has been unready for the grace period, or has exited non-zero, which no wait would fix. Solo can give up
+  // on a crashing candidate well inside the grace period. A candidate waiting on an unready dependency is not named.
   notReady(now = Date.now()) {
     const pods = [...this.pods.values()].filter(pod => !pod.ready);
     if (pods.length === 0) {
@@ -162,11 +167,13 @@ export class PodState {
     const candidate = pods.every(
       pod =>
         pod.unready.length > 0 &&
-        pod.unready.every(
-          name =>
-            pod.containers.find(container => container.name === name)?.candidate &&
-            now - this.unreadySince.get(`${pod.uid}/${name}`) >= READY_GRACE,
-        ),
+        pod.unready.every(name => {
+          const container = pod.containers.find(entry => entry.name === name);
+          return (
+            container?.candidate &&
+            (container.exited || now - this.unreadySince.get(`${pod.uid}/${name}`) >= READY_GRACE)
+          );
+        }),
     );
     return {pods: pods.map(pod => pod.name), candidate};
   }

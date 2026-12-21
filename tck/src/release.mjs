@@ -167,7 +167,8 @@ export class Release {
       prepare: directory => Release.#brokenRelay(directory, ['ENTRYPOINT ["node", "-e", "process.exit(1)"]', 'CMD []']),
       exit: 1,
       reason: 'candidate',
-      error: /Crash loop.*: \S*relay\S*\/(relay|ws)$/,
+      // The kit's own crash-loop check, or Solo giving up first on a candidate whose process exited non-zero.
+      error: /Crash loop.*: \S*relay\S*\/(relay|ws)$|^Candidate not Ready: \S*relay/,
     },
     {
       id: 'candidate-never-ready',

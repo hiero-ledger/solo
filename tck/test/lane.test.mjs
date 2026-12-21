@@ -308,6 +308,26 @@ test('a candidate that stays unready while everything else is Ready names the ca
   assert.equal(state.notReady(380_000).candidate, true);
 });
 
+test('a candidate that exited non-zero names the candidate before the grace period ends', () => {
+  const crashed = (name, image, terminated) => {
+    const value = unreadyPod(name, image, false);
+    value.status.containerStatuses[0] = {name: 'main', ready: false, restartCount: 1, ...terminated};
+    return value;
+  };
+  const state = new PodState(['relay:v1']);
+  state.observe(unreadyPod('mirror', 'mirror:v1', true), 0);
+  state.observe(crashed('relay', 'relay:v1', {lastState: {terminated: {exitCode: 1}}}), 0);
+  assert.deepEqual(state.notReady(1000), {pods: ['relay'], candidate: true});
+  // An exit 0 is no crash, and a crashed candidate beside an unready dependency is not named.
+  const clean = new PodState(['relay:v1']);
+  clean.observe(crashed('relay', 'relay:v1', {state: {terminated: {exitCode: 0}}}), 0);
+  assert.equal(clean.notReady(1000).candidate, false);
+  const waiting = new PodState(['relay:v1']);
+  waiting.observe(unreadyPod('mirror', 'mirror:v1', false), 0);
+  waiting.observe(crashed('relay', 'relay:v1', {lastState: {terminated: {exitCode: 1}}}), 0);
+  assert.equal(waiting.notReady(600_000).candidate, false);
+});
+
 test('a candidate waiting on an unready dependency, or an unready non-candidate, does not name the candidate', () => {
   const state = new PodState(['importer:v1']);
   state.observe(unreadyPod('postgres', 'postgres:16', false), 0);
