@@ -108,7 +108,7 @@ export class FileCommand extends BaseCommand {
   }> {
     // Load configurations
     await this.localConfig.load();
-    await this.remoteConfig.loadAndValidate(argv);
+    await this.remoteConfigLoader.loadAndValidate(argv);
     this.configManager.update(argv);
 
     const filePath: string = argv[flags.filePath.name] as string;
@@ -172,7 +172,7 @@ export class FileCommand extends BaseCommand {
     if (useGenesisKeyForSystemFile) {
       this.logger.showUser(chalk.cyan('Using genesis key for system file operations'));
       this.logger.showUser(chalk.gray('  Genesis key is read from the network genesis-key secret'));
-      return GenesisKeyResolver.resolve(this.k8Factory, this.remoteConfig.getContexts(), namespace);
+      return GenesisKeyResolver.resolve(this.k8Factory, this.remoteConfig.getContexts('consensus'), namespace);
     }
 
     // Get treasury account keys

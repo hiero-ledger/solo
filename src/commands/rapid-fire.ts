@@ -150,17 +150,18 @@ export class RapidFireCommand extends BaseCommand {
       flags.maxRtt,
       flags.minTps,
       flags.mirrorNamespace,
+      flags.clusterRef,
     ],
   };
 
   public static readonly STOP_FLAGS_LIST: CommandFlags = {
     required: [flags.performanceTest],
-    optional: [flags.deployment, flags.debugMode, flags.force, flags.quiet, flags.packageName],
+    optional: [flags.deployment, flags.debugMode, flags.force, flags.quiet, flags.packageName, flags.clusterRef],
   };
 
   public static readonly DESTROY_FLAGS_LIST: CommandFlags = {
     required: [],
-    optional: [flags.deployment, flags.debugMode, flags.force, flags.quiet],
+    optional: [flags.deployment, flags.debugMode, flags.force, flags.quiet, flags.clusterRef],
   };
 
   private nglChartIsDeployed(context_: RapidFireStartContext): Promise<boolean> {
@@ -1077,7 +1078,7 @@ export class RapidFireCommand extends BaseCommand {
           title: 'Initialize',
           task: async (context_, task): Promise<Listr<AnyListrContext>> => {
             await this.localConfig.load();
-            await this.remoteConfig.loadAndValidate(argv);
+            await this.remoteConfigLoader.loadAndValidate(argv);
             if (!this.oneShotState.isActive()) {
               leaseReference.lease = await this.leaseManager.create();
             }
@@ -1142,7 +1143,7 @@ export class RapidFireCommand extends BaseCommand {
       title: 'Initialize',
       task: async (context_, task): Promise<Listr<AnyListrContext>> => {
         await this.localConfig.load();
-        await this.remoteConfig.loadAndValidate(argv);
+        await this.remoteConfigLoader.loadAndValidate(argv);
         if (!this.oneShotState.isActive()) {
           leaseReference.lease = await this.leaseManager.create();
         }
