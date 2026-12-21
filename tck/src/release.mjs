@@ -8,6 +8,8 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {isDeepStrictEqual, parseArgs} from 'node:util';
+import {MIRROR_NODE_MODULES} from './companions.mjs';
+import {LANES} from './contract.mjs';
 import {Processes} from './process.mjs';
 
 const kit = fileURLToPath(new URL('..', import.meta.url));
@@ -119,6 +121,29 @@ export class Release {
     },
   ];
 
+  // What each component lane verifies a Solo release with: the component release that Solo release pins in version.ts,
+  // as its project published it, so no candidate is retagged (§6.4 step 2). An image lane checks out the release tag for
+  // its chart folder and saves `images` (default: `image`); `image` is the reference the lane is given.
+  static COMPONENTS = {
+    'consensus-node': {constant: 'HEDERA_PLATFORM_VERSION'},
+    'mirror-node': {
+      constant: 'MIRROR_NODE_VERSION',
+      repository: 'hiero-ledger/hiero-mirror-node',
+      image: version => `gcr.io/mirrornode/hedera-mirror:${version}`,
+      images: version => MIRROR_NODE_MODULES.map(module => `gcr.io/mirrornode/hedera-mirror-${module}:${version}`),
+    },
+    relay: {
+      constant: 'HEDERA_JSON_RPC_RELAY_VERSION',
+      repository: 'hiero-ledger/hiero-json-rpc-relay',
+      image: version => `ghcr.io/hiero-ledger/hiero-json-rpc-relay:${version}`,
+    },
+    'block-node': {
+      constant: 'BLOCK_NODE_VERSION',
+      repository: 'hiero-ledger/hiero-block-node',
+      image: version => `ghcr.io/hiero-ledger/hiero-block-node-solo-dev:${version}`,
+    },
+  };
+
   // A failed linux-x64 binary already fails the installer job; these prove the Solo release kept its own assets.
   static ASSETS = ['install.sh', 'SHA256SUMS', 'solo-linux-x64'];
 
@@ -143,9 +168,10 @@ export class Release {
     return new Set(versions);
   }
 
-  // Which Solo releases this kit must pass with before it ships: the supported releases still in the window, and the
-  // release being cut, built from the verified commit. A prerelease is verified against the list but never admitted.
-  static plan(policy, {version, commit, readme, today}) {
+  // Which Solo releases this kit must pass with before it ships, each in every lane: the supported releases still in
+  // the window, and the release being cut, built from the verified commit. A prerelease is verified against the list
+  // but never admitted.
+  static plan(policy, {version, commit, readme, today, lanes = Object.keys(LANES)}) {
     if (!VERSION.test(version)) {
       throw new Error(`Invalid release version: ${version}`);
     }
@@ -153,39 +179,51 @@ export class Release {
       throw new Error(`The verified commit must be a full SHA: ${commit}`);
     }
     const window = Release.window(readme, today);
-    const entries = policy.supported
+    const releases = policy.supported
       .filter(solo => solo !== version && window.has(solo))
       .map(solo => ({solo, source: 'npm'}));
     if (!version.includes('-')) {
-      entries.push({solo: version, source: 'release'});
+      releases.push({solo: version, source: 'release'});
     }
-    return {version, commit, entries: entries.toSorted((left, right) => Release.compare(right.solo, left.solo))};
+    const entries = releases
+      .toSorted((left, right) => Release.compare(right.solo, left.solo))
+      .flatMap(release => lanes.map(lane => ({...release, lane})));
+    return {version, commit, entries};
   }
 
   static #matches(result, entry, commit) {
+    if (result.lane !== entry.lane) {
+      return false;
+    }
     return entry.source === 'release'
       ? result.soloSource?.kind === 'local-tarball' && result.soloSource.sourceSha === commit
       : result.soloSource?.kind === 'release' && result.soloSource.version === entry.solo;
   }
 
-  // The supported list the release commits. Every planned run must have passed: one failure blocks the release.
+  // The supported list the release commits. The release being cut must pass every lane. A supported release that fails
+  // a lane leaves the list (§6.3: a failing release stays out), and only a later release can admit it again. A missing
+  // or ambiguous result proves nothing about either, so it blocks the release.
   static admit(plan, results) {
     const failures = [];
+    const dropped = new Map();
     for (const entry of plan.entries) {
       const matching = results.filter(result => Release.#matches(result, entry, plan.commit));
       if (matching.length !== 1) {
-        failures.push(`Solo ${entry.solo}: expected one lane result, found ${matching.length}`);
+        failures.push(`Solo ${entry.solo} ${entry.lane}: expected one lane result, found ${matching.length}`);
       } else if (matching[0].outcome !== 'pass') {
-        failures.push(
-          `Solo ${entry.solo}: ${matching[0].reason || 'fail'}: ${matching[0].error || 'no error recorded'}`,
-        );
+        const failure = `Solo ${entry.solo} ${entry.lane}: ${matching[0].reason || 'fail'}: ${matching[0].error || 'no error recorded'}`;
+        if (entry.source === 'release') {
+          failures.push(failure);
+        } else {
+          dropped.set(entry.solo, [...(dropped.get(entry.solo) ?? []), failure]);
+        }
       }
     }
     if (failures.length > 0) {
       throw new Error(`TCK release verification failed; the release is blocked.\n- ${failures.join('\n- ')}`);
     }
-    const supported = plan.entries.map(entry => entry.solo);
-    return {default: supported[0] ?? null, supported};
+    const supported = [...new Set(plan.entries.map(entry => entry.solo))].filter(solo => !dropped.has(solo));
+    return {policy: {default: supported[0] ?? null, supported}, dropped: [...dropped.values()].flat()};
   }
 
   // Bound the release-notes section this workflow owns, so a re-run replaces it instead of adding another.
@@ -311,14 +349,59 @@ export class Release {
     return JSON.parse(await Processes.command('npm', [...arguments_, '--json'], {timeout: 120_000}));
   }
 
+  // A file as a Solo release ships it: from the checkout being released (`--checkout`), or from the tag of a published
+  // release (`--solo`).
+  static async #pinned(values, file) {
+    if (values.checkout) {
+      return readFileSync(path.join(values.checkout, file), 'utf8');
+    }
+    const tag = `v${values.solo}`;
+    const tagCommit = await Release.#tagCommit(tag);
+    if (!tagCommit) {
+      throw new Error(`Tag ${tag} does not exist; its ${file} cannot be read`);
+    }
+    return Release.#run('git', ['show', `${tagCommit}:${file}`]);
+  }
+
+  // The version a Solo release's version.ts pins for a component, without a leading `v`.
+  static pinnedVersion(source, constant) {
+    const pinned = new RegExp(String.raw`^export const ${constant}: string = .*\|\| '([^']+)';$`, 'm').exec(
+      source,
+    )?.[1];
+    const version = pinned?.replace(/^v/, '');
+    if (!version || !VERSION.test(version)) {
+      throw new Error(`version.ts pins no ${constant} release: ${pinned ?? 'not found'}`);
+    }
+    return version;
+  }
+
+  // The run.mjs inputs of a lane's candidate prepared in `directory`.
+  static candidateArguments(lane, version, directory) {
+    if (lane === 'js-sdk') {
+      return ['--candidate-packages', directory];
+    }
+    if (lane === 'consensus-node') {
+      return ['--candidate-version', version, '--candidate-build-path', path.join(directory, 'build', 'data')];
+    }
+    if (!Release.COMPONENTS[lane]?.image) {
+      throw new Error(`Unknown lane ${lane}; expected ${Object.keys(LANES).join(', ')}`);
+    }
+    return [
+      '--candidate-version',
+      version,
+      '--candidate-image',
+      Release.COMPONENTS[lane].image(version),
+      '--candidate-archive',
+      path.join(directory, 'candidate.tar'),
+      '--candidate-chart-dir',
+      path.join(directory, 'source', 'charts'),
+    ];
+  }
+
   // The released SDK a Solo release ships with, and the proto and cryptography versions that SDK pins.
-  static async #sdk(values) {
-    const dependencies = values.manifest
-      ? JSON.parse(readFileSync(values.manifest, 'utf8')).dependencies
-      : await Release.#npmJson(['view', `@hiero-ledger/solo@${values.solo}`, 'dependencies']);
-    const sdk = dependencies['@hiero-ledger/sdk'];
+  static async #sdk(values, directory) {
+    const sdk = JSON.parse(await Release.#pinned(values, 'package.json')).dependencies['@hiero-ledger/sdk'];
     const pinned = await Release.#npmJson(['view', `@hiero-ledger/sdk@${sdk}`, 'dependencies']);
-    mkdirSync(values.out, {recursive: true});
     await Processes.command(
       'npm',
       [
@@ -327,11 +410,94 @@ export class Release {
         `@hiero-ledger/proto@${pinned['@hiero-ledger/proto']}`,
         `@hiero-ledger/cryptography@${pinned['@hiero-ledger/cryptography']}`,
         '--pack-destination',
-        values.out,
+        directory,
       ],
       {timeout: 120_000},
     );
-    console.log(`Solo TCK release: packed @hiero-ledger/sdk@${sdk} into ${values.out}`);
+    return sdk;
+  }
+
+  // A released component's images, saved for this runner's platform, and its release tag's chart folder.
+  static async #images(component, version, directory) {
+    await Processes.command(
+      'git',
+      [
+        'clone',
+        '--quiet',
+        '--depth',
+        '1',
+        '--branch',
+        `v${version}`,
+        `https://github.com/${component.repository}.git`,
+        path.join(directory, 'source'),
+      ],
+      {timeout: 300_000},
+    );
+    const images = component.images?.(version) ?? [component.image(version)];
+    for (const image of images) {
+      await Processes.command('docker', ['pull', '--quiet', image], {timeout: 600_000});
+    }
+    // A pulled image is multi-platform, but only this platform was downloaded. Saving the whole index leaves Kind's
+    // `ctr import --all-platforms` looking for layers the archive does not hold.
+    const architecture = await Processes.command('docker', ['version', '--format', '{{.Server.Arch}}']);
+    await Processes.command(
+      'docker',
+      [
+        'save',
+        '--platform',
+        `linux/${architecture.trim()}`,
+        '--output',
+        path.join(directory, 'candidate.tar'),
+        ...images,
+      ],
+      {timeout: 600_000},
+    );
+  }
+
+  // A released consensus node build's `data` folder, which Solo installs into its own runtime image.
+  static async #build(version, directory) {
+    const archive = path.join(directory, 'build.zip');
+    const minor = version.split('.').slice(0, 2).join('.');
+    await Processes.command(
+      'curl',
+      [
+        '--fail',
+        '--silent',
+        '--show-error',
+        '--location',
+        '--output',
+        archive,
+        `https://builds.hedera.com/node/software/v${minor}/build-v${version}.zip`,
+      ],
+      {timeout: 600_000},
+    );
+    await Processes.command('unzip', ['-q', archive, '-d', path.join(directory, 'build')], {timeout: 300_000});
+    rmSync(archive);
+  }
+
+  // Prepares a lane's candidate from the releases a Solo release pins, and writes its run.mjs inputs to
+  // `arguments.json` in the same folder.
+  static async #candidate(values) {
+    const lane = values.lane;
+    if (!Object.hasOwn(LANES, lane ?? '')) {
+      throw new Error(`Unknown lane ${lane}; expected ${Object.keys(LANES).join(', ')}`);
+    }
+    if (Boolean(values.checkout) === Boolean(values.solo)) {
+      throw new Error('Give exactly one of --checkout and --solo');
+    }
+    const directory = path.resolve(values.out);
+    mkdirSync(directory, {recursive: true});
+    let version;
+    if (lane === 'js-sdk') {
+      version = await Release.#sdk(values, directory);
+    } else {
+      const component = Release.COMPONENTS[lane];
+      version = Release.pinnedVersion(await Release.#pinned(values, 'version.ts'), component.constant);
+      await (component.image ? Release.#images(component, version, directory) : Release.#build(version, directory));
+    }
+    const candidate = Release.candidateArguments(lane, version, directory);
+    writeFileSync(path.join(directory, 'arguments.json'), `${JSON.stringify(candidate)}\n`);
+    console.log(`Solo TCK release: prepared the ${lane} ${version} candidate in ${directory}`);
   }
 
   static async #exclusion(values) {
@@ -459,7 +625,8 @@ export class Release {
             'commit',
             'out',
             'solo',
-            'manifest',
+            'checkout',
+            'lane',
             'tarball',
             'plan',
             'results',
@@ -485,8 +652,8 @@ export class Release {
         );
         break;
       }
-      case 'sdk': {
-        await Release.#sdk(values);
+      case 'candidate': {
+        await Release.#candidate(values);
         break;
       }
       case 'controls': {
@@ -506,8 +673,11 @@ export class Release {
       }
       case 'admit': {
         const plan = JSON.parse(readFileSync(values.plan, 'utf8'));
-        const policy = Release.admit(plan, Release.#results(values.results));
+        const {policy, dropped} = Release.admit(plan, Release.#results(values.results));
         writeFileSync(values.out, `${JSON.stringify(policy, null, 2)}\n`);
+        for (const failure of dropped) {
+          console.log(`Solo TCK release: dropped from supported: ${failure}`);
+        }
         console.log(`Solo TCK release: supported ${policy.supported.join(', ') || 'none'}; default ${policy.default}`);
         break;
       }
@@ -521,7 +691,7 @@ export class Release {
       }
       default: {
         throw new Error(
-          `Unknown command ${command}; expected plan, sdk, controls, exclusion, admit, notes or readback`,
+          `Unknown command ${command}; expected plan, candidate, controls, exclusion, admit, notes or readback`,
         );
       }
     }
