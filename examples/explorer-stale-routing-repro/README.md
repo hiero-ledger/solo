@@ -6,9 +6,9 @@ resolved mirror node backend URL, but the already-running explorer pod never pic
 
 ## Root Cause
 
-- The explorer chart's Deployment mounts `nginx.conf` with `subPath`. Kubernetes/kubelet never
+* The explorer chart's Deployment mounts `nginx.conf` with `subPath`. Kubernetes/kubelet never
   live-refreshes a `subPath`-mounted `ConfigMap` file inside a running pod.
-- The Deployment's pod template carries no checksum/restart annotation tied to the `ConfigMap`
+* The Deployment's pod template carries no checksum/restart annotation tied to the `ConfigMap`
   content, so `helm upgrade` only changes the `ConfigMap` object — the pod template is
   byte-identical before and after, so nothing tells Kubernetes to recreate the pod.
 
@@ -17,15 +17,15 @@ proxying to whatever backend it started with — which may no longer exist.
 
 ## What It Does
 
-- Deploys a kind cluster, a minimal (1-node) consensus network, a mirror node with
+* Deploys a kind cluster, a minimal (1-node) consensus network, a mirror node with
   `--enable-ingress`, and the explorer.
-- Captures the explorer's live routing state as a `baseline` (ConfigMap `/api` proxy target vs.
+* Captures the explorer's live routing state as a `baseline` (ConfigMap `/api` proxy target vs.
   the same value read from inside the running pod's `/etc/nginx/nginx.conf`, plus a real `curl`
   through the explorer's proxy).
-- Destroys and redeploys the mirror node _without_ `--enable-ingress`, so the previously-resolved
+* Destroys and redeploys the mirror node *without* `--enable-ingress`, so the previously-resolved
   backend disappears.
-- Runs `solo explorer node upgrade` to force Solo to re-resolve the mirror node service URLs.
-- Captures the routing state again as `post-upgrade` and reports whether the ConfigMap and the
+* Runs `solo explorer node upgrade` to force Solo to re-resolve the mirror node service URLs.
+* Captures the routing state again as `post-upgrade` and reports whether the ConfigMap and the
   live pod agree.
 
 ## Expected Result (bug present)
@@ -50,8 +50,8 @@ pod-restart/rollout mechanism, so the live pod still never picks up the change e
 
 ## Prerequisites
 
-- `kind`, `kubectl`, `curl`
-- `task` installed
+* `kind`, `kubectl`, `curl`
+* `task` installed
 
 ## Run
 
@@ -68,8 +68,8 @@ Run `task destroy` to delete the kind cluster and clean up captured results.
 
 ## Customize
 
-- `CLUSTER_NAME`, `NAMESPACE`, `DEPLOYMENT` — override the default kind cluster/namespace/solo
+* `CLUSTER_NAME`, `NAMESPACE`, `DEPLOYMENT` — override the default kind cluster/namespace/solo
   deployment names.
-- `MIRROR_PROBE_PATH` — the API path probed through the explorer's proxy (defaults to
+* `MIRROR_PROBE_PATH` — the API path probed through the explorer's proxy (defaults to
   `/api/v1/accounts?limit=1`).
-- `CURL_MAX_TIME` — seconds before the verification `curl` gives up (default `10`).
+* `CURL_MAX_TIME` — seconds before the verification `curl` gives up (default `10`).

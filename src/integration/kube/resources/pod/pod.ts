@@ -76,6 +76,12 @@ export interface Pod {
   readonly persistentVolumeClaimMounts?: PodVolumeMount[];
 
   /**
+   * Init containers that exited successfully and that Kubernetes will not run again in this pod
+   * (native sidecars excluded). Such a container can never be exec'd again.
+   */
+  readonly completedInitContainerNames?: string[];
+
+  /**
    * Get a pod by name and namespace, will check every 1 second until the pod is no longer found.
    * Can throw a SoloError if there is an error while deleting the pod.
    * @param gracePeriodSeconds - the termination grace period in seconds; defaults to 1. Pass 0 to

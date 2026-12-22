@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 name: 'ZXC: TCK Release Verification'
 # Verifies the Solo TCK before a Solo release publishes it (docs/design/test/solo-tck-conformance-gate.md §6.3, §6.4).
-# Every implemented lane runs against every Solo release the kit will list as supported, with the released SDK each
-# Solo release ships as the candidate, then the negative controls run. Any failure fails this workflow, which blocks
-# the release; on success the `tck-solo-versions` artifact holds the supported list the release commit carries.
+# Every implemented lane runs against every Solo release the kit will list as supported, with the releases each Solo
+# release pins as the candidates (its SDK, consensus node, mirror node, relay and block node), then the negative
+# controls run, those that need a deployment against the release candidate. A failure of the release being cut, a
+# control or a missing result fails this workflow, which blocks the release. A supported release that fails a lane
+# only leaves the list. On success the `tck-solo-versions` artifact holds the supported list the release commit
+# carries.
 on:
   workflow_call:
     inputs:
@@ -32,6 +35,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       entries: ${{ steps.plan.outputs.entries }}
+      controls: ${{ steps.plan.outputs.controls }}
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -55,6 +59,7 @@ jobs:
         run: |
           node tck/src/release.mjs plan --version "${RELEASE_VERSION}" --commit "${GITHUB_SHA}" --out plan.json
           echo "entries=$(jq -c '.entries' plan.json)" >> "${GITHUB_OUTPUT}"
+          echo "controls=$(jq -c '.controls' plan.json)" >> "${GITHUB_OUTPUT}"
 
       - name: Upload Plan
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -65,11 +70,14 @@ jobs:
           overwrite: true
 
   lane:
-    name: js-sdk lane (Solo ${{ matrix.entry.solo }})
+    name: ${{ matrix.entry.lane }} lane (Solo ${{ matrix.entry.solo }})
     needs: plan
     if: ${{ needs.plan.outputs.entries != '[]' }}
     runs-on: hiero-solo-linux-large
     timeout-minutes: 45
+    # A supported release that fails a lane leaves the list instead of blocking the release: the admit job reads its
+    # result. The release being cut must pass, so its failure fails the workflow.
+    continue-on-error: ${{ matrix.entry.source == 'npm' }}
     strategy:
       fail-fast: false
       matrix:
@@ -120,15 +128,17 @@ jobs:
           [[ "${packed}" == "${RELEASE_VERSION}" ]] || { echo "::error::packed Solo ${packed}, expected ${RELEASE_VERSION}"; exit 1; }
           echo "SOLO_TARBALL=${tarball}" >> "${GITHUB_ENV}"
 
-      - name: Pack the Released SDK Candidate
+      - name: Prepare the Released Candidate
+        # The release of the lane's component that this Solo release pins, exactly as its project published it.
         env:
+          LANE: ${{ matrix.entry.lane }}
           SOLO: ${{ matrix.entry.solo }}
           SOURCE: ${{ matrix.entry.source }}
         run: |
           if [[ "${SOURCE}" == "release" ]]; then
-            node tck/src/release.mjs sdk --manifest package.json --out "${RUNNER_TEMP}/sdk-candidate"
+            node tck/src/release.mjs candidate --lane "${LANE}" --checkout . --out "${RUNNER_TEMP}/candidate"
           else
-            node tck/src/release.mjs sdk --solo "${SOLO}" --out "${RUNNER_TEMP}/sdk-candidate"
+            node tck/src/release.mjs candidate --lane "${LANE}" --solo "${SOLO}" --out "${RUNNER_TEMP}/candidate"
           fi
 
       - name: Allow This Solo Release for Verification
@@ -140,25 +150,26 @@ jobs:
         run: |
           jq -n --arg solo "${SOLO}" '{default: $solo, supported: [$solo]}' > tck/solo-versions.json
 
-      - name: Run the js-sdk Lane
+      - name: Run the Lane
         id: lane
         env:
+          LANE: ${{ matrix.entry.lane }}
           SOLO: ${{ matrix.entry.solo }}
           SOURCE: ${{ matrix.entry.source }}
         run: |
+          mapfile -t candidate < <(jq -r '.[]' "${RUNNER_TEMP}/candidate/arguments.json")
           if [[ "${SOURCE}" == "release" ]]; then
-            node tck/src/run.mjs --component js-sdk --candidate-packages "${RUNNER_TEMP}/sdk-candidate" \
+            node tck/src/run.mjs --component "${LANE}" "${candidate[@]}" \
               --solo-version "${GITHUB_SHA}" --solo-tarball "${SOLO_TARBALL}"
           else
-            node tck/src/run.mjs --component js-sdk --candidate-packages "${RUNNER_TEMP}/sdk-candidate" \
-              --solo-version "${SOLO}"
+            node tck/src/run.mjs --component "${LANE}" "${candidate[@]}" --solo-version "${SOLO}"
           fi
 
       - name: Upload Lane Evidence
         if: ${{ always() && steps.lane.outputs.result-dir != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tck-verification-${{ matrix.entry.solo }}
+          name: tck-verification-${{ matrix.entry.solo }}-${{ matrix.entry.lane }}
           path: ${{ steps.lane.outputs.result-dir }}
           if-no-files-found: error
           overwrite: true
@@ -193,7 +204,7 @@ jobs:
 
       - name: Run Negative Controls
         run: |
-          node tck/src/release.mjs sdk --manifest package.json --out "${RUNNER_TEMP}/sdk-candidate"
+          node tck/src/release.mjs candidate --lane js-sdk --checkout . --out "${RUNNER_TEMP}/sdk-candidate"
           node tck/src/release.mjs controls --candidate-packages "${RUNNER_TEMP}/sdk-candidate" --out controls.json
 
       - name: Upload Control Results
@@ -205,14 +216,82 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
 
+  deploy-control:
+    # The negative controls that need a deployment, each against the Solo release candidate (§6.4 step 3).
+    name: 'Negative Control: ${{ matrix.control }}'
+    needs: plan
+    runs-on: hiero-solo-linux-large
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        control: ${{ fromJSON(needs.plan.outputs.controls) }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Use Node 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - name: Setup Kind
+        uses: $/.github/actions/setup-kind
+        with:
+          version: 'v0.29.0'
+          kubectl-version: 'v1.32.2'
+
+      - name: Install Task
+        uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
+        with:
+          version: 3.49.1
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pack the Solo Release Candidate
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          npm ci
+          npm version "${RELEASE_VERSION}" --no-git-tag-version --allow-same-version
+          task build
+          mkdir -p "${RUNNER_TEMP}/solo-candidate"
+          npm pack --pack-destination "${RUNNER_TEMP}/solo-candidate"
+          echo "SOLO_TARBALL=$(ls "${RUNNER_TEMP}"/solo-candidate/*.tgz)" >> "${GITHUB_ENV}"
+
+      - name: Run the Negative Control
+        env:
+          CONTROL: ${{ matrix.control }}
+        run: |
+          node tck/src/release.mjs control --control "${CONTROL}" --solo-version "${GITHUB_SHA}" \
+            --solo-tarball "${SOLO_TARBALL}" --out "${RUNNER_TEMP}/control"
+
+      - name: Upload Control Evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tck-control-${{ matrix.control }}
+          path: ${{ runner.temp }}/control
+          if-no-files-found: ignore
+          overwrite: true
+
   admit:
     name: Admit Supported Solo Releases
     needs:
       - plan
       - lane
       - controls
-    # A plan with nothing to verify skips the lane; any lane or control failure leaves admission undone.
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.controls.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.lane.result) }}
+      - deploy-control
+    # A plan with nothing to verify skips the lane; a control failure or a failed lane of the release being cut leaves
+    # admission undone. A supported release's failed lane does not fail the job (continue-on-error), so admit runs.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.controls.result == 'success' && needs.deploy-control.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.lane.result) }}
     runs-on: hiero-solo-linux-medium
     timeout-minutes: 10
     steps:
@@ -248,9 +327,12 @@ jobs:
         run: |
           mkdir -p verification/results admitted
           node tck/src/release.mjs admit --plan verification/plan.json --results verification/results \
-            --out admitted/solo-versions.json
+            --out admitted/solo-versions.json | tee admitted/admit.log
           {
             echo '## Solo TCK release verification'
+            echo
+            # Names any supported release that failed a lane and left the list.
+            sed 's/^/    /' admitted/admit.log
             echo
             echo '```json'
             cat admitted/solo-versions.json

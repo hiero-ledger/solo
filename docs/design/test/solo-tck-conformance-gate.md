@@ -35,30 +35,30 @@ end state (§14).
 
 **Solo owns everything inside `solo one-shot falcon deploy` and `destroy`:**
 
-- creating the Kind cluster and installing its pinned kind, helm and kubectl in the verified one-shot path;
+* creating the Kind cluster and installing its pinned kind, helm and kubectl in the verified one-shot path;
   an action adapter can own provisioning only through the isolated handoff in §3;
-- loading the candidate (`--component-image-archive`, `--local-build-path`) and setting `pullPolicy: Never`;
-- every chart value, env var, port and default resource limit of each component;
-- the default component versions of each Solo release (`version.ts`);
-- the compatibility rules checked before deploy (`ComponentCompatibility`);
-- fixing the Solo defects the kit finds, with team and tech-lead accountability and the operational target in §10.5.
+* loading the candidate (`--component-image-archive`, `--local-build-path`) and setting `pullPolicy: Never`;
+* every chart value, env var, port and default resource limit of each component;
+* the default component versions of each Solo release (`version.ts`);
+* the compatibility rules checked before deploy (`ComponentCompatibility`);
+* fixing the Solo defects the kit finds, with team and tech-lead accountability and the operational target in §10.5.
 
 **The TCK owns everything around that command:**
 
-- the caller interface, input checks, exit codes and result files (§4);
-- choosing and recording versions (§5), and co-release verification (§6);
-- writing the Falcon values file and the Solo command line;
-- watching pods and failing fast (§10.3);
-- proving the candidate runs, the required probes, the short load and the resource check (§7, §8);
-- stage deadlines (§9), diagnostics and cleanup;
-- one spec and one "what Solo assumes" inventory per lane (§7.4), reviewed by the component team.
+* the caller interface, input checks, exit codes and result files (§4);
+* choosing and recording versions (§5), and co-release verification (§6);
+* writing the Falcon values file and the Solo command line;
+* watching pods and failing fast (§10.3);
+* proving the candidate runs, the required probes, the short load and the resource check (§7, §8);
+* stage deadlines (§9), diagnostics and cleanup;
+* one spec and one "what Solo assumes" inventory per lane (§7.4), reviewed by the component team.
 
 **The caller (the component team) owns:**
 
-- building the candidate from the PR commit, with a version unique to the run, in the shape its lane needs (§4.1);
-- the compatibility workflow: trigger, path filter, runner and an end-to-end deadline across its jobs;
-- the kit pin and when to bump it;
-- deciding when the check becomes required, and the first look at a red run (§14).
+* building the candidate from the PR commit, with a version unique to the run, in the shape its lane needs (§4.1);
+* the compatibility workflow: trigger, path filter, runner and an end-to-end deadline across its jobs;
+* the kit pin and when to bump it;
+* deciding when the check becomes required, and the first look at a red run (§14).
 
 **CI and release engineering own** the runners, repository rulesets (required checks and the bypass group), the fork
 PR policy, and publishing permissions for the release process in §6.
@@ -84,29 +84,29 @@ caller job (one job, one commit)
 
 Rules:
 
-- **One deploy path:** `solo one-shot falcon deploy`. It appends every key of a component section to that
+* **One deploy path:** `solo one-shot falcon deploy`. It appends every key of a component section to that
   component's command line, so the kit needs no other deploy command. Proven for MN, including the pinger upgrade
   step (local run 1c, Solo 0.93.0). Lanes turn components on and off with falcon's own flags (`--deploy-explorer`,
   `--deploy-relay`) or with section keys (the MN pinger, §12).
-- **No Solo internals:** the kit imports nothing from Solo's `src/`. It runs the `solo` binary of the Solo package it
+* **No Solo internals:** the kit imports nothing from Solo's `src/`. It runs the `solo` binary of the Solo package it
   installed, and reads cluster state with Solo's pinned `kubectl` from `SOLO_HOME/bin`.
-- **No caller Helm values or extra Solo flags.** A setting a lane needs lives in the lane definition in the kit,
+* **No caller Helm values or extra Solo flags.** A setting a lane needs lives in the lane definition in the kit,
   where Solo and the component team review it. Every caller of a lane runs the same contract.
-- **Isolation:** each run gets its own `SOLO_HOME`, `KUBECONFIG`, deployment and namespace (both `solo-tck`).
+* **Isolation:** each run gets its own `SOLO_HOME`, `KUBECONFIG`, deployment and namespace (both `solo-tck`).
   One-shot always names its Kind cluster `solo-cluster`, so the kit refuses to start if one exists, rather than
   deleting it.
-- **No secrets** and no write permissions. The kit runs with the caller's `contents: read`.
-- **Repository boundary:** `tck/` contains the runner, action, tests and lane specifications. Co-location keeps the
+* **No secrets** and no write permissions. The kit runs with the caller's `contents: read`.
+* **Repository boundary:** `tck/` contains the runner, action, tests and lane specifications. Co-location keeps the
   CLI and compatibility contract on one release cycle. Fixtures and CI tooling can be shared, while the black-box
   boundary prevents imports from Solo's `src/` or in-process calls to its command entry point.
-- **Action reuse:** [hiero-solo-action](https://github.com/hiero-ledger/hiero-solo-action/blob/58e17ebca216e1fa0dccb4982b63e9eb41614c17/action.yml)
+* **Action reuse:** [hiero-solo-action](https://github.com/hiero-ledger/hiero-solo-action/blob/58e17ebca216e1fa0dccb4982b63e9eb41614c17/action.yml)
   combines setup and deployment. Its current interface does not expose the complete TCK candidate-artifact
   contract. Reuse requires an adapter with one cluster owner, an isolated context, artifact injection and cleanup
   handoff. Until that adapter passes the lane's acceptance checks, the Falcon CLI path is the deployment boundary.
   [solo-build-actions](https://github.com/hiero-ledger/solo-build-actions/tree/e8739988c7cdf7a95b0d9ae1510e0f4fb1d0eb5e)
   has no executable action at this source revision. Build-action integration belongs in the caller and must produce
   the artifacts in §4.1. Repository availability alone does not establish an adapter.
-- **Runtime target (OPEN-07):** the kit and Solo run on Node 22.x, the runtime Solo documents (README: `lts/jod`), and
+* **Runtime target (OPEN-07):** the kit and Solo run on Node 22.x, the runtime Solo documents (README: `lts/jod`), and
   release verification runs on it. If the runner's Node is not 22.x, the action installs Node 22 with
   `actions/setup-node`, which also changes Node for the caller's later steps. Solo's own CI uses Node 24; moving the
   kit to 24 requires runtime qualification and a new verified release pin (§6).
@@ -211,12 +211,12 @@ and so on ([`mirror-node-module-images.ts`](https://github.com/hiero-ledger/solo
 The kit uploads these files as the artifact `solo-tck-<component>-<run attempt>`, or under `artifact-name` when the
 caller sets it:
 
-- `tck-result.json`: a `schemaVersion` integer, starting at 1; kit version, lane, outcome, reason, failed stage and probe; requested versions (inputs, defaults
+* `tck-result.json`: a `schemaVersion` integer, starting at 1; kit version, lane, outcome, reason, failed stage and probe; requested versions (inputs, defaults
   and overrides); observed versions (every container image from `kubectl`, the chart versions Solo records); the
   candidate identity evidence; source SHAs and observed identities of branch-built companions; every probe with its
   result and time; resource peaks; stage times and the load profile/phase configuration and captured measurements.
-- `junit.xml`: one test case per probe, for CI test views.
-- Solo's logs and, on a failure, pod state, events and `solo deployment diagnostics all`.
+* `junit.xml`: one test case per probe, for CI test views.
+* Solo's logs and, on a failure, pod state, events and `solo deployment diagnostics all`.
 
 `schemaVersion` identifies the shape of `tck-result.json` so later readers can detect a change. Adding a field keeps
 the version; removing one, renaming one or changing the meaning of an existing field raises it. A reader that does not
@@ -260,9 +260,9 @@ runs. The candidate is the PR build; every other version is pinned and can be ov
 
 ### 5.2 Solo version
 
-- **A release** (`0.94.0`) must be in the kit release's `supported` list. Otherwise the run exits 2 and names the
+* **A release** (`0.94.0`) must be in the kit release's `supported` list. Otherwise the run exits 2 and names the
   supported versions.
-- **A commit SHA** makes the kit build Solo from `hiero-ledger/solo` at that commit (`npm ci`, build, `npm pack`) and
+* **A commit SHA** makes the kit build Solo from `hiero-ledger/solo` at that commit (`npm ci`, build, `npm pack`) and
   install the tarball. This is the planned-break path: a component PR that needs an unreleased Solo fix pins the fix
   commit in its own version-controlled workflow diff, and removes that pin once the fix ships. This is the only
   override for a planned break. The result marks the run as unreleased Solo. It skips the `supported` check, since
@@ -275,45 +275,45 @@ nightly runs must also exercise branch/main builds (§13); released default does
 
 ### 5.3 Companion versions and overrides
 
-- **Default:** the kit passes no version flag, so Solo deploys its own defaults for that release. That is what Solo
+* **Default:** the kit passes no version flag, so Solo deploys its own defaults for that release. That is what Solo
   users get from that release, and what Solo's CI tests.
-- **Override:** an input such as `mirror-node-version: v0.165.0-alpha2` becomes the matching top-level falcon flag.
+* **Override:** an input such as `mirror-node-version: v0.165.0-alpha2` becomes the matching top-level falcon flag.
   Published releases and prereleases remain available. Branch-built companions are also needed: a BN candidate
   with a CN branch, the reverse pairing, and an SDK candidate with a CN fix branch. The `companion-builds`
   contract (§4.1) keeps the candidate distinct while recording every companion's immutable source and artifact.
   It must prove each supplied companion actually ran; missing support fails explicitly, never falls back to a
   release. These combinations are part of lane acceptance in the plan. An unimplemented combination must fail
   before deployment instead of falling back to a released companion.
-- **Solo's rules still apply:** one-shot validates the whole tuple before it deploys
+* **Solo's rules still apply:** one-shot validates the whole tuple before it deploys
   ([orchestrator L333-L338](https://github.com/hiero-ledger/solo/blob/bb9eb7659f7e894c496a66935d032d70157c9869/src/commands/one-shot/orchestrator/deploy/default-one-shot-deploy-orchestrator.ts#L333-L338)),
   so an invalid override exits 2 with Solo's message. The kit adds no compatibility rules of its own (TCK-D5).
-- Overrides live in the caller's workflow file, so the caller's review covers them, and the result lists each one.
+* Overrides live in the caller's workflow file, so the caller's review covers them, and the result lists each one.
 
 ### 5.4 Candidate version
 
 The caller builds the candidate with a semver version unique to the run and tags its images with it:
 `<next release>-tck.<run id>.<run attempt>`, for example `0.166.0-tck.38712.1`.
 
-- **Unique:** no registry has the tag. With `pullPolicy: Never` and a fresh cluster, a container with that tag can
+* **Unique:** no registry has the tag. With `pullPolicy: Never` and a fresh cluster, a container with that tag can
   only be the loaded candidate (§7.2).
-- **Below the release it leads to:** Solo's `SemanticVersion` follows semver, so `0.166.0-tck.1` sorts above
+* **Below the release it leads to:** Solo's `SemanticVersion` follows semver, so `0.166.0-tck.1` sorts above
   `0.166.0-0` but below `0.166.0`. A gate written with `-0`, as 14 of the 16 `MINIMUM_*` gates in `version.ts` are,
   treats the candidate as the next release. A gate written without `-0` at exactly that release would treat it as
   older; today the two such gates (`MINIMUM_MIRROR_NODE_VERSION_FOR_ARM64_WEB3_NATIVE_IMAGE = 0.155.0` and
   `MINIMUM_SOLO_CHART_VERSION = 0.64.0`) sit far below current candidates. The convention does not preserve every
   gate by itself: each lane spec lists the gates that apply to its component, and the kit's unit tests check the
   convention against them. New component gates in Solo should use the `-0` form.
-- **Built with the version, not retagged:** BN uses its image tag as the install path inside the image, so a
+* **Built with the version, not retagged:** BN uses its image tag as the install path inside the image, so a
   retagged BN image cannot start (local run 2b,
   [block-node L1058-L1066](https://github.com/hiero-ledger/solo/blob/bb9eb7659f7e894c496a66935d032d70157c9869/src/commands/block-node.ts#L1058-L1066)).
   MN tolerates a retag, but one rule for all lanes is simpler.
-- The kit passes it as the component's version flag, for example `--mirror-node-version v0.166.0-tck.38712.1`. For MN,
+* The kit passes it as the component's version flag, for example `--mirror-node-version v0.166.0-tck.38712.1`. For MN,
   BN and Relay that flag is also the chart version, so those lanes also need `candidate-chart-dir` (MN: local run 1a;
   BN and Relay: the chart installs in `src/commands/block-node.ts` and `src/commands/relay.ts`). BN cannot pin a
   released chart instead, because its `--chart-version` and `--block-node-version` are one Solo setting.
-- **BN image:** the candidate is the `-solo-dev` image `:app:createDockerImage` builds, which bundles the plugins;
+* **BN image:** the candidate is the `-solo-dev` image `:app:createDockerImage` builds, which bundles the plugins;
   Solo's block node values turn the chart's plugin resolution off, so the plain image would start without them.
-- **BN chart folder:** the lane passes the checkout's `charts` folder, and Solo installs `charts/block-node-server`
+* **BN chart folder:** the lane passes the checkout's `charts` folder, and Solo installs `charts/block-node-server`
   (its path from v0.30.0 to v0.48.0). With a chart folder, Solo runs `helm dependency update` before the install, so
   the run needs the chart's other dependencies reachable even though `resources/block-node-values.yaml` keeps them
   disabled: `kube-prometheus-stack` from `prometheus-community.github.io/helm-charts`, and `loki` and `promtail` from
@@ -376,23 +376,25 @@ provide an explicit transition (§13); a passing new-kit/new-CLI pair cannot mas
 
 ### 6.3 Supported Solo versions
 
-- `tck/solo-versions.json` holds `default` and `supported`.
-- A Solo release enters `supported` only if it has every capability its lanes use and every implemented lane passed
+* `tck/solo-versions.json` holds `default` and `supported`.
+* A Solo release enters `supported` only if it has every capability its lanes use and every implemented lane passed
   release verification with it. Examples include image-archive loading (#5950, first released in 0.91.0) and six-module
   MN expansion (#6112, first released in 0.93.0); capabilities alone do not establish support.
-- Verification must pass before admission. A later run cannot add support retroactively to an existing kit ref;
+* Verification must pass before admission. A later run cannot add support retroactively to an existing kit ref;
   a changed list needs a new verified release pin.
-- Solo's support window only identifies releases worth verifying. A failing release stays out. An older caller may
+* Solo's support window only identifies releases worth verifying. A failing release stays out. An older caller may
   retain an older verified pin; branch/SHA diagnostics remain explicitly unreleased (§5.2).
-- Moving `default`, admitting a Solo release and publishing the shared ref are verified as one release unit.
+* Moving `default`, admitting a Solo release and publishing the shared ref are verified as one release unit.
 
 ### 6.4 Release verification
 
 The Solo release workflow must establish:
 
 1. Identify the exact kit ref, metadata, Solo artifacts and supported list being verified.
+
 2. Run every implemented lane against every supported Solo release with released components as candidates. Verify
    identity using the same archive/build contract as callers; no untested retagging substitutes for a real build.
+
 3. Run the negative controls. Each must fail with the expected exit code and reason, and with an error naming the
    rejection the control is for. Several controls share exit 2 `invalid`, so a control that failed for an unrelated
    reason would otherwise pass:
@@ -499,13 +501,13 @@ measurement and qualification before lane release (OPEN-05). The `js-sdk` lane m
 exercise the candidate SDK; other lanes use the kit's pinned probe SDK. Reusing workload definitions does not
 silently introduce a separate load-generator pod or bypass the candidate SDK. Re-run P6 for the final load transaction.
 
-- Sample container memory and CPU through the run; record profile revision, actual phase times, per-container peaks
+* Sample container memory and CPU through the run; record profile revision, actual phase times, per-container peaks
   and the captured measurements. The source workflow's exports are a starting point, not data already captured here.
-- Each lane's memory ceilings are its highest observed peak plus 25%, from the lane's runs before the rollout
+* Each lane's memory ceilings are its highest observed peak plus 25%, from the lane's runs before the rollout
   (the lane development runs, a release verification dry run and the first nightly with every lane), and each lane
   spec lists its sources. A changed ceiling ships at a new verified pin. Compare phase-aligned short-profile data with
   the perf measurements; a single five-minute offset from the long run is not a valid reference.
-- Exceeding a ceiling fails the run. CPU stays report-only. OOM and restart failures fail the run whatever the
+* Exceeding a ceiling fails the run. CPU stays report-only. OOM and restart failures fail the run whatever the
   ceiling.
 
 Resource limits remain Solo's defaults; callers cannot raise them. A released component that cannot run within
@@ -567,13 +569,13 @@ wording of Solo's compatibility error.
 
 Worked examples:
 
-- **An MN PR adds a DB migration that crashes the importer.** The importer container enters
+* **An MN PR adds a DB migration that crashes the importer.** The importer container enters
   `CrashLoopBackOff`. The pod watcher sees the candidate container's second restart and fails the run at once: exit 1,
   reason `candidate`, stage deploy, with the importer's last log lines in the summary. Once the check is required, it
   blocks the PR.
-- **Docker Hub rate-limits the MinIO pull** in the same kind of deploy. MinIO is not a candidate image, so the reason is
+* **Docker Hub rate-limits the MinIO pull** in the same kind of deploy. MinIO is not a candidate image, so the reason is
   `environment`. The check is still red, and the summary says to re-run it.
-- **SDK 2.90.1 inside Solo 0.93.0:** the deploy fails at node start with `NodeAccountId not recognized: 0.0.2`. The
+* **SDK 2.90.1 inside Solo 0.93.0:** the deploy fails at node start with `NodeAccountId not recognized: 0.0.2`. The
   candidate is in use (P3 passed), but the evidence does not say which side is wrong: the SDK started rejecting unknown
   node IDs, and Solo relied on the old behavior. The reason is `unknown`, and the check is red. The node-account selection in
   Solo is tracked by #6228.
@@ -582,9 +584,9 @@ Worked examples:
 
 The kit watches pod events during deployment, independently of the command's own event deadline:
 
-- `ErrImageNeverPull` or `InvalidImageName` on any container: fail now.
-- A candidate container's second restart, or any OOM kill: fail now.
-- `ImagePullBackOff` on a non-candidate image for 5 minutes: fail as `environment`.
+* `ErrImageNeverPull` or `InvalidImageName` on any container: fail now.
+* A candidate container's second restart, or any OOM kill: fail now.
+* `ImagePullBackOff` on a non-candidate image for 5 minutes: fail as `environment`.
 
 On a fast fail the kit stops Solo's process group, collects diagnostics, then cleans up.
 
@@ -701,7 +703,7 @@ What the kit does:
 
    Solo creates Kind and deploys CN and MN, using the candidate SDK for its node client and initial accounts. The
    explicit namespace matters on Kubernetes-pod runners: without it, Solo takes the runner pod's namespace (found in
-   #4537). The kit watches pods (§10.3).
+   \#4537). The kit watches pods (§10.3).
 5. **Probes (P4 to P7).**
 
    ```bash
@@ -722,11 +724,11 @@ What the kit does:
 Results below illustrate the failure observed in the pilot. A kit ref must admit Solo 0.93.0 before this input
 reaches deployment; an unsupported version instead fails P1 with exit 2.
 
-- **With Solo 0.93.0** (`solo-version: 0.93.0`, a historical failure example): the deploy fails at node start with
+* **With Solo 0.93.0** (`solo-version: 0.93.0`, a historical failure example): the deploy fails at node start with
   `NodeAccountId not recognized: 0.0.2`, so exit 5, reason `unknown`, stage deploy. Red is right: SDK 2.89.0 and newer
   cannot run inside Solo 0.93.0, as #4537 shows. The reason is `unknown` because the evidence does not say which side
   is wrong; the check does not infer fault from the error alone (§10.2).
-- **With the first verified Solo release that carries #6228:** the lane must pass the complete contract. Full timing
+* **With the first verified Solo release that carries #6228:** the lane must pass the complete contract. Full timing
   needs measurement with the all-phase profile; the former 9-to-10-minute estimate is not evidence for that workload.
   The local candidate SDK pilot below exercises a smaller contract.
 
@@ -912,14 +914,14 @@ What the kit does:
 
 Results:
 
-- **A healthy candidate:** green only after the full workflow passes within the workflow budget; six-image build and
+* **A healthy candidate:** green only after the full workflow passes within the workflow budget; six-image build and
   all-phase timing still need measurement. The earlier 16-to-20-minute estimate is not a measured result.
-- **The importer crashes on a bad migration:** the watcher sees the second restart of the candidate `importer`
+* **The importer crashes on a bad migration:** the watcher sees the second restart of the candidate `importer`
   container during the deploy and fails at once: exit 1, reason `candidate`, stage deploy, with the importer's last
   log lines in the summary. Red, and blocking once required.
-- **A module image missing from the archive:** P1 fails before any cluster exists: exit 2, reason `invalid`, naming the
+* **A module image missing from the archive:** P1 fails before any cluster exists: exit 2, reason `invalid`, naming the
   missing image.
-- **A non-candidate image cannot be pulled** (for example PostgreSQL from Docker Hub): exit 3, reason `environment`.
+* **A non-candidate image cannot be pulled** (for example PostgreSQL from Docker Hub): exit 3, reason `environment`.
 
 Job summary for the crash:
 
@@ -938,7 +940,7 @@ P3 to P8      not run
 Solo tests its own branch/main builds with two independent checks, so a paired kit change cannot hide a Solo
 regression. The release-transition workflow must preserve both checks (OPEN-15).
 
-- **Solo compatibility.** Solo's CI packs the PR build and runs the newest released kit
+* **Solo compatibility.** Solo's CI packs the PR build and runs the newest released kit
   (`uses: hiero-ledger/solo/tck@<sha> # verified Solo release`, pinned and bumped like any caller's) with `component: solo` and
   `candidate-solo: <tarball>`. It runs on PRs that change `src/`, `resources/`, `version.ts`, `package.json` or
   `package-lock.json`, and proves that the Solo change works with the kit callers pin. If the change also needs a kit
@@ -947,7 +949,7 @@ regression. The release-transition workflow must preserve both checks (OPEN-15).
   This automates on every PR what the `solo-test-release` skill does by hand
   before a release: pack Solo, deploy with one-shot, and confirm a real transaction through consensus and the mirror
   node. Measure its cost with the new profile before committing a runtime estimate.
-- **Kit development.** PRs that change `tck/` run `uses: ./tck` against established baselines: each `supported` Solo
+* **Kit development.** PRs that change `tck/` run `uses: ./tck` against established baselines: each `supported` Solo
   release from npm, with released components as candidates, as in release verification (§6.4). This tests the kit
   change before it ships, without depending on an unreleased Solo.
 
@@ -1095,12 +1097,12 @@ Exercise upgrade and update flows for each component, not only a first deploy.
 
 Three rules must change together:
 
-- **§7.2 P4** reads "no restart from the end of the deploy to the end of the run". An upgrade is a restart, so P4 as
+* **§7.2 P4** reads "no restart from the end of the deploy to the end of the run". An upgrade is a restart, so P4 as
   written fails every upgrade. It has to distinguish an expected restart from an unexpected one without weakening the
   stability guarantee for ordinary lanes.
-- **§3**'s flow is linear: deploy, probe, destroy. An upgrade lane needs deploy, upgrade, probe again, and has to say
+* **§3**'s flow is linear: deploy, probe, destroy. An upgrade lane needs deploy, upgrade, probe again, and has to say
   what is asserted before and after.
-- **§9**'s budget has no room. Deploy alone is capped at eight minutes inside a thirty-minute end-to-end allowance, so
+* **§9**'s budget has no room. Deploy alone is capped at eight minutes inside a thirty-minute end-to-end allowance, so
   a second deployment phase needs its own measurement and probably its own budget.
 
 A cheaper first step, if the budget allows it, is a separate lane name per flow rather than a mode on an existing
@@ -1127,8 +1129,8 @@ deployment that someone else owns is therefore a different tool that shares the 
 
 Before extending the kit, ask each component team what it needs and record the answers:
 
-- What do you need to see in your CI pipelines to validate your work?
-- What do you need locally?
+* What do you need to see in your CI pipelines to validate your work?
+* What do you need locally?
 
 The lanes should follow those answers rather than our assumptions about them. Local execution is documented in
 `tck/README.md`; whether it meets each team's needs is unverified.

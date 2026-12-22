@@ -29,18 +29,19 @@ Run everything from the `solo/` repo root (the directory containing `version.ts`
 
 ## When to use
 
-- The user wants to sanity-check a release candidate (any branch/commit — main, a release PR branch,
+* The user wants to sanity-check a release candidate (any branch/commit — main, a release PR branch,
   a `chore-prepare-release-*` branch) before someone runs `flow-deploy-release-artifact.yaml`.
-- The base flow (Steps 0-9) always runs. If the user additionally asks to test with the block node —
+* The base flow (Steps 0-9) always runs. If the user additionally asks to test with the block node —
   phrases like "also test with the block node", "include the block node", "test the block node too" —
   also run the **Step 10** variant below, which is a second, independent full deploy/verify/destroy
   pass with `ONE_SHOT_WITH_BLOCK_NODE=true`. Without that ask, do not run it: it roughly doubles total
   wall-clock time and the block node is off by default in a real one-shot deploy too.
 
 Do **not** use for:
-- Actually cutting/publishing the release (that's the GitHub Actions workflow).
-- Preparing the release PR / README version table (that's `solo-prepare-release`).
-- Full regression coverage (that's `task test`, `task test-e2e-standard` / `-integration`, run separately).
+
+* Actually cutting/publishing the release (that's the GitHub Actions workflow).
+* Preparing the release PR / README version table (that's `solo-prepare-release`).
+* Full regression coverage (that's `task test`, `task test-e2e-standard` / `-integration`, run separately).
 
 ## Requirements
 
@@ -57,28 +58,28 @@ A first-pass version of this skill relied on `--deployment <name>` for isolation
 tarball into the default global npm prefix. Both were insufficient, and running it caused a real
 collision on a developer machine. What actually happened, and why the design below fixes it:
 
-- `solo one-shot single deploy` **skips creating its own Kind cluster whenever the current kubectl
+* `solo one-shot single deploy` **skips creating its own Kind cluster whenever the current kubectl
   context is already set and reachable** — it doesn't check what that cluster is named or whether it
   has anything to do with Solo (`skipKindSetup()` in `src/core/cluster-task-manager.ts`). On the
   affected machine it silently reused the developer's real, already-active `kind` cluster.
-- When it *does* create its own cluster, the name is **hardcoded** to `constants.DEFAULT_CLUSTER`
+* When it *does* create its own cluster, the name is **hardcoded** to `constants.DEFAULT_CLUSTER`
   (`'solo-cluster'` in `src/core/constants.ts`) — there is no CLI flag to rename it. `--deployment`
   only renames the entry in local config; it does not change the Kubernetes namespace (`one-shot`,
   also hardcoded), the cluster-ref name (`one-shot`, also hardcoded), or which cluster gets used.
-- Solo's local state (`local-config.yaml`, logs, cache, downloaded toolchain) lives under `~/.solo`
+* Solo's local state (`local-config.yaml`, logs, cache, downloaded toolchain) lives under `~/.solo`
   regardless of where the CLI binary itself was installed from — installing the tarball into a
   scratch npm prefix does **not** isolate this. The affected run wrote a real, permanent entry into
   the developer's real `~/.solo/local-config.yaml`.
-- `one-shot single destroy` **never deletes the underlying Kind cluster** — only the deployed
+* `one-shot single destroy` **never deletes the underlying Kind cluster** — only the deployed
   resources — so a manually-created test cluster always needs an explicit `kind delete cluster`.
 
 The fix: isolate via two environment variables that Solo already respects, so nothing here can reach
 the developer's real state, and so `skipKindSetup()` legitimately finds no active context and creates
 its own cluster exactly the way it would for a first-time user:
 
-- **`SOLO_HOME`** — relocates all of Solo's state (config, logs, cache, toolchain) to a scratch
+* **`SOLO_HOME`** — relocates all of Solo's state (config, logs, cache, toolchain) to a scratch
   directory instead of `~/.solo`.
-- **`KUBECONFIG`** — points kubectl/kind/Solo's k8s client at a scratch, empty kubeconfig file instead
+* **`KUBECONFIG`** — points kubectl/kind/Solo's k8s client at a scratch, empty kubeconfig file instead
   of `~/.kube/config`, so there is no "current context" for `skipKindSetup()` to find.
 
 One thing this does **not** fix: the cluster Solo creates is still always named `solo-cluster` at the
@@ -119,8 +120,7 @@ If any port is in use, identify the process (`lsof -nP -iTCP:<port> -sTCP:LISTEN
 `ps -p <pid> -o pid,ppid,etime,command`) before touching it — it is very likely the developer's own
 unrelated work (e.g. a `kubectl port-forward` to a real deployment), not something this skill created.
 **Never kill it without asking the user first.** If it turns out to be a Solo-managed port-forward
-(tracked in a real deployment's remote config), prefer `solo deployment port-forwards stop --deployment
-<name>` over a raw `kill` — it cleanly deregisters the forward, and the developer can restore it
+(tracked in a real deployment's remote config), prefer `solo deployment port-forwards stop --deployment <name>` over a raw `kill` — it cleanly deregisters the forward, and the developer can restore it
 afterward with `solo deployment port-forwards refresh --deployment <name>`. Figure out `<name>` from
 the developer's real `~/.solo/local-config.yaml` (e.g. `grep -B5 <namespace> ~/.solo/local-config.yaml`
 to find the deployment name owning that namespace) — do this read-only, against their real config, not
@@ -403,15 +403,17 @@ before starting — the Step 0 confirmation covers only the base run.
 
 Repeat Steps 0 through 8 exactly as written, with these deltas:
 
-- **Step 3**: also append `export ONE_SHOT_WITH_BLOCK_NODE=true` to
+* **Step 3**: also append `export ONE_SHOT_WITH_BLOCK_NODE=true` to
   `/tmp/solo-release-smoke-test-env.sh` so every later `source` of that file picks it up, and export
   it in the current shell before Step 4's deploy. If this variant is run back-to-back with the base
   pass in the same session, repeat Steps 1-3 in full rather than reusing the base pass's tarball/
   install — Step 8 of the base pass deletes `output/release-smoke-test` and the scratch install.
-- **Step 4**: deploying with the block node enabled can take longer than the base pass — the deploy
+
+* **Step 4**: deploying with the block node enabled can take longer than the base pass — the deploy
   orchestrator gates completion on a `BlockNodeDeployed` event with up to a 10-minute wait on top of
   normal network bring-up, so don't treat a longer Step 4 as a hang on its own.
-- **Step 5, additional check** — the reachability checks prove the deploy succeeded, but not that a
+
+* **Step 5, additional check** — the reachability checks prove the deploy succeeded, but not that a
   block node was actually created. Confirm the component is present (not `one-shot single info` —
   that subcommand does not exist; the actual command is `one-shot show deployment`, confirmed by
   testing, and it auto-detects the most recent one-shot deployment with no `--deployment`/`-d` flag
@@ -432,18 +434,20 @@ Repeat Steps 0 through 8 exactly as written, with these deltas:
 
   Expect exactly one pod, `Running` / `1/1 Ready`.
 
-- **Step 6 still applies, and now proves more**: with the block node enabled, the consensus network's
+* **Step 6 still applies, and now proves more**: with the block node enabled, the consensus network's
   block stream is written to the block node instead of being read directly by the mirror node
   importer (wired via the "Copy block-nodes.json" step). So a passing mirror-ingestion check in Step 6
   (the `/api/v1/transactions` and `eth_...` checks) is no longer just proving consensus -> mirror
   connectivity — under this variant it is proving the full consensus -> block node -> mirror node
   path, which is the entire point of running it. No separate transaction needs to be submitted
   specifically "through" the block node; Step 6's existing transaction already routes through it.
-- **Step 7**: `solo deployment diagnostics logs` already understands block node logs
+
+* **Step 7**: `solo deployment diagnostics logs` already understands block node logs
   (`blocknode-<n>.log`) and already suppresses known-transient block-node read retries (the mirror
   importer retrying a block read while the block node catches up, which a later successful read
   proves recovered). A genuine, persistent block-node failure still surfaces as a finding — treat it
   as a real failure, the same as any other component's.
-- **Step 8**: identical — `one-shot single destroy` already tears down the block node component when
+
+* **Step 8**: identical — `one-shot single destroy` already tears down the block node component when
   the remote config shows `components.state.blockNodes.length > 0`, and `kind delete cluster --name
   solo-cluster` still applies regardless of which components were deployed.
