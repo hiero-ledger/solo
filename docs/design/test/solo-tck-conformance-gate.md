@@ -942,7 +942,8 @@ regression. The release-transition workflow must preserve both checks (OPEN-15).
   `candidate-solo: <tarball>`. It runs on PRs that change `src/`, `resources/`, `version.ts`, `package.json` or
   `package-lock.json`, and proves that the Solo change works with the kit callers pin. If the change also needs a kit
   change, the co-release model needs a reviewed backward-compatible transition or an explicit migration plan; a green
-  new-kit/new-Solo pair does not erase a red released-kit check. The transition must satisfy OPEN-09/OPEN-15.
+  new-kit/new-Solo pair does not erase a red released-kit check. The transition must satisfy OPEN-09/OPEN-15; the
+  policy is in [the kit README](../../../tck/README.md#changing-solo-and-the-kit).
   This automates on every PR what the `solo-test-release` skill does by hand
   before a release: pack Solo, deploy with one-shot, and confirm a real transaction through consensus and the mirror
   node. Measure its cost with the new profile before committing a runtime estimate.
