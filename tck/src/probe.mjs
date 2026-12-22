@@ -270,12 +270,13 @@ async function worker(mode, directory) {
   // A failure of Solo's own account work names the candidate only when Solo is the candidate.
   const soloReason = lane === 'solo' ? 'candidate' : 'unknown';
   // getReceipt retries a receipt that reads UNKNOWN until consensus, about a second on a one-node network, within the
-  // client's attempts. Three attempts back off for under a second, so a contract create often ran out. Ten, the SDK
-  // default, back off for about 40 seconds.
+  // client's attempts. The SDK treats a 127.0.0.1 network as local and waits its 250 ms minimum backoff between
+  // attempts, without growing it, so ten attempts gave a receipt 2.5 seconds and a slow contract create ran out. Sixty
+  // span the 15 second request timeout, which is the bound on every request.
   const connect = () => {
     const value = sdk.Client.forNetwork({'127.0.0.1:35211': '0.0.3'})
       .setOperator(account, key)
-      .setMaxAttempts(10)
+      .setMaxAttempts(60)
       .setRequestTimeout(15_000);
     const mirrorGrpcPort = Probe.localPort(configuration, 'mirrorGrpcPort');
     if (mirrorGrpcPort) {
