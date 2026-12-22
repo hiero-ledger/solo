@@ -12,9 +12,11 @@ account/transaction scenarios from [SDK pilot #4537](https://github.com/hiero-le
 | `relay` | `candidate-version`, `candidate-image`, `candidate-archive`, `candidate-chart-dir` | CN, MN, the candidate Relay with its WebSocket server | [relay](specs/relay.md), [assumptions](specs/relay-assumptions.md) |
 | `block-node` | `candidate-version`, `candidate-image` (the `-solo-dev` image), `candidate-archive`, `candidate-chart-dir` | CN, the candidate BN, MN in BLOCK mode reading only from it | [block-node](specs/block-node.md), [assumptions](specs/block-node-assumptions.md) |
 | `consensus-node` | `candidate-version`, `candidate-build-path` (the built `data` folder) | the candidate CN, MN in RECORD mode | [consensus-node](specs/consensus-node.md), [assumptions](specs/consensus-node-assumptions.md) |
+| `solo` | `candidate-solo` (an `npm pack` tarball of a Solo build) | the candidate Solo's default CN and MN | [solo](specs/solo.md), [assumptions](specs/solo-assumptions.md) |
 
 Each lane rejects another lane's candidate inputs, an override of its own component's version, and an override of a
-component it does not deploy.
+component it does not deploy. The `solo` lane runs Solo's own compatibility check (design §13): its candidate is the
+Solo under test, so it takes no `solo-version` and no component override.
 
 This is separate from the SDK conformance TCK. No qualified kit release, supported Solo release, Linux acceptance,
 or caller migration is claimed.
@@ -128,7 +130,8 @@ design §6.3 and §6.4). `src/release.mjs` holds each step:
    already in `supported` that is still in Solo's support window (README "Current Releases"). A release outside the
    window leaves the list. A release that was never supported is not added; only a release that is being cut can join.
    A prerelease is verified against the list but never joins it.
-2. Each planned release runs every implemented lane. `candidate` prepares each lane's candidate from what that Solo
+2. Each planned release runs every implemented lane but `solo`, which would test the same release again: every lane
+   already installs it. `candidate` prepares each lane's candidate from what that Solo
    release pins: the SDK in its `package.json`, and the consensus node, mirror node, relay and block node releases in
    its `version.ts`, as their projects published them (the release build, images and release-tag chart folder), so no
    candidate is retagged.
@@ -199,8 +202,8 @@ restarts during deployment with no `CrashLoopBackOff` between them, as a livenes
 error, or staying unready for three minutes while every other container is Ready. A container runs the candidate when
 it runs a candidate image or, in the consensus-node lane, when it is the `root-container` of a network node pod, where
 Solo installs the candidate build. The same failure in any other container is `unknown`, except image errors, which
-are `environment`. The js-sdk candidate is npm packages, so no container runs it and that lane never reports
-`candidate` from pod evidence.
+are `environment`. The js-sdk and solo candidates are npm packages, so no container runs them and those lanes never
+report `candidate` from pod evidence.
 
 ## Test
 

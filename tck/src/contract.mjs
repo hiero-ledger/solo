@@ -17,9 +17,11 @@ export const MIRROR_URL = 'http://127.0.0.1:38081';
 export const EXPLORER_URL = 'http://127.0.0.1:38080';
 const IMAGE_INPUTS = ['candidate-version', 'candidate-image', 'candidate-archive', 'candidate-chart-dir'];
 // Each lane's candidate inputs, its own version override (which it may not take), the other components it deploys
-// (whose overrides and branch builds it accepts) and the optional components its topology turns on.
+// (whose overrides and branch builds it accepts) and the optional components its topology turns on. An `installed`
+// candidate is part of Solo's own npm install: its identity (P3) is proven before deploying, and Solo's account work
+// is the lane's P7, since the candidate runs it.
 export const LANES = {
-  'js-sdk': {inputs: ['candidate-packages'], companions: ['consensus-node', 'mirror-node']},
+  'js-sdk': {inputs: ['candidate-packages'], companions: ['consensus-node', 'mirror-node'], installed: true},
   'mirror-node': {
     inputs: IMAGE_INPUTS,
     ownVersion: 'mirror-node-version',
@@ -43,6 +45,8 @@ export const LANES = {
     ownVersion: 'consensus-node-version',
     companions: ['mirror-node'],
   },
+  // Solo itself, as a packed build, with its own defaults: the Solo compatibility check (design §13).
+  solo: {inputs: ['candidate-solo'], companions: [], installed: true},
 };
 // The version override input of each component a lane can deploy.
 export const VERSION_INPUTS = {
@@ -119,15 +123,25 @@ export class Contract {
         throw invalid(`--${name} overrides ${component}, which the ${values.component} lane does not deploy.`);
       }
     }
-    const version = values['solo-version'] || policy.default;
-    const commit = typeof version === 'string' && /^[0-9a-f]{40}$/.test(version);
-    if (!commit && !policy.supported.includes(version)) {
-      throw invalid(
-        `Unsupported Solo ${version ?? '(no default yet)'}. Supported: ${policy.supported.join(', ') || 'none; use an explicit Solo commit SHA during development'}.`,
-      );
-    }
-    if (values['solo-tarball'] && !commit) {
-      throw invalid('The local-only solo-tarball option requires its explicit 40-character solo-version source SHA.');
+    let version;
+    let commit = false;
+    if (values.component === 'solo') {
+      // The candidate is the Solo under test, so no release policy selects one.
+      const given = ['solo-version', 'solo-tarball'].filter(name => values[name]);
+      if (given.length > 0) {
+        throw invalid(`The solo lane runs the Solo build in candidate-solo; it does not take ${given.join(', ')}.`);
+      }
+    } else {
+      version = values['solo-version'] || policy.default;
+      commit = typeof version === 'string' && /^[0-9a-f]{40}$/.test(version);
+      if (!commit && !policy.supported.includes(version)) {
+        throw invalid(
+          `Unsupported Solo ${version ?? '(no default yet)'}. Supported: ${policy.supported.join(', ') || 'none; use an explicit Solo commit SHA during development'}.`,
+        );
+      }
+      if (values['solo-tarball'] && !commit) {
+        throw invalid('The local-only solo-tarball option requires its explicit 40-character solo-version source SHA.');
+      }
     }
     const cluster = values['cluster-name'] || 'solo-cluster';
     if (cluster !== 'solo-cluster' && !/^solo-tck-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(cluster)) {
@@ -141,13 +155,14 @@ export class Contract {
     return {...values, 'solo-version': version, cluster, unreleased: commit};
   }
 
-  // Since Solo 0.98.0 (#6415) a rejected input exits with 2. Solo never deletes its Kind cluster, and kind removes
-  // one it failed to create, so a deploy that left no cluster failed before any candidate pod existed. Otherwise
-  // only pod evidence names the candidate: an SDK rejection during Solo startup does not prove whether the SDK or
-  // Solo is wrong.
-  static classifyDeploy(error, notReady, clusterExists = true) {
+  // Since Solo 0.98.0 (#6415) a rejected input exits with 2. In the solo lane the caller supplies only Solo, and the
+  // kit's own deploy inputs are the contract, so a rejection names the candidate. Solo never deletes its Kind
+  // cluster, and kind removes one it failed to create, so a deploy that left no cluster failed before any candidate
+  // pod existed. Otherwise only pod evidence names the candidate: an SDK rejection during Solo startup does not prove
+  // whether the SDK or Solo is wrong.
+  static classifyDeploy(error, notReady, clusterExists = true, lane) {
     if (error.exitCode === 2) {
-      return 'invalid';
+      return lane === 'solo' ? 'candidate' : 'invalid';
     }
     if (!clusterExists) {
       return 'environment';
@@ -186,7 +201,7 @@ export class Contract {
   }
 
   // The probe a failure in the probes or load stage is charged to when nothing recorded it. A failed account setup
-  // outside the js-sdk lane is not a probe: the result records it as `sdk.setup`, and P5-P8 stay unreached.
+  // outside the installed-candidate lanes is not a probe: the result records it as `sdk.setup`, and P5-P8 stay unreached.
   static unattributedProbe(result, stage) {
     if (result.sdk?.setup?.status === 'fail' || Object.values(result.probes).some(probe => probe.status === 'fail')) {
       return;
@@ -212,7 +227,7 @@ export class Contract {
     const reportOnly = result.reportOnly ?? [];
     let failures = 0;
     let skipped = 0;
-    // Account setup outside the js-sdk lane is reported as its own case when it ran, so its failure is not lost.
+    // Account setup outside the installed-candidate lanes is reported as its own case when it ran, so its failure is not lost.
     const setup = result.sdk?.setup;
     const cases = [...(setup ? ['setup'] : []), ...PROBES].map(id => {
       const probe = id === 'setup' ? setup : result.probes[id];

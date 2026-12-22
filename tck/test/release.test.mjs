@@ -64,11 +64,15 @@ test('the plan verifies the release being cut and every supported release still 
   });
 });
 
-test('by default the plan runs every implemented lane', () => {
+test('by default the plan runs every implemented lane but solo, whose candidate is a Solo build', () => {
   const plan = Release.plan({default: null, supported: []}, {version: '0.100.0', commit, readme, today: '2026-11-28'});
   assert.deepEqual(
     plan.entries.map(entry => entry.lane),
-    Object.keys(LANES),
+    Object.keys(LANES).filter(lane => lane !== 'solo'),
+  );
+  assert.throws(
+    () => Release.candidateArguments('solo', '0.102.0', '/candidate'),
+    /Unknown lane solo; expected js-sdk, mirror-node/,
   );
 });
 
@@ -167,8 +171,8 @@ test('every deploy control names a lane, a unique id and the rejection it expect
   }
 });
 
-test("every implemented lane has a released candidate with that lane's inputs", () => {
-  for (const name of Object.keys(LANES)) {
+test("every verified lane has a released candidate with that lane's inputs", () => {
+  for (const name of Release.LANES) {
     const inputs = Release.candidateArguments(name, '1.2.3', '/candidate')
       .filter(argument => argument.startsWith('--'))
       .map(argument => argument.slice(2));

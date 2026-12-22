@@ -6,7 +6,7 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {BlockNodeClient} from './block-node-client.mjs';
-import {Contract, Failure, EXIT, EXPLORER_URL, MIRROR_URL} from './contract.mjs';
+import {Contract, Failure, EXIT, EXPLORER_URL, LANES, MIRROR_URL} from './contract.mjs';
 import {Processes} from './process.mjs';
 import {CHAIN_ID, RelayClient} from './relay-client.mjs';
 
@@ -88,11 +88,14 @@ export class Probe {
   // The probes whose failure names the candidate when the error does not say, per lane (each lane spec's Attribution).
   // Mirror-node: only a failed mirror read. Relay: its own JSON-RPC probes. Block-node: the mirror read-back, which
   // can only arrive through it, and its own probes. Consensus-node: every consensus transaction, which it executes.
+  // Solo: its account work. Its transactions run on Solo's pinned SDK against released components, so a failed one
+  // does not say whether Solo is wrong.
   static CANDIDATE_PROBES = {
     'mirror-node': ['P6', 'P7'],
     relay: ['P7'],
     'block-node': ['P6', 'P7'],
     'consensus-node': ['P5', 'P7', 'P8'],
+    solo: ['P7'],
   };
 
   // Who a failed probe points at when its error does not say. In the js-sdk lane the candidate is the client, so a
@@ -235,7 +238,7 @@ async function worker(mode, directory) {
     writeFileSync(`${evidenceFile}.tmp`, JSON.stringify(evidence, null, 2));
     renameSync(`${evidenceFile}.tmp`, evidenceFile);
   };
-  // Account setup outside the js-sdk lane is timed like a probe but is not one of P1-P8.
+  // Account setup outside the installed-candidate lanes is timed like a probe but is not one of P1-P8.
   const record = (id, value) => {
     if (id === 'setup') {
       evidence.setup = value;
@@ -264,6 +267,8 @@ async function worker(mode, directory) {
   const lane = configuration.lane;
   // A consensus-side failure names the candidate only when the candidate is the client.
   const consensus = Probe.reason(lane, 'P5');
+  // A failure of Solo's own account work names the candidate only when Solo is the candidate.
+  const soloReason = lane === 'solo' ? 'candidate' : 'unknown';
   // getReceipt retries a receipt that reads UNKNOWN until consensus, about a second on a one-node network, within the
   // client's attempts. Three attempts back off for under a second, so a contract create often ran out. Ten, the SDK
   // default, back off for about 40 seconds.
@@ -299,7 +304,7 @@ async function worker(mode, directory) {
     );
     const id = /"accountId"\s*:\s*"(\d+\.\d+\.\d+)"/.exec(output)?.[1];
     if (!id) {
-      throw new Failure('unknown', 'Solo account create returned no accountId');
+      throw new Failure(soloReason, 'Solo account create returned no accountId');
     }
     account = sdk.AccountId.fromString(id);
     key = sdk.PrivateKey.generateED25519();
@@ -322,7 +327,10 @@ async function worker(mode, directory) {
     client = connect();
     const info = await new sdk.AccountInfoQuery().setAccountId(account).execute(client);
     if (info.key.toString() !== key.publicKey.toString()) {
-      throw new Failure(consensus, 'AccountInfoQuery does not contain the key Solo installed');
+      throw new Failure(
+        lane === 'solo' ? soloReason : consensus,
+        'AccountInfoQuery does not contain the key Solo installed',
+      );
     }
     evidence.accountId = id;
   };
@@ -666,8 +674,8 @@ async function worker(mode, directory) {
   };
   try {
     if (mode === 'probes') {
-      // In the js-sdk lane Solo's account work is the lane probe; elsewhere it only prepares the signer.
-      await (lane === 'js-sdk' ? probe('P7', setup) : probe('setup', setup));
+      // With an installed candidate Solo's account work is the lane probe; elsewhere it only prepares the signer.
+      await (LANES[lane].installed ? probe('P7', setup) : probe('setup', setup));
       await probe('P5', async () => {
         evidence.transfer = await transfer(100_000_000);
         const topic = await receipt(await new sdk.TopicCreateTransaction().execute(client));

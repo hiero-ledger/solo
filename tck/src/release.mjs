@@ -183,6 +183,10 @@ export class Release {
     },
   ];
 
+  // The lanes a Solo release is verified in. Each installs that release, so the solo lane, whose candidate is a Solo
+  // build, would test it again: it gates Solo pull requests instead (design §13).
+  static LANES = Object.keys(LANES).filter(lane => lane !== 'solo');
+
   // What each component lane verifies a Solo release with: the component release that Solo release pins in version.ts,
   // as its project published it, so no candidate is retagged (§6.4 step 2). An image lane checks out the release tag for
   // its chart folder and saves `images` (default: `image`); `image` is the reference the lane is given.
@@ -233,7 +237,7 @@ export class Release {
   // Which Solo releases this kit must pass with before it ships, each in every lane: the supported releases still in
   // the window, and the release being cut, built from the verified commit. A prerelease is verified against the list
   // but never admitted.
-  static plan(policy, {version, commit, readme, today, lanes = Object.keys(LANES)}) {
+  static plan(policy, {version, commit, readme, today, lanes = Release.LANES}) {
     if (!VERSION.test(version)) {
       throw new Error(`Invalid release version: ${version}`);
     }
@@ -487,7 +491,7 @@ export class Release {
       return ['--candidate-version', version, '--candidate-build-path', path.join(directory, 'build', 'data')];
     }
     if (!Release.COMPONENTS[lane]?.image) {
-      throw new Error(`Unknown lane ${lane}; expected ${Object.keys(LANES).join(', ')}`);
+      throw new Error(`Unknown lane ${lane}; expected ${Release.LANES.join(', ')}`);
     }
     return [
       '--candidate-version',
@@ -607,8 +611,8 @@ export class Release {
   // `arguments.json` in the same folder and, in a workflow, to the step's outputs.
   static async #candidate(values) {
     const lane = values.lane;
-    if (!Object.hasOwn(LANES, lane ?? '')) {
-      throw new Error(`Unknown lane ${lane}; expected ${Object.keys(LANES).join(', ')}`);
+    if (!Release.LANES.includes(lane)) {
+      throw new Error(`Unknown lane ${lane}; expected ${Release.LANES.join(', ')}`);
     }
     if (Boolean(values.checkout) === Boolean(values.solo)) {
       throw new Error('Give exactly one of --checkout and --solo');

@@ -13,6 +13,20 @@ export class Packages {
     return `sha512-${createHash('sha512').update(readFileSync(file)).digest('base64')}`;
   }
 
+  // A packed Solo build given as `input`: rejected as invalid unless it is a readable Solo package.
+  static async solo(file, input, runtime) {
+    let metadata;
+    try {
+      metadata = JSON.parse(await Processes.command('tar', ['-xOf', file, 'package/package.json'], runtime));
+    } catch (error) {
+      throw new Failure('invalid', `${input} is not a readable npm pack tarball: ${error.message}`, {cause: error});
+    }
+    if (metadata.name !== '@hiero-ledger/solo') {
+      throw new Failure('invalid', `${input} is not a Solo package`);
+    }
+    return {file, version: metadata.version, integrity: Packages.integrity(file)};
+  }
+
   static async packSolo(checkout, destination, runtime) {
     // npm 10 can run prepare even with ignore-scripts, polluting --json output.
     await Processes.command('npm', ['pack', '--ignore-scripts', '--pack-destination', destination], {
