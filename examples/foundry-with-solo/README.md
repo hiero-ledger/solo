@@ -26,6 +26,7 @@ Browse the source code and configuration files for this example in the [GitHub r
 ## Usage
 
 1. **Install dependencies:**
+
    * [Task](https://taskfile.dev/) (3.45 or later on Windows, which provides the `rm` and `cat` the Taskfile uses)
    * [Node.js](https://nodejs.org/) and [npm](https://www.npmjs.com/)
    * [Foundry](https://getfoundry.sh/introduction/installation/) 1.8 or later (`forge` and `cast`)
@@ -35,10 +36,13 @@ Browse the source code and configuration files for this example in the [GitHub r
    The Taskfile runs in Task's built-in shell and needs no other Unix tools, so it works on Linux, macOS and Windows.
 
 2. **Start the deployment and run the tests:**
+
    ```sh
    task
    ```
+
    This will:
+
    * Create a Solo deployment via `one-shot`, install all dependencies (`kubectl`, `helm`, `kind`), create a cluster and install all Solo components (mirror node, explorer, relay)
    * Deploy `SimpleStorage` with `forge create` and interact with it using `cast`
    * Run `forge test`

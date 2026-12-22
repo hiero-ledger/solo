@@ -33,24 +33,24 @@ Requirements from the parent epic:
 
 ## 2. Goals
 
-- Select the macOS distribution mechanism, justified against the requirements above rather than against what
+* Select the macOS distribution mechanism, justified against the requirements above rather than against what
   consumer Mac software typically ships.
-- Decide whether macOS reuses the Linux install script or needs its own, and specify the macOS-specific
+* Decide whether macOS reuses the Linux install script or needs its own, and specify the macOS-specific
   deltas either way.
-- Scope macOS code signing and notarization to what the chosen mechanism actually requires
+* Scope macOS code signing and notarization to what the chosen mechanism actually requires
   ([#5717](https://github.com/hiero-ledger/solo/issues/5717)).
-- Identify macOS-specific constraints on the shared `solo update` and `solo uninstall` mechanisms.
+* Identify macOS-specific constraints on the shared `solo update` and `solo uninstall` mechanisms.
 
 ## 3. Non-Goals
 
-- Re-litigating the Homebrew removal.
-- Implementing the installer ([#5724](https://github.com/hiero-ledger/solo/issues/5724)).
-- The full uninstall flow ([#5721](https://github.com/hiero-ledger/solo/issues/5721)) and self-upgrade design
+* Re-litigating the Homebrew removal.
+* Implementing the installer ([#5724](https://github.com/hiero-ledger/solo/issues/5724)).
+* The full uninstall flow ([#5721](https://github.com/hiero-ledger/solo/issues/5721)) and self-upgrade design
   ([#5722](https://github.com/hiero-ledger/solo/issues/5722), PR
   [#6104](https://github.com/hiero-ledger/solo/pull/6104)). §7 only lists macOS-specific constraints on them.
-- Windows — tracked separately under #5714.
+* Windows — tracked separately under #5714.
 
----
+***
 
 ## 4. Candidates
 
@@ -89,7 +89,7 @@ Trade-off: no entry in an OS "installed software" view, and some organizations b
 Both are inherited from the Linux design (its §9) and handled the same way: a documented "download, inspect,
 then run" path.
 
----
+***
 
 ## 5. Install Script: Shared, With a Darwin Branch
 
@@ -108,36 +108,36 @@ strictly POSIX — the Linux design already requires that.
 | Homebrew conflict | n/a                                   | If `brew list solo` succeeds, warn that the Cellar copy may shadow `~/.solo/bin/solo` on `PATH` and print `brew uninstall solo` (§8).                                                          |
 | First-run notice  | Print the cache warm-up notice inline | Same.                                                                                                                                                                                          |
 
----
+***
 
 ## 6. Signing and Notarization
 
 macOS is the one leg where signing is an OS requirement, not just tamper protection, but it applies to fewer
 artifacts than a `.pkg` would.
 
-- **Apple Silicon refuses to run unsigned arm64 code.** An ad-hoc signature satisfies this, and `sea/build.ts`
+* **Apple Silicon refuses to run unsigned arm64 code.** An ad-hoc signature satisfies this, and `sea/build.ts`
   already strips the stock Node signature before postject injects the SEA blob and ad-hoc re-signs afterward.
   The install-script channel therefore works today without any Apple certificate. An ad-hoc signature makes
   the binary runnable, not authentic: it carries no Team ID, and anyone can ad-hoc sign a modified binary. On
   this channel, tamper protection comes from `SHA256SUMS` + `cosign` (last bullet), as on Linux.
-- **Developer ID signing and notarization are still needed** for every path that sets the quarantine
+* **Developer ID signing and notarization are still needed** for every path that sets the quarantine
   attribute: a user downloading the binary from the GitHub Release page in a browser, or an agent fetching it
   through a quarantine-aware tool. Without them, Gatekeeper blocks the first run with no override short of
   `xattr -d`. #5717's macOS scope is therefore one **Developer ID Application** certificate for the binary.
   No Developer ID Installer certificate is needed, since there's no `.pkg`.
-- **A bare Mach-O can't carry a stapled ticket.** Notarization is done by submitting the binary in a zip to
+* **A bare Mach-O can't carry a stapled ticket.** Notarization is done by submitting the binary in a zip to
   `notarytool`. Gatekeeper then looks the ticket up online the first time a quarantined copy runs. That's
   fine for this channel, but offline first runs of a browser-downloaded binary will fail until the Mac is
   online.
-- **Hardened Runtime needs JIT entitlements.** Notarization requires Hardened Runtime, which by default blocks
+* **Hardened Runtime needs JIT entitlements.** Notarization requires Hardened Runtime, which by default blocks
   the V8 JIT. The Developer ID signature must carry at least `com.apple.security.cs.allow-jit` and
   `com.apple.security.cs.allow-unsigned-executable-memory`. Start from the entitlements set Node.js ships its
-  own macOS binaries with, and trim it during #5724. Signing must happen _after_ the postject injection,
+  own macOS binaries with, and trim it during #5724. Signing must happen *after* the postject injection,
   which `sea/build.ts` already orders correctly for the ad-hoc case.
-- **`SHA256SUMS` + keyless `cosign`** is shared with Linux (its §6.1) and is the authenticity check on macOS
+* **`SHA256SUMS` + keyless `cosign`** is shared with Linux (its §6.1) and is the authenticity check on macOS
   too. Developer ID signing adds a second, OS-level check once #5717 lands; it doesn't replace this one.
 
----
+***
 
 ## 7. Lifecycle
 
@@ -161,24 +161,24 @@ The Linux mechanism applies (§7.3 there; full design in PR
 [#6104](https://github.com/hiero-ledger/solo/pull/6104)): download to a temp file in `~/.solo/bin/`, verify,
 then `rename()` over the current binary. macOS-specific constraints:
 
-- **Rename; never overwrite in place.** The macOS kernel caches a binary's code signature per vnode. Writing
+* **Rename; never overwrite in place.** The macOS kernel caches a binary's code signature per vnode. Writing
   new bytes into the existing file (e.g. `cp` over it) makes the next launch die with `Killed: 9` (code
   signature invalid). Renaming a separate file into place creates a new vnode and avoids this. The Linux
   design's rename step is therefore required on macOS, not just preferred.
-- **Authenticity comes from `SHA256SUMS` + `cosign`, as on Linux, not from the code signature.** Release
+* **Authenticity comes from `SHA256SUMS` + `cosign`, as on Linux, not from the code signature.** Release
   binaries are ad-hoc signed until Developer ID signing ships (§6). An ad-hoc signature has no Team ID and can
   be produced by anyone, so `codesign` can't tell a genuine binary from a tampered one.
-- **`codesign --verify --strict` on the temp file is a launchability check only.** It rejects a binary whose
+* **`codesign --verify --strict` on the temp file is a launchability check only.** It rejects a binary whose
   signature is broken, which would otherwise die with `Killed: 9` after the swap.
-- **Team ID pinning follows Developer ID signing.** Once #5717 lands, if the running binary has a Team ID,
+* **Team ID pinning follows Developer ID signing.** Once #5717 lands, if the running binary has a Team ID,
   require the new binary to carry the same one. Before that, there's no Team ID to compare.
-- **Architecture**: resolve the download URL with the same Rosetta-aware detection as the script (§5), so an
-  x86_64 shell on Apple Silicon doesn't downgrade the user to the Intel binary.
-- **Non-interactive safety**: `VersionUpdateNotifier` only shows its banner when stdout is a TTY. The epic's
+* **Architecture**: resolve the download URL with the same Rosetta-aware detection as the script (§5), so an
+  x86\_64 shell on Apple Silicon doesn't downgrade the user to the Intel binary.
+* **Non-interactive safety**: `VersionUpdateNotifier` only shows its banner when stdout is a TTY. The epic's
   "prompt them to upgrade now" must keep that gate. #6104 should also add an env var to switch off the update
   check, for CI and agent determinism; none exists today.
 
----
+***
 
 ## 8. Homebrew Migration
 
@@ -187,7 +187,7 @@ then `rename()` over the current binary. macOS-specific constraints:
 should point at the script instead, since npm reintroduces the Node.js prerequisite this epic removes. The
 script's Homebrew check (§5) covers users who run it without uninstalling the formula first.
 
----
+***
 
 ## 9. Recommendation
 
@@ -199,7 +199,7 @@ only one Apple certificate.
 **Implementation notes for #5724:**
 
 1. Add the Darwin branch to the shared `install.sh` (§5): Rosetta-aware arch detection, `shasum`, zsh/bash rc
-   handling, Homebrew-conflict warning. Add a macOS leg (arm64 and x86_64 runners) to the installer-validation
+   handling, Homebrew-conflict warning. Add a macOS leg (arm64 and x86\_64 runners) to the installer-validation
    workflow.
 2. Add Developer ID signing with Hardened Runtime entitlements and `notarytool` submission to the macOS SEA
    build (§6), after postject injection. Depends on #5717 provisioning the certificate.
@@ -208,51 +208,51 @@ only one Apple certificate.
 
 ### Alternatives ruled out
 
-- **Bare `.pkg`**: its `postinstall` runs as root, it has no uninstall hook, it leaves a root-owned binary
+* **Bare `.pkg`**: its `postinstall` runs as root, it has no uninstall hook, it leaves a root-owned binary
   that `solo update` can't replace without `sudo`, and it needs a second certificate (§4).
-- **DMG wrapping a `.pkg`**: all of the `.pkg` costs, plus a second signing and notarization step, and it can't
+* **DMG wrapping a `.pkg`**: all of the `.pkg` costs, plus a second signing and notarization step, and it can't
   be scripted (§4). If a DMG is ever revisited for branding, `create-dmg/create-dmg` was the strongest builder
   evaluated in PR #5873. It accepts non-`.app` payloads and supports layout and EULA options, which
   `sindresorhus/create-dmg` and the unmaintained `appdmg` don't.
-- **A separate macOS-only script**: the deltas are too small to justify maintaining a second file that users
+* **A separate macOS-only script**: the deltas are too small to justify maintaining a second file that users
   pipe into a shell (§5).
 
----
+***
 
 ## 10. Risks / Open Questions
 
-- **`curl | sh` trust perception** and **no OS "installed software" listing**: inherited from the Linux
+* **`curl | sh` trust perception** and **no OS "installed software" listing**: inherited from the Linux
   design (its §9), with the same mitigations.
-- **Entitlements are unverified for the SEA binary.** The minimum Hardened Runtime set that lets the SEA run
+* **Entitlements are unverified for the SEA binary.** The minimum Hardened Runtime set that lets the SEA run
   (including any native addons it loads, which may need `disable-library-validation`) has to be confirmed
   empirically in #5724 before notarization is wired into CI.
-- **macOS 26 notarization flakiness**: there are open Apple Developer Forum reports of Gatekeeper
+* **macOS 26 notarization flakiness**: there are open Apple Developer Forum reports of Gatekeeper
   intermittently rejecting properly notarized downloads
   ([thread](https://developer.apple.com/forums/thread/817887)). The script channel is mostly insulated because
   it doesn't set quarantine, but the browser-download path isn't. Budget time for retries in CI notarization
   checks.
-- **Agent sandboxes that block pipe-to-shell** need the "download, inspect, then run" path documented, same as
+* **Agent sandboxes that block pipe-to-shell** need the "download, inspect, then run" path documented, same as
   Linux.
 
----
+***
 
 ## 11. References
 
-- [Linux installer design](linux-installer-evaluation.md) — install script, first-run warm-up,
+* [Linux installer design](linux-installer-evaluation.md) — install script, first-run warm-up,
   `solo uninstall`, `solo update` (§5–§7)
-- [Node.js Single Executable Applications](https://nodejs.org/api/single-executable-applications.html) ·
+* [Node.js Single Executable Applications](https://nodejs.org/api/single-executable-applications.html) ·
   `sea/build.ts` (ad-hoc re-sign after postject)
-- [Apple: Notarizing macOS software before distribution](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
-- [Apple: Hardened Runtime](https://developer.apple.com/documentation/security/hardened-runtime)
-- [`pkgbuild` man page](https://keith.github.io/xcode-man-pages/pkgbuild.1.html) — ruled-out `.pkg` mechanics
+* [Apple: Notarizing macOS software before distribution](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+* [Apple: Hardened Runtime](https://developer.apple.com/documentation/security/hardened-runtime)
+* [`pkgbuild` man page](https://keith.github.io/xcode-man-pages/pkgbuild.1.html) — ruled-out `.pkg` mechanics
   (§4)
-- [`create-dmg/create-dmg`](https://github.com/create-dmg/create-dmg) — ruled-out DMG builder (§9)
-- Install-script precedent: rustup, Deno, Bun, uv (same script on macOS and Linux)
-- PR [#5873](https://github.com/hiero-ledger/solo/pull/5873) — superseded DMG/`.pkg` evaluation · PR
+* [`create-dmg/create-dmg`](https://github.com/create-dmg/create-dmg) — ruled-out DMG builder (§9)
+* Install-script precedent: rustup, Deno, Bun, uv (same script on macOS and Linux)
+* PR [#5873](https://github.com/hiero-ledger/solo/pull/5873) — superseded DMG/`.pkg` evaluation · PR
   [#6104](https://github.com/hiero-ledger/solo/pull/6104) — `solo update` design
 
----
+***
 
-_Last updated: 2026-10-14 (§6, §7.3: authenticity relies on `SHA256SUMS` + `cosign`; Team ID pinning deferred
+*Last updated: 2026-10-14 (§6, §7.3: authenticity relies on `SHA256SUMS` + `cosign`; Team ID pinning deferred
 until Developer ID signing ships. 2026-10-06: rewritten after Homebrew removal, install script adopted as the
-macOS channel, `.pkg` and DMG ruled out; supersedes PR #5873)_
+macOS channel, `.pkg` and DMG ruled out; supersedes PR #5873)*

@@ -6,11 +6,11 @@ Part of epic [#5738](https://github.com/hiero-ledger/solo/issues/5738) (Solo Ima
 Enhancements). This is the design task [#5742](https://github.com/hiero-ledger/solo/issues/5742)
 (A1). It records the contract between the two halves of the image cache:
 
-- **Producers (CI):** the release pipeline creates the image archives and hashes
+* **Producers (CI):** the release pipeline creates the image archives and hashes
   ([#5745](https://github.com/hiero-ledger/solo/issues/5745), A3), uploads them to the CDN
   ([#5746](https://github.com/hiero-ledger/solo/issues/5746), A4), and publishes the manifest as a
   release asset ([#5747](https://github.com/hiero-ledger/solo/issues/5747), A5).
-- **Consumer (CLI):** `solo cache image pull` downloads the manifest for the running Solo version,
+* **Consumer (CLI):** `solo cache image pull` downloads the manifest for the running Solo version,
   then the archives it lists, and verifies each one before caching it. Implemented by
   `CacheManifestClient`, `ImageCacheHandler` and `ImageCacheHousekeeper`
   ([#6054](https://github.com/hiero-ledger/solo/pull/6054), B2 to B6).
@@ -86,8 +86,8 @@ entry for that platform is skipped and left for the cluster to pull.
 `image` is the key the CLI looks images up by. It must equal, character for character, the
 reference the CLI builds from its image list (`resources/config/solo-cache-images-target.yaml`):
 
-- Tagged images: `<name>:<tag>`, for example `docker.io/library/busybox:1.36.1`.
-- Digest-pinned images: `<name>@sha256:<digest>`, for example
+* Tagged images: `<name>:<tag>`, for example `docker.io/library/busybox:1.36.1`.
+* Digest-pinned images: `<name>@sha256:<digest>`, for example
   `docker.io/pgsty/silo@sha256:635197cb…`.
 
 Names are fully qualified: the registry is always present, Docker Hub is `docker.io` (not
@@ -171,16 +171,16 @@ Produced by `.github/workflows/script/image_cache_export.sh` (A3,
 [#5745](https://github.com/hiero-ledger/solo/issues/5745)) from the images a clean
 `one-shot single deploy` runs:
 
-- One archive per image and platform (`linux/amd64` and `linux/arm64`). An image that is not
+* One archive per image and platform (`linux/amd64` and `linux/arm64`). An image that is not
   published for a platform gets no archive for it.
-- The archive is an OCI image layout holding that one platform's image, packed as a tar, as
+* The archive is an OCI image layout holding that one platform's image, packed as a tar, as
   `kind load image-archive` expects.
-- The image is pulled by the exact digest the cluster ran; the other platform comes from the same
+* The image is pulled by the exact digest the cluster ran; the other platform comes from the same
   image index.
-- The layout's manifest carries `io.containerd.image.name` set to the `image` reference. Without it
+* The layout's manifest carries `io.containerd.image.name` set to the `image` reference. Without it
   containerd imports the image under a name the kubelet does not look up (for example
   `index.docker.io/…`), and the cluster pulls the image from its registry anyway.
-- A digest-pinned image's layout lists its manifest a second time, named
+* A digest-pinned image's layout lists its manifest a second time, named
   `<name>:solo-cache-<digest hex>`. `kind load image-archive` also imports every image as
   `import-<date>@sha256:<manifest digest>`. An image with no tag is started from its alphabetically
   first digest name, which for a name sorting after `docker.io/library/import-` (such as
@@ -188,7 +188,7 @@ Produced by `.github/workflows/script/image_cache_export.sh` (A3,
   `docker.io/library/import-…` form and the pod fails with `CreateContainerError`
   ([#6420](https://github.com/hiero-ledger/solo/issues/6420)). A tag name is always used first, so
   the image starts.
-- The tar is packed reproducibly (sorted entries, zero timestamps and owners, fixed modes), so the
+* The tar is packed reproducibly (sorted entries, zero timestamps and owners, fixed modes), so the
   same image always produces the same hash (§5).
 
 ## 9. Publishing the Manifest
@@ -198,12 +198,12 @@ The release workflow's "Publish Image Cache Manifest" job (A5,
 `.github/workflows/script/image_cache_manifest.sh` from the index A3 exports, once the GitHub
 release exists:
 
-- The index is checked against every rule in §2.3 and §4, so a manifest the CLI would reject is
+* The index is checked against every rule in §2.3 and §4, so a manifest the CLI would reject is
   never published.
-- On a real release, every `tarFile` must be served from the CDN with the recorded `size`, and
+* On a real release, every `tarFile` must be served from the CDN with the recorded `size`, and
   every `hashFile` must hold the recorded `sha256`; otherwise no manifest is published. A dry run
   skips this check, because it uploads nothing to the CDN.
-- The manifest is kept as the `cache-manifest` workflow artifact and, on a real release, attached
+* The manifest is kept as the `cache-manifest` workflow artifact and, on a real release, attached
   to the release as `cache-manifest.json` (§2.1). The upload replaces an existing asset, so a
   corrected manifest can be published again by rerunning the job.
 
