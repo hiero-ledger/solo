@@ -110,7 +110,10 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ inputs.node-version || '22' }}
+          # Node.js 24.24.0 for macOS x64 has too little Mach-O header room for postject, so the SEA binary
+          # aborts at launch. Remove this pin once a Node.js 24 release fixes
+          # https://github.com/nodejs/node/issues/68460.
+          node-version: ${{ matrix.platform == 'darwin' && matrix.arch == 'x64' && inputs.node-version == '24' && '24.23.0' || inputs.node-version || '22' }}
           package-manager-cache: false
 
       - name: Install Task

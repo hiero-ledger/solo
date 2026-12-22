@@ -16,10 +16,16 @@ export const PACKAGES = ['@hiero-ledger/sdk', '@hiero-ledger/proto', '@hiero-led
 export const MIRROR_URL = 'http://127.0.0.1:38081';
 export const EXPLORER_URL = 'http://127.0.0.1:38080';
 const IMAGE_INPUTS = ['candidate-version', 'candidate-image', 'candidate-archive', 'candidate-chart-dir'];
+const MEBIBYTE = 1024 ** 2;
 // Each lane's candidate inputs, its own version override (which it may not take), the other components it deploys
 // (whose overrides and branch builds it accepts) and the optional components its topology turns on. An `installed`
 // candidate is part of Solo's own npm install: its identity (P3) is proven before deploying, and Solo's account work
 // is the lane's P7, since the candidate runs it. `minimumSolo` is the first Solo release the lane can pass with.
+//
+// `memoryCeilings` caps the memory peak of each candidate container, by container name (design §8): the lane's
+// highest observed peak plus 25%, rounded up to a whole MiB. Only the candidate's containers have one, because a
+// companion's memory is not the candidate's to answer for. The js-sdk and solo candidates are npm packages that run in
+// the kit, not in a container.
 export const LANES = {
   'js-sdk': {inputs: ['candidate-packages'], companions: ['consensus-node', 'mirror-node'], installed: true},
   'mirror-node': {
@@ -29,23 +35,33 @@ export const LANES = {
     explorer: true,
     // Before 0.101.0 (#6504) Solo gives a JVM build's modules the native images' memory limits, so they are OOMKilled.
     minimumSolo: '0.101.0',
+    memoryCeilings: {
+      grpc: 428 * MEBIBYTE,
+      importer: 564 * MEBIBYTE,
+      rest: 52 * MEBIBYTE,
+      restjava: 488 * MEBIBYTE,
+      web3: 535 * MEBIBYTE,
+    },
   },
   relay: {
     inputs: IMAGE_INPUTS,
     ownVersion: 'relay-version',
     companions: ['consensus-node', 'mirror-node'],
     relay: true,
+    memoryCeilings: {relay: 108 * MEBIBYTE, ws: 142 * MEBIBYTE},
   },
   'block-node': {
     inputs: IMAGE_INPUTS,
     ownVersion: 'block-node-version',
     companions: ['consensus-node', 'mirror-node'],
     blockNode: true,
+    memoryCeilings: {'block-node-server': 627 * MEBIBYTE},
   },
   'consensus-node': {
     inputs: ['candidate-version', 'candidate-build-path'],
     ownVersion: 'consensus-node-version',
     companions: ['mirror-node'],
+    memoryCeilings: {'root-container': 2288 * MEBIBYTE},
   },
   // Solo itself, as a packed build, with its own defaults: the Solo compatibility check (design §13).
   solo: {inputs: ['candidate-solo'], companions: [], installed: true},

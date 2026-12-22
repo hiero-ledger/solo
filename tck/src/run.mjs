@@ -447,6 +447,7 @@ async function run(arguments_) {
         error => controller.abort(error),
         result.candidate?.artifacts.image?.images ?? [],
         result.candidate?.artifacts.buildPath ? [CONSENSUS_NODE_CONTAINER] : [],
+        LANES[options.component].memoryCeilings,
       );
       watcher.start();
       const commandArguments = [
@@ -712,6 +713,14 @@ async function run(arguments_) {
             .map(
               companion =>
                 `${companion.component} ${companion.version} from ${companion.source.repository}@${companion.source.commit} (${companion.observed ? 'observed' : 'not observed'})`,
+            )
+            .join('; ')}\n\n`
+        : '') +
+      (Object.keys(result.resources?.ceilings ?? {}).length > 0
+        ? `Memory: ${Object.entries(result.resources.ceilings)
+            .map(
+              ([key, ceiling]) =>
+                `${key} peaked at ${PodWatcher.mebibytes(result.resources.peaks[key].memoryBytes)} of ${PodWatcher.mebibytes(ceiling.memoryBytes)}`,
             )
             .join('; ')}\n\n`
         : '') +

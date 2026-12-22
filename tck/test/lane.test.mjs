@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
-import {Contract, Failure, PACKAGES, PROBES} from '../src/contract.mjs';
+import {Contract, Failure, LANES, PACKAGES, PROBES} from '../src/contract.mjs';
 import {Processes} from '../src/process.mjs';
 import {Packages} from '../src/packages.mjs';
 import {PodState, PodWatcher} from '../src/pods.mjs';
@@ -361,6 +361,31 @@ test('empty workload cannot pass stability and metrics are converted without inv
   assert.throws(() => new PodState().stable(), failure('unknown'));
   assert.deepEqual(PodWatcher.quantities('25m', '120Mi'), {cpuCores: 0.025, memoryBytes: 125_829_120});
   assert.deepEqual(PodWatcher.quantities('2', '1Gi'), {cpuCores: 2, memoryBytes: 1_073_741_824});
+});
+
+test('a candidate container above its memory ceiling fails as the candidate; companions and CPU are only reported', () => {
+  const watcher = new PodWatcher({}, () => {}, ['importer:v1'], [], {main: 100 * 1024 ** 2});
+  watcher.state.observe(unreadyPod('importer', 'importer:v1', true), 0);
+  watcher.state.observe(unreadyPod('postgres', 'postgres:16', true), 0);
+  // At the ceiling passes; a companion's container of the same name has no ceiling, however high it peaks.
+  watcher.record('importer main 4000m 100Mi\npostgres main 10m 900Mi\n');
+  assert.deepEqual(watcher.metrics.ceilings, {'importer/main': {memoryBytes: 104_857_600}});
+  assert.equal(watcher.breach(), undefined);
+  // The peak stays above the ceiling once a sample went over it, even if memory falls again.
+  watcher.record('importer main 10m 101Mi\n');
+  watcher.record('importer main 10m 50Mi\n');
+  assert.equal(watcher.metrics.samples, 3);
+  assert.deepEqual(watcher.metrics.peaks['importer/main'], {cpuCores: 4, memoryBytes: 105_906_176});
+  const breach = watcher.breach();
+  assert.ok(failure('candidate')(breach));
+  assert.equal(breach.message, 'Memory ceiling exceeded: importer/main peaked at 101 MiB, above its 100 MiB ceiling');
+});
+
+test('every lane whose candidate runs in a container has a memory ceiling for it', () => {
+  // An installed candidate (js-sdk, solo) is an npm package in the kit, so no container runs it.
+  for (const [lane, definition] of Object.entries(LANES)) {
+    assert.equal(Object.keys(definition.memoryCeilings ?? {}).length > 0, !definition.installed, lane);
+  }
 });
 
 test('mirror readback waits for the exact transaction data; mismatched topic content fails', async context => {
