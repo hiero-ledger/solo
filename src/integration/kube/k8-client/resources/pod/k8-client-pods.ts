@@ -200,10 +200,11 @@ export class K8ClientPods extends K8ClientBase implements Pods {
         const detail: string = containerStatus.waitingMessage ? `: ${containerStatus.waitingMessage}` : '';
         if (K8ClientPods.isRegistryTrustError(containerStatus.waitingMessage)) {
           return (
-            `Pod "${podName}" container "${containerStatus.name}" cannot pull its image because the registry ` +
-            `certificate was rejected: ${containerStatus.waitingReason}${detail}. ` +
-            'This is typically a TLS-inspecting corporate proxy. To fix: trust the proxy CA inside the ' +
-            'container runtime, or pre-load the image with "solo cache image pull" then "solo cache image load".'
+            `Pod "${podName}" container "${containerStatus.name}" cannot pull its image because the connection to ` +
+            `the registry was rejected: ${containerStatus.waitingReason}${detail}. ` +
+            'This is typically a TLS-inspecting corporate proxy, or proxy or registry mirror settings that do not ' +
+            'work inside the cluster. To fix: trust the proxy CA inside the container runtime or correct those ' +
+            'settings, or pre-load the image with "solo cache image pull" then "solo cache image load".'
           );
         }
         return (

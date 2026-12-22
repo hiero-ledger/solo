@@ -315,10 +315,10 @@ describe('detectFatalContainerError', (): void => {
     ];
 
     for (const message of trustMessages) {
-      it(`detects a rejected registry certificate: ${message.slice(0, 48)}…`, (): void => {
+      it(`detects a rejected registry connection: ${message.slice(0, 48)}…`, (): void => {
         const pod: Pod = buildPod([buildWaiting('test-container', 'ErrImagePull', message)]);
         const result: string | undefined = podsClient.detectFatalContainerError(pod);
-        expect(result).to.include('registry certificate was rejected');
+        expect(result).to.include('connection to the registry was rejected');
         expect(result).to.include(message);
         expect(result).to.include('"test-pod"');
         expect(result).to.include('"test-container"');
