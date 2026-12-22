@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
+import {LANES} from '../src/contract.mjs';
 import {Release} from '../src/release.mjs';
 
 const commit = 'c'.repeat(40);
@@ -23,8 +24,9 @@ To see a list of legacy releases, please check the legacy versions page.
 | 0.10.0 | not a release row | 2099-01-01 |
 `;
 
-function lane(solo, outcome = 'pass') {
+function lane(solo, outcome = 'pass', name = 'js-sdk') {
   return {
+    lane: name,
     outcome,
     reason: outcome === 'pass' ? '' : 'unknown',
     error: outcome === 'pass' ? undefined : 'deploy failed',
@@ -43,31 +45,45 @@ test('the support window is the README Current Releases rows still in support', 
   assert.throws(() => Release.window('# Solo\n', '2026-11-28'), /no Current Releases table/);
 });
 
-test('the plan verifies the release being cut and every supported release still in the window', () => {
+test('the plan verifies the release being cut and every supported release still in the window, in every lane', () => {
   const plan = Release.plan(
     {default: '0.99.0', supported: ['0.99.0', '0.95.0', '0.90.0']},
-    {version: '0.100.0', commit, readme, today: '2026-11-28'},
+    {version: '0.100.0', commit, readme, today: '2026-11-28', lanes: ['js-sdk', 'relay']},
   );
   // 0.95.0 left support yesterday and 0.90.0 is not listed: neither is verified, so neither stays supported.
   assert.deepEqual(plan, {
     version: '0.100.0',
     commit,
     entries: [
-      {solo: '0.100.0', source: 'release'},
-      {solo: '0.99.0', source: 'npm'},
+      {solo: '0.100.0', source: 'release', lane: 'js-sdk'},
+      {solo: '0.100.0', source: 'release', lane: 'relay'},
+      {solo: '0.99.0', source: 'npm', lane: 'js-sdk'},
+      {solo: '0.99.0', source: 'npm', lane: 'relay'},
     ],
+    controls: ['companion-override-rejected', 'candidate-exits-at-start', 'candidate-never-ready'],
   });
+});
+
+test('by default the plan runs every implemented lane', () => {
+  const plan = Release.plan({default: null, supported: []}, {version: '0.100.0', commit, readme, today: '2026-11-28'});
+  assert.deepEqual(
+    plan.entries.map(entry => entry.lane),
+    Object.keys(LANES),
+  );
 });
 
 test('a release never admits a Solo release it did not verify, and a prerelease admits nothing new', () => {
   // 0.98.0 is in the window but was never supported: becoming supported needs its own verified release.
-  const first = Release.plan({default: null, supported: []}, {version: '0.100.0', commit, readme, today: '2026-11-28'});
-  assert.deepEqual(first.entries, [{solo: '0.100.0', source: 'release'}]);
+  const first = Release.plan(
+    {default: null, supported: []},
+    {version: '0.100.0', commit, readme, today: '2026-11-28', lanes: ['js-sdk']},
+  );
+  assert.deepEqual(first.entries, [{solo: '0.100.0', source: 'release', lane: 'js-sdk'}]);
   const prerelease = Release.plan(
     {default: '0.99.0', supported: ['0.99.0']},
-    {version: '0.100.0-alpha.1', commit, readme, today: '2026-11-28'},
+    {version: '0.100.0-alpha.1', commit, readme, today: '2026-11-28', lanes: ['js-sdk']},
   );
-  assert.deepEqual(prerelease.entries, [{solo: '0.99.0', source: 'npm'}]);
+  assert.deepEqual(prerelease.entries, [{solo: '0.99.0', source: 'npm', lane: 'js-sdk'}]);
   for (const [version, sha] of [
     ['main', commit],
     ['0.100.0', 'abc123'],
@@ -76,46 +92,112 @@ test('a release never admits a Solo release it did not verify, and a prerelease 
   }
 });
 
+const plan = {
+  version: '0.100.0',
+  commit,
+  entries: [
+    {solo: '0.100.0', source: 'release', lane: 'js-sdk'},
+    {solo: '0.100.0', source: 'release', lane: 'relay'},
+    {solo: '0.99.0', source: 'npm', lane: 'js-sdk'},
+    {solo: '0.99.0', source: 'npm', lane: 'relay'},
+  ],
+};
+const passing = [lane('release'), lane('release', 'pass', 'relay'), lane('0.99.0'), lane('0.99.0', 'pass', 'relay')];
+
 test('admission writes the verified list with the newest release as default', () => {
-  const plan = {
-    version: '0.100.0',
-    commit,
-    entries: [
-      {solo: '0.100.0', source: 'release'},
-      {solo: '0.99.0', source: 'npm'},
-    ],
-  };
-  assert.deepEqual(Release.admit(plan, [lane('0.99.0'), lane('release')]), {
-    default: '0.100.0',
-    supported: ['0.100.0', '0.99.0'],
+  assert.deepEqual(Release.admit(plan, passing), {
+    policy: {default: '0.100.0', supported: ['0.100.0', '0.99.0']},
+    dropped: [],
   });
   assert.deepEqual(Release.admit({version: '0.100.0-alpha.1', commit, entries: []}, []), {
-    default: null,
-    supported: [],
+    policy: {default: null, supported: []},
+    dropped: [],
   });
 });
 
-test('any failed, missing or ambiguous lane result blocks the release', () => {
-  const plan = {
-    version: '0.100.0',
-    commit,
-    entries: [
-      {solo: '0.100.0', source: 'release'},
-      {solo: '0.99.0', source: 'npm'},
-    ],
-  };
+test('a supported release that fails any lane leaves the list without blocking the release', () => {
+  const results = [...passing.slice(0, 3), lane('0.99.0', 'fail', 'relay')];
+  assert.deepEqual(Release.admit(plan, results), {
+    policy: {default: '0.100.0', supported: ['0.100.0']},
+    dropped: ['Solo 0.99.0 relay: unknown: deploy failed'],
+  });
+});
+
+test('a failed lane of the release being cut, or a missing or ambiguous result, blocks the release', () => {
   assert.throws(
-    () => Release.admit(plan, [lane('0.99.0', 'fail'), lane('release')]),
-    /Solo 0\.99\.0: unknown: deploy failed/,
+    () => Release.admit(plan, [lane('release'), lane('release', 'fail', 'relay'), ...passing.slice(2)]),
+    /blocked\.\n- Solo 0\.100\.0 relay: unknown: deploy failed$/,
   );
-  assert.throws(() => Release.admit(plan, [lane('release')]), /Solo 0\.99\.0: expected one lane result, found 0/);
+  // A result of another lane does not stand in for the missing one.
   assert.throws(
-    () => Release.admit(plan, [lane('0.99.0'), lane('release'), lane('release')]),
-    /Solo 0\.100\.0: expected one lane result, found 2/,
+    () => Release.admit(plan, [...passing.slice(0, 3), lane('0.99.0')]),
+    /Solo 0\.99\.0 js-sdk: expected one lane result, found 2\n- Solo 0\.99\.0 relay: expected one lane result, found 0/,
+  );
+  assert.throws(
+    () => Release.admit(plan, [...passing, lane('release')]),
+    /Solo 0\.100\.0 js-sdk: expected one lane result, found 2/,
   );
   // A tarball run of a different commit does not verify this one.
   const other = {...lane('release'), soloSource: {kind: 'local-tarball', sourceSha: 'd'.repeat(40)}};
-  assert.throws(() => Release.admit(plan, [lane('0.99.0'), other]), /blocked/);
+  assert.throws(() => Release.admit(plan, [other, ...passing.slice(1)]), /blocked/);
+});
+
+test('each component candidate is the release that version.ts pins', () => {
+  const source = readFileSync(new URL('../../version.ts', import.meta.url), 'utf8');
+  for (const [component, {constant}] of Object.entries(Release.COMPONENTS)) {
+    assert.match(Release.pinnedVersion(source, constant), /^\d+\.\d+\.\d+/, component);
+  }
+  const pinned =
+    "export const MIRROR_NODE_VERSION: string = constants.getEnvironmentVariable('MIRROR_NODE_VERSION') || 'v0.167.1';";
+  assert.equal(Release.pinnedVersion(pinned, 'MIRROR_NODE_VERSION'), '0.167.1');
+  assert.throws(() => Release.pinnedVersion(pinned, 'RELAY_VERSION'), /pins no RELAY_VERSION release: not found/);
+  assert.throws(
+    () => Release.pinnedVersion(pinned.replace('v0.167.1', 'main'), 'MIRROR_NODE_VERSION'),
+    /pins no MIRROR_NODE_VERSION release: main/,
+  );
+});
+
+test('every deploy control names a lane, a unique id and the rejection it expects', () => {
+  const ids = Release.DEPLOY_CONTROLS.map(control => control.id);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const control of Release.DEPLOY_CONTROLS) {
+    assert.ok(Object.hasOwn(LANES, control.lane), control.id);
+    assert.equal(typeof control.prepare, 'function', control.id);
+    assert.ok(control.error instanceof RegExp, control.id);
+  }
+});
+
+test("every implemented lane has a released candidate with that lane's inputs", () => {
+  for (const name of Object.keys(LANES)) {
+    const inputs = Release.candidateArguments(name, '1.2.3', '/candidate')
+      .filter(argument => argument.startsWith('--'))
+      .map(argument => argument.slice(2));
+    assert.deepEqual(inputs.toSorted(), LANES[name].inputs.toSorted(), name);
+  }
+  assert.deepEqual(Release.candidateArguments('mirror-node', '0.167.1', '/candidate'), [
+    '--candidate-version',
+    '0.167.1',
+    '--candidate-image',
+    'gcr.io/mirrornode/hedera-mirror:0.167.1',
+    '--candidate-archive',
+    '/candidate/candidate.tar',
+    '--candidate-chart-dir',
+    '/candidate/source/charts',
+  ]);
+  assert.deepEqual(Release.candidateArguments('consensus-node', '0.79.2', '/candidate'), [
+    '--candidate-version',
+    '0.79.2',
+    '--candidate-build-path',
+    '/candidate/build/data',
+  ]);
+  assert.throws(() => Release.candidateArguments('explorer', '1.2.3', '/candidate'), /Unknown lane explorer/);
+});
+
+test("a candidate's inputs become step outputs named as the action's inputs", () => {
+  assert.equal(
+    Release.candidateOutputs(Release.candidateArguments('consensus-node', '0.79.2', '/candidate')),
+    'candidate-version=0.79.2\ncandidate-build-path=/candidate/build/data\n',
+  );
 });
 
 test('the Solo npm package listing must not hold the kit', () => {
@@ -252,6 +334,7 @@ test('negative controls run the real lane and match their expected exit code, re
       {name: 'A relay-version override in the relay lane', passed: true, exit: 2},
       {name: 'A block-node-version override in the block-node lane', passed: true, exit: 2},
       {name: 'A consensus-node candidate build with no jars', passed: true, exit: 2},
+      {name: 'A module image missing from the mirror-node archive', passed: true, exit: 2},
     ],
     JSON.stringify(results, null, 2),
   );

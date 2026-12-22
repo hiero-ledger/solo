@@ -128,15 +128,21 @@ design §6.3 and §6.4). `src/release.mjs` holds each step:
    already in `supported` that is still in Solo's support window (README "Current Releases"). A release outside the
    window leaves the list. A release that was never supported is not added; only a release that is being cut can join.
    A prerelease is verified against the list but never joins it.
-2. Each planned release runs every implemented lane, with the released SDK that Solo release ships (`sdk`) as the
-   candidate.
+2. Each planned release runs every implemented lane. `candidate` prepares each lane's candidate from what that Solo
+   release pins: the SDK in its `package.json`, and the consensus node, mirror node, relay and block node releases in
+   its `version.ts`, as their projects published them (the release build, images and release-tag chart folder), so no
+   candidate is retagged.
 3. `controls` runs the negative controls of the implemented lanes, each of which must fail with its expected exit code,
    reason and error. Most controls exit 2 `invalid`, so the error is what proves a control hit the rejection it names.
    Today these are an unsupported Solo version, a missing branch-companion manifest or artifact, an override of the
-   relay or block-node candidate, and a consensus-node build with no jars. `exclusion` proves the Solo npm package
-   leaves out `tck/`.
-4. `admit` writes the new `solo-versions.json`: every verified release, newest as default. **Any failed, missing or
-   ambiguous result blocks the Solo release.** The release commit carries the file (`.releaserc`).
+   relay or block-node candidate, a consensus-node build with no jars, and a mirror-node archive missing a module
+   image. `control` runs the controls that need a deployment, each in its own job against the release candidate: a
+   companion override Solo itself rejects (exit 2 `invalid`), and a relay candidate rebuilt from the release to exit
+   at start or to never become Ready (exit 1 `candidate`). `exclusion` proves the Solo npm package leaves out `tck/`.
+4. `admit` writes the new `solo-versions.json`: every release that passed every lane, newest as default. **A failed
+   lane of the release being cut, or a missing or ambiguous result, blocks the Solo release.** A supported release
+   that fails a lane leaves the list instead (design §6.3), and the release notes say so; only a later release can
+   admit it again. The release commit carries the file (`.releaserc`).
 5. The release job refuses to publish if its branch moved past the verified commit, and checks the packed npm tarball
    again. `notes` adds a Solo TCK section to the GitHub release notes: the supported list, the default, what changed
    in them, and the `uses:` pin for this release. Kit changes themselves need no changelog; their `feat(tck):` and
