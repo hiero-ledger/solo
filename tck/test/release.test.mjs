@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {LANES} from '../src/contract.mjs';
+import {Contract, LANES} from '../src/contract.mjs';
 import {Release} from '../src/release.mjs';
 
 const commit = 'c'.repeat(40);
@@ -35,7 +35,7 @@ function lane(solo, outcome = 'pass', name = 'js-sdk') {
 }
 
 test('versions order numerically, and a prerelease sorts before its release', () => {
-  const sorted = ['0.9.0', '0.100.0', '0.100.0-alpha.1', '0.99.1', '1.0.0'].toSorted(Release.compare);
+  const sorted = ['0.9.0', '0.100.0', '0.100.0-alpha.1', '0.99.1', '1.0.0'].toSorted(Contract.compare);
   assert.deepEqual(sorted, ['0.9.0', '0.99.1', '0.100.0-alpha.1', '0.100.0', '1.0.0']);
 });
 
@@ -65,7 +65,7 @@ test('the plan verifies the release being cut and every supported release still 
 });
 
 test('by default the plan runs every implemented lane but solo, whose candidate is a Solo build', () => {
-  const plan = Release.plan({default: null, supported: []}, {version: '0.100.0', commit, readme, today: '2026-11-28'});
+  const plan = Release.plan({default: null, supported: []}, {version: '0.102.0', commit, readme, today: '2026-11-28'});
   assert.deepEqual(
     plan.entries.map(entry => entry.lane),
     Object.keys(LANES).filter(lane => lane !== 'solo'),
@@ -74,6 +74,42 @@ test('by default the plan runs every implemented lane but solo, whose candidate 
     () => Release.candidateArguments('solo', '0.102.0', '/candidate'),
     /Unknown lane solo; expected js-sdk, mirror-node/,
   );
+});
+
+test('the plan runs a supported release only in the lanes it supports', () => {
+  const plan = Release.plan(
+    {default: '0.100.0', supported: ['0.100.0']},
+    {
+      version: '0.101.0',
+      commit,
+      readme: readme.replace('| 0.99.0       |', '| 0.100.0      |'),
+      today: '2026-11-28',
+      lanes: ['js-sdk', 'mirror-node'],
+    },
+  );
+  // Solo 0.100.0 gives a JVM mirror node build the native images' memory limits, so the mirror-node lane needs 0.101.0.
+  assert.deepEqual(
+    plan.entries.map(entry => `${entry.lane} ${entry.solo}`),
+    ['js-sdk 0.101.0', 'mirror-node 0.101.0', 'js-sdk 0.100.0'],
+  );
+  // A release that passes the lanes it supports stays supported.
+  assert.deepEqual(
+    Release.admit(plan, [lane('release'), lane('release', 'pass', 'mirror-node'), lane('0.100.0')]).policy,
+    {default: '0.101.0', supported: ['0.101.0', '0.100.0']},
+  );
+});
+
+test('kit development runs each supported release in every lane it supports, the solo lane included', () => {
+  const runs = Release.development({default: '0.101.0', supported: ['0.101.0', '0.100.0']});
+  assert.deepEqual(
+    runs.filter(run => run.solo === '0.101.0').map(run => run.lane),
+    Object.keys(LANES),
+  );
+  assert.deepEqual(
+    runs.filter(run => run.solo === '0.100.0').map(run => run.lane),
+    Object.keys(LANES).filter(name => name !== 'mirror-node'),
+  );
+  assert.deepEqual(Release.development({default: null, supported: []}), []);
 });
 
 test('a release never admits a Solo release it did not verify, and a prerelease admits nothing new', () => {

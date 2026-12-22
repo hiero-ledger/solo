@@ -130,11 +130,12 @@ design §6.3 and §6.4). `src/release.mjs` holds each step:
    already in `supported` that is still in Solo's support window (README "Current Releases"). A release outside the
    window leaves the list. A release that was never supported is not added; only a release that is being cut can join.
    A prerelease is verified against the list but never joins it.
-2. Each planned release runs every implemented lane but `solo`, which would test the same release again: every lane
-   already installs it. `candidate` prepares each lane's candidate from what that Solo
-   release pins: the SDK in its `package.json`, and the consensus node, mirror node, relay and block node releases in
-   its `version.ts`, as their projects published them (the release build, images and release-tag chart folder), so no
-   candidate is retagged.
+2. Each planned release runs every implemented lane it supports but `solo`, which would test the same release again:
+   every lane already installs it. A lane can name the first Solo release it passes with (the mirror-node lane needs
+   0.101.0), and the kit rejects an older one with exit 2 `invalid`. `candidate` prepares each lane's candidate from
+   what that Solo release pins: the SDK in its `package.json`, and the consensus node, mirror node, relay and block
+   node releases in its `version.ts`, as their projects published them (the release build, images and release-tag
+   chart folder), so no candidate is retagged.
 3. `controls` runs the negative controls of the implemented lanes, each of which must fail with its expected exit code,
    reason and error. Most controls exit 2 `invalid`, so the error is what proves a control hit the rejection it names.
    Today these are an unsupported Solo version, a missing branch-companion manifest or artifact, an override of the
@@ -164,7 +165,7 @@ release:
 | Check | Workflow | Runs on | Kit | Solo |
 | --- | --- | --- | --- | --- |
 | Solo compatibility | `tck-solo-compatibility.yaml` | PRs that change `src/`, `resources/`, `version.ts`, `package.json` or `package-lock.json` | the newest verified release, pinned (until a release carries the `solo` lane, this commit's) | this PR's build, in the `solo` lane |
-| Kit development | `tck-kit-development.yaml` | PRs that change `tck/` | this PR's | each `supported` release, in every lane |
+| Kit development | `tck-kit-development.yaml` | PRs that change `tck/` | this PR's | each `supported` release, in every lane it supports |
 
 The nightly (`zxc-tck-nightly.yaml`) runs both directions on `main`.
 
@@ -173,8 +174,9 @@ released kit, so that pair is what they get. What to do depends on what the chan
 
 1. **A Solo change that keeps every interface in [solo-assumptions.md](specs/solo-assumptions.md)** needs a green
    Solo compatibility run. If it is red, Solo is wrong: fix the change.
-2. **A kit change** needs a green kit-development run against every supported release. If a lane is red, the kit
-   change broke a released Solo: fix the kit, or drop that release from `supported` at the next release (§6.3).
+2. **A kit change** needs a green kit-development run against every supported release, in each lane it supports. If
+   a lane is red, the kit change broke a released Solo: fix the kit, or drop that release from `supported` at the next
+   release (§6.3).
 3. **A Solo change that alters an interface the released kit uses** (a CLI flag, an output field, a port, the package
    layout) takes a backward-compatible transition, done in this order:
    1. The Solo PR adds the new interface and keeps the old one working. The Solo compatibility run stays green.

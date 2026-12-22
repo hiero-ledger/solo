@@ -95,6 +95,25 @@ test('the mirror-node lane takes exactly its image, archive, chart and version i
   );
 });
 
+test('the mirror-node lane rejects a Solo release before 0.101.0, which OOMKills a JVM build', () => {
+  const releases = {default: '0.101.0', supported: ['0.101.0', '0.100.0']};
+  assert.throws(
+    () => Contract.inputs(lane({'--solo-version': '0.100.0'}), releases),
+    failure('invalid', /^The mirror-node lane requires Solo 0\.101\.0 or later, not 0\.100\.0\.$/),
+  );
+  assert.equal(Contract.inputs(lane({'--solo-version': '0.101.0'}), releases)['solo-version'], '0.101.0');
+  assert.equal(Contract.inputs(lane({'--solo-version': undefined}), releases)['solo-version'], '0.101.0');
+  // A Solo commit is not a release, so its caller answers for it.
+  assert.equal(Contract.inputs(lane(), policy)['solo-version'], sha);
+  // The other lanes still run with 0.100.0.
+  assert.equal(
+    Contract.inputs(['--component', 'js-sdk', '--candidate-packages', '/sdk', '--solo-version', '0.100.0'], releases)[
+      'solo-version'
+    ],
+    '0.100.0',
+  );
+});
+
 test('the candidate is validated like a manifest entry and wired into Falcon as its own component', async context => {
   const directory = await workspace(context);
   const loaded = await candidate(directory);

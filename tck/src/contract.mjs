@@ -19,7 +19,7 @@ const IMAGE_INPUTS = ['candidate-version', 'candidate-image', 'candidate-archive
 // Each lane's candidate inputs, its own version override (which it may not take), the other components it deploys
 // (whose overrides and branch builds it accepts) and the optional components its topology turns on. An `installed`
 // candidate is part of Solo's own npm install: its identity (P3) is proven before deploying, and Solo's account work
-// is the lane's P7, since the candidate runs it.
+// is the lane's P7, since the candidate runs it. `minimumSolo` is the first Solo release the lane can pass with.
 export const LANES = {
   'js-sdk': {inputs: ['candidate-packages'], companions: ['consensus-node', 'mirror-node'], installed: true},
   'mirror-node': {
@@ -27,6 +27,8 @@ export const LANES = {
     ownVersion: 'mirror-node-version',
     companions: ['consensus-node'],
     explorer: true,
+    // Before 0.101.0 (#6504) Solo gives a JVM build's modules the native images' memory limits, so they are OOMKilled.
+    minimumSolo: '0.101.0',
   },
   relay: {
     inputs: IMAGE_INPUTS,
@@ -77,6 +79,18 @@ export class Failure extends Error {
 }
 
 export class Contract {
+  // Orders two Solo versions; a prerelease sorts before its release.
+  static compare(left, right) {
+    const [a, b] = [left, right].map(version => version.split('-', 1)[0].split('.').map(Number));
+    return a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || Number(right.includes('-')) - Number(left.includes('-'));
+  }
+
+  // Whether a lane can run with a Solo release. A Solo commit is not a release, so the caller answers for it.
+  static supports(lane, solo) {
+    const minimum = LANES[lane].minimumSolo;
+    return !minimum || Contract.compare(solo, minimum) >= 0;
+  }
+
   static inputs(arguments_, policy) {
     let values;
     try {
@@ -138,6 +152,9 @@ export class Contract {
         throw invalid(
           `Unsupported Solo ${version ?? '(no default yet)'}. Supported: ${policy.supported.join(', ') || 'none; use an explicit Solo commit SHA during development'}.`,
         );
+      }
+      if (!commit && !Contract.supports(values.component, version)) {
+        throw invalid(`The ${values.component} lane requires Solo ${lane.minimumSolo} or later, not ${version}.`);
       }
       if (values['solo-tarball'] && !commit) {
         throw invalid('The local-only solo-tarball option requires its explicit 40-character solo-version source SHA.');
