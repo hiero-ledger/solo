@@ -5,6 +5,8 @@ through Solo with Falcon and proves it is the one running and serving the networ
 candidate SDK inside Solo, deploys CN and MN, and uses the same SDK as a client. It reuses the package-identity and
 account/transaction scenarios from [SDK pilot #4537](https://github.com/hiero-ledger/hiero-sdk-js/pull/4537).
 
+To add a lane to your component's CI, start with the [user guide](GUIDE.md).
+
 | Lane | Candidate inputs | Topology | Spec |
 | --- | --- | --- | --- |
 | `js-sdk` | `candidate-packages` | CN, MN | [js-sdk](specs/js-sdk.md), [assumptions](specs/js-sdk-assumptions.md) |
