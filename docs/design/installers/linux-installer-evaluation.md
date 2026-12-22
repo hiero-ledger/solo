@@ -44,35 +44,35 @@ From `.github/workflows/flow-install-validation.yaml`:
 Alpine runs musl libc and needs its own SEA build — the glibc binary can't execute there
 (`flow-install-validation.yaml:92`).
 
----
+***
 
 ## 2. Goals
 
-- Select an install mechanism, justified on install/uninstall UX, CI complexity, and distribution
+* Select an install mechanism, justified on install/uninstall UX, CI complexity, and distribution
   breadth ([#5720](https://github.com/hiero-ledger/solo/issues/5720)).
-- Define an install layout consistent with how the SEA build
+* Define an install layout consistent with how the SEA build
   ([#5810](https://github.com/hiero-ledger/solo/pull/5810)) resolves runtime resources.
-- Redesign the cache-warm-up requirement around something that doesn't depend on a package
+* Redesign the cache-warm-up requirement around something that doesn't depend on a package
   manager's root/no-TTY/sometimes-no-network lifecycle-script constraints.
-- Scope signing to only what the chosen mechanism actually needs
+* Scope signing to only what the chosen mechanism actually needs
   ([#5717](https://github.com/hiero-ledger/solo/issues/5717)).
 
 ## 3. Non-Goals
 
-- **Uninstall behavior** — designed once, shared across OSes, in
+* **Uninstall behavior** — designed once, shared across OSes, in
   [#5721](https://github.com/hiero-ledger/solo/issues/5721); this doc only says where Linux hooks
   into it (§7.2).
-- **Self-upgrade flow** — [#5722](https://github.com/hiero-ledger/solo/issues/5722). §7.3 sketches
+* **Self-upgrade flow** — [#5722](https://github.com/hiero-ledger/solo/issues/5722). §7.3 sketches
   the install-script mechanism as input to that design, not a final one.
-- **macOS/Windows installers** — tracked under #5714.
-- **musl-linked SEA binary and arm64 build** — prerequisites owned by
+* **macOS/Windows installers** — tracked under #5714.
+* **musl-linked SEA binary and arm64 build** — prerequisites owned by
   [#5716](https://github.com/hiero-ledger/solo/issues/5716)/#5810 and a future arm64 leg. Once they
   land, §8's recommendation covers Alpine/arm64 the same way as every other target, no design
   change needed.
-- **Publishing to the AUR** — a separately-maintained, community-reviewed channel, not something a
+* **Publishing to the AUR** — a separately-maintained, community-reviewed channel, not something a
   CI pipeline outputs. Worth its own issue if wanted.
 
----
+***
 
 ## 4. Candidates
 
@@ -99,12 +99,12 @@ hosting and signing infrastructure (§6).
 An install script gets the same outcome for a fraction of the cost, because it runs as the
 installing user by construction:
 
-- No repository hosting or per-format signing (§6) — a checksum manifest, keyless-signed via
+* No repository hosting or per-format signing (§6) — a checksum manifest, keyless-signed via
   `cosign` (§6.1), is enough.
-- No dependency on the musl/arm64 SEA legs landing before Alpine/Arch users are covered (§3) — it
+* No dependency on the musl/arm64 SEA legs landing before Alpine/Arch users are covered (§3) — it
   serves whichever binary exists for the detected `(os, libc, arch)` triple.
-- One uniform upgrade command (`solo update`, §7.3) instead of five different package-manager verbs.
-- Direct precedent: `rustup`, Deno, Bun, uv, and the OpenAI Codex CLI all ship single, no-system-
+* One uniform upgrade command (`solo update`, §7.3) instead of five different package-manager verbs.
+* Direct precedent: `rustup`, Deno, Bun, uv, and the OpenAI Codex CLI all ship single, no-system-
   dependency binaries this exact way.
 
 Trade-off: no `apt`/`dnf`/`pacman` search-and-install, no passive `apt upgrade`-style updates
@@ -115,7 +115,7 @@ demand for it (§8). **nfpm over FPM**, if that channel is ever built: a single 
 with 17 open issues vs. FPM's Ruby+`rpmbuild` dependency and 791, and first-class `apk`/`archlinux`
 support.
 
----
+***
 
 ## 5. Install Layout
 
@@ -159,7 +159,7 @@ land (§3). makeself (`sudo ./solo.run` + a bundled `uninstall.sh`) is a documen
 fallback if that infrastructure proves too heavy, but the install script already gets the same
 no-`sudo` outcome with more familiar UX, so it isn't carried forward as a parallel design.
 
----
+***
 
 ## 6. Integrity and Signing
 
@@ -173,8 +173,8 @@ not a compromised build pipeline (which would just sign its own malicious binary
 
 CI publishes, alongside every SEA binary on the GitHub Release:
 
-- A `SHA256SUMS` manifest covering every platform's binary.
-- A **keyless `cosign`/sigstore signature** over that manifest, bound to the GitHub Actions
+* A `SHA256SUMS` manifest covering every platform's binary.
+* A **keyless `cosign`/sigstore signature** over that manifest, bound to the GitHub Actions
   workflow's OIDC identity and logged to the public Rekor transparency log — no key to generate,
   rotate, or protect, so nothing for [#5717](https://github.com/hiero-ledger/solo/issues/5717) to
   scope for this channel. Needs `id-token: write` in the release workflow; unverified against
@@ -199,7 +199,7 @@ keypair for Alpine (`abuild-sign` doesn't speak OpenPGP). Both are self-generate
 purchased/CA-issued macOS/Windows certs — [#5717](https://github.com/hiero-ledger/solo/issues/5717)
 should scope them explicitly, but only if this channel ships.
 
----
+***
 
 ## 7. Lifecycle Hook Design
 
@@ -262,7 +262,7 @@ prints the manual command.
 itself would be ambiguous. `solo update`, a bare top-level command with no resource, avoids the
 collision.
 
----
+***
 
 ## 8. Recommendation
 
@@ -273,16 +273,16 @@ already satisfies every requirement in the parent epic (§1) at a fraction of th
 the native-package channel needs, because it sidesteps the root/no-TTY/wrong-`$HOME` constraints
 that package-format lifecycle hooks exist to work around in the first place (§7).
 
-- **Install script (primary):** one shell script (§5.2), no packaging format, no repository, no
+* **Install script (primary):** one shell script (§5.2), no packaging format, no repository, no
   signing infrastructure beyond a checksum manifest with a keyless `cosign` signature (§6.1).
   Covers all 9 distros immediately for whichever `(libc, arch)` SEA binaries exist, with no
   packaging-config changes as new binaries land. `solo update` (§7.3) gives one uniform,
   no-`sudo`-by-default upgrade command.
-- **Native packages via nfpm (secondary, if/when built):** hosted via JFrog Artifactory (§6.2),
+* **Native packages via nfpm (secondary, if/when built):** hosted via JFrog Artifactory (§6.2),
   every format also attached to the GitHub Release for local-file install. Justified by real
   demand for `apt`/`dnf`/`pacman` search-and-install and passive updates — not built speculatively
   ahead of that demand.
-- **Lifecycle hooks stay thin on the native channel, and don't exist as a separate concept on the
+* **Lifecycle hooks stay thin on the native channel, and don't exist as a separate concept on the
   install-script channel** (§7): neither calls `solo cache image pull` or deletes clusters
   directly; both defer to Solo-owned mechanisms (first-run check, `solo uninstall`).
 
@@ -305,57 +305,57 @@ that package-format lifecycle hooks exist to work around in the first place (§7
 
 ### Alternatives ruled out
 
-- **AppImage** — no install/uninstall lifecycle at all (§4).
-- **makeself** — superseded by the install script, which gets the same no-`sudo` outcome with more
+* **AppImage** — no install/uninstall lifecycle at all (§4).
+* **makeself** — superseded by the install script, which gets the same no-`sudo` outcome with more
   familiar UX (§5.3).
-- **Raw `.deb`/`.rpm` built independently** — two pipelines for the coverage nfpm gets from one (§4).
-- **FPM** — viable, but heavier CI dependency and larger issue backlog than nfpm (§4).
+* **Raw `.deb`/`.rpm` built independently** — two pipelines for the coverage nfpm gets from one (§4).
+* **FPM** — viable, but heavier CI dependency and larger issue backlog than nfpm (§4).
 
----
+***
 
 ## 9. Risks / Open Questions
 
-- **Pipe-to-shell trust perception.** Some organizations flag `curl | sh` on principle. §6.1's
+* **Pipe-to-shell trust perception.** Some organizations flag `curl | sh` on principle. §6.1's
   checksum/signature covers the binary the script downloads but not the script itself as it
   executes; documenting a "download, inspect, then run" alternative
   (`curl -fsSL ... -o install.sh && less install.sh && sh install.sh`) addresses both the gap and
   the policy objection without changing the primary flow.
-- **No OS-native "installed software" listing on the install-script channel.** If that
+* **No OS-native "installed software" listing on the install-script channel.** If that
   discoverability turns out to matter to users, it's the concrete signal to prioritize building
   the nfpm secondary channel (§8).
-- **First-run warm-up and `solo uninstall` don't exist yet.** §7.1/§7.2 state the direction; the
+* **First-run warm-up and `solo uninstall` don't exist yet.** §7.1/§7.2 state the direction; the
   trigger, marker location, and opt-in/opt-out UX are implementation decisions for #5725, and until
   [#5721](https://github.com/hiero-ledger/solo/issues/5721) lands, removal has nothing to hand off
   to but a printed instruction.
-- **`solo update`'s self-replace is proposed here, not designed end-to-end.** §7.3 is input to
+* **`solo update`'s self-replace is proposed here, not designed end-to-end.** §7.3 is input to
   [#5722](https://github.com/hiero-ledger/solo/issues/5722); Windows's inability to rename over a
   running `.exe` needs that document's attention once a Windows equivalent exists (§3).
-- **`cosign` keyless signing is unverified against Solo's release pipeline** — confirm the
+* **`cosign` keyless signing is unverified against Solo's release pipeline** — confirm the
   `id-token: write` permission and public Rekor logging (the signature and workflow identity are
   logged, not the binary) are acceptable during #5725's implementation.
-- **Native-package hosting/signing details (JFrog's `pacman` support, nfpm's built-in signing
+* **Native-package hosting/signing details (JFrog's `pacman` support, nfpm's built-in signing
   coverage, #5717's scope) are unverified** — relevant only if/when that secondary channel is built.
 
----
+***
 
 ## 10. References
 
-- [makeself](https://github.com/megastep/makeself) · [AppImage](https://appimage.org/)
-- [`nfpm`](https://github.com/goreleaser/nfpm) — native-package secondary channel (§8) ·
+* [makeself](https://github.com/megastep/makeself) · [AppImage](https://appimage.org/)
+* [`nfpm`](https://github.com/goreleaser/nfpm) — native-package secondary channel (§8) ·
   [`fpm`](https://github.com/jordansissel/fpm) — ruled-out alternative (§4)
-- [Filesystem Hierarchy Standard](https://refspecs.linuxfoundation.org/FHS_3.0/fhs/index.html) —
+* [Filesystem Hierarchy Standard](https://refspecs.linuxfoundation.org/FHS_3.0/fhs/index.html) —
   `/usr/local` reservation (§5.3)
-- [`sigstore`/`cosign` keyless signing](https://docs.sigstore.dev/) — install-script integrity
+* [`sigstore`/`cosign` keyless signing](https://docs.sigstore.dev/) — install-script integrity
   verification without key custody (§6.1)
-- [Node.js Single Executable Applications](https://nodejs.org/api/single-executable-applications.html) ·
+* [Node.js Single Executable Applications](https://nodejs.org/api/single-executable-applications.html) ·
   [#5810 — feat: add Node.js SEA build pipeline](https://github.com/hiero-ledger/solo/pull/5810) (§5.1)
-- Install-script precedent for single-binary CLIs — `rustup` (`sh.rustup.rs`), Deno
+* Install-script precedent for single-binary CLIs — `rustup` (`sh.rustup.rs`), Deno
   (`deno.land/install.sh`), Bun (`bun.sh/install`), uv (`astral.sh/uv/install.sh`), and the
   OpenAI Codex CLI (`chatgpt.com/codex/install.sh`) (§4)
-- [macOS installer design document](macos-dmg-installer.md) — house style and shared
+* [macOS installer design document](macos-dmg-installer.md) — house style and shared
   uninstall/self-upgrade reasoning (§7.2, §3)
 
----
+***
 
 *Last updated: 2026-09-04 (streamlined; install script promoted to primary, native packages
 deferred to a secondary channel; cosign/sigstore keyless signing replaces OpenPGP for this

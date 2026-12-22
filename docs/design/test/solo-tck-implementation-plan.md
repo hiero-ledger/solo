@@ -32,28 +32,28 @@ components.
 
 ## Dependencies and evidence
 
-- [#6228](https://github.com/hiero-ledger/solo/pull/6228) fixes the node-account ping used by current SDKs. The
+* [#6228](https://github.com/hiero-ledger/solo/pull/6228) fixes the node-account ping used by current SDKs. The
   [local pilot](./solo-tck-conformance-gate.md#111-local-sdk-pilot-evidence) passes with the fixed source, but does not
   qualify a released CLI or the complete Linux Falcon lane.
-- [#6234](https://github.com/hiero-ledger/solo/issues/6234) and
+* [#6234](https://github.com/hiero-ledger/solo/issues/6234) and
   [#6235](https://github.com/hiero-ledger/solo/pull/6235) track release/package isolation. Retain npm exclusion;
   replace independent TCK release/tag assumptions with the co-release process in design §6.
-- [#6237](https://github.com/hiero-ledger/solo/issues/6237) and
+* [#6237](https://github.com/hiero-ledger/solo/issues/6237) and
   [#6238](https://github.com/hiero-ledger/solo/pull/6238) track the shared SDK lane. Qualify its load profile,
   deadlines, supported CLI list and Linux acceptance against this contract before release.
-- [#6225](https://github.com/hiero-ledger/solo/issues/6225) gates Explorer and Relay beside an MN candidate. The
+* [#6225](https://github.com/hiero-ledger/solo/issues/6225) gates Explorer and Relay beside an MN candidate. The
   initial MN lane runs with both disabled and the pinger off.
-- Registry preservation [#6226](https://github.com/hiero-ledger/solo/issues/6226), implemented by
+* Registry preservation [#6226](https://github.com/hiero-ledger/solo/issues/6226), implemented by
   [#6240](https://github.com/hiero-ledger/solo/pull/6240), is available in Solo 0.94.0. Definitive-image-failure handling
   [#6227](https://github.com/hiero-ledger/solo/issues/6227), implemented by
   [#6239](https://github.com/hiero-ledger/solo/pull/6239), is on main. Each selected released CLI still needs lane
   verification; a merged fix alone does not qualify a release.
-- [#6202](https://github.com/hiero-ledger/solo/issues/6202) tracks the SHA-256 compatibility boundary. Solo validates
+* [#6202](https://github.com/hiero-ledger/solo/issues/6202) tracks the SHA-256 compatibility boundary. Solo validates
   the selected CN/BN/MN tuple; TCK does not maintain a second compatibility table.
 
 ## Work map
 
-TCK-D*/TCK-* are plan identifiers. Linked issues remain the implementation records.
+TCK-D\*/TCK-\* are plan identifiers. Linked issues remain the implementation records.
 
 | ID | Deliverable | Contract |
 | --- | --- | --- |
@@ -80,45 +80,45 @@ TCK-D*/TCK-* are plan identifiers. Linked issues remain the implementation recor
 
 ### Runner and branch artifacts
 
-- Inputs, preflight, supported releases, source-SHA builds and Solo tarballs follow design §4 and §5.
-- A default image left in a target container, missing probe or incomplete cleanup prevents a pass.
-- The complete workflow fits 30 minutes, including all build jobs, setup, deploy, the five-class profile,
+* Inputs, preflight, supported releases, source-SHA builds and Solo tarballs follow design §4 and §5.
+* A default image left in a target container, missing probe or incomplete cleanup prevents a pass.
+* The complete workflow fits 30 minutes, including all build jobs, setup, deploy, the five-class profile,
   diagnostics, cleanup and export. Stage caps and the three-minute cleanup reserve are qualified on the target runner.
-- BN candidate + CN branch, CN candidate + BN branch and SDK candidate + CN branch pass using the manifest in
+* BN candidate + CN branch, CN candidate + BN branch and SDK candidate + CN branch pass using the manifest in
   design §4.1. Missing, duplicate, conflicting and unsupported entries fail without release fallback. Results record
   source provenance, artifact hashes and observed identity for every supplied component.
-- The runner follows Solo's class/static-helper conventions; `.mjs` lint includes executable TCK code.
-- Reused actions preserve one cluster owner, isolated context/state, candidate injection and cleanup handoff.
-- Unit tests cover failure attribution and exit codes, including `unknown`. Results are finalized after cleanup.
+* The runner follows Solo's class/static-helper conventions; `.mjs` lint includes executable TCK code.
+* Reused actions preserve one cluster owner, isolated context/state, candidate injection and cleanup handoff.
+* Unit tests cover failure attribution and exit codes, including `unknown`. Results are finalized after cleanup.
 
 ### Co-release and distribution
 
-- Solo's release workflow synchronizes TCK version metadata and includes TCK changes in the Solo release notes.
-- The final publication ref, supported CLI list and exact artifacts pass release verification and negative controls.
-- A newly supported CLI's release-candidate artifact is verified before admission; supported metadata is immutable
+* Solo's release workflow synchronizes TCK version metadata and includes TCK changes in the Solo release notes.
+* The final publication ref, supported CLI list and exact artifacts pass release verification and negative controls.
+* A newly supported CLI's release-candidate artifact is verified before admission; supported metadata is immutable
   at an existing action ref. Published artifacts match the verified source/artifact manifest.
-- Solo's `releases/latest` and `install.sh` retain the complete Solo release assets.
-- `npm pack --dry-run` of Solo excludes `tck/`. The action remains available at `solo/tck@<verified release SHA>`.
-- Publication and migration preserve the independent released-kit compatibility check in design §13.
+* Solo's `releases/latest` and `install.sh` retain the complete Solo release assets.
+* `npm pack --dry-run` of Solo excludes `tck/`. The action remains available at `solo/tck@<verified release SHA>`.
+* Publication and migration preserve the independent released-kit compatibility check in design §13.
 
 ### Short profile and resources
 
-- The profile covers Token, NFT, Crypto, HCS and Smart Contract phases, including assertions, warm-up/cooldown,
+* The profile covers Token, NFT, Crypto, HCS and Smart Contract phases, including assertions, warm-up/cooldown,
   pacing and measurement export. Approximately five minutes of exercise fits inside the complete workflow budget.
-- Missing phases fail. A concise profile that skips phases or a cutoff of the long suite does not qualify.
-- JS SDK lane traffic uses the candidate SDK; other lanes use the kit's pinned probe SDK.
-- Results include phase completion/timing, container timelines and peaks, plus failure diagnostics.
-- OOM kills and post-deploy restarts fail immediately. Memory ceilings activate only after each lane has two weeks
+* Missing phases fail. A concise profile that skips phases or a cutoff of the long suite does not qualify.
+* JS SDK lane traffic uses the candidate SDK; other lanes use the kit's pinned probe SDK.
+* Results include phase completion/timing, container timelines and peaks, plus failure diagnostics.
+* OOM kills and post-deploy restarts fail immediately. Memory ceilings activate only after each lane has two weeks
   of observations, a peak-plus-25% limit and a new verified release pin.
 
 ### Lanes and consumer adoption
 
-- Each lane has a component-reviewed specification and inventory of Solo's assumptions, with source references.
-- Negative controls fail with the expected reasons and stage timings are recorded.
-- Each consumer first runs non-required, then passes the observation and ruleset gates in design §14.
-- JS SDK replaces the dedicated pilot script with the shared lane and validates a released CLI containing #6228.
-- MN runs beside existing acceptance tests, initially in RECORD mode; its six-image build uses one cached Gradle
+* Each lane has a component-reviewed specification and inventory of Solo's assumptions, with source references.
+* Negative controls fail with the expected reasons and stage timings are recorded.
+* Each consumer first runs non-required, then passes the observation and ruleset gates in design §14.
+* JS SDK replaces the dedicated pilot script with the shared lane and validates a released CLI containing #6228.
+* MN runs beside existing acceptance tests, initially in RECORD mode; its six-image build uses one cached Gradle
   invocation before considering a larger runner or a measured runtime exception.
-- CN runs beside MATS and reuses `data/apps` and `data/lib` from the candidate build.
-- BN uses a CN that writes SHA-256 blocks and an MN configured to ingest only from the candidate BN.
-- Relay is deployed through Solo from the candidate image and passes EVM transaction and subscription probes.
+* CN runs beside MATS and reuses `data/apps` and `data/lib` from the candidate build.
+* BN uses a CN that writes SHA-256 blocks and an MN configured to ingest only from the candidate BN.
+* Relay is deployed through Solo from the candidate image and passes EVM transaction and subscription probes.

@@ -5,8 +5,8 @@
 Solo currently ships on Windows only as the npm package `@hiero-ledger/solo`, which requires Node.js ≥ 22.
 Part of epic [#5714](https://github.com/hiero-ledger/solo/issues/5714) (native OS installers, no runtime pre-install required). This document covers:
 
-- the MSYS2 audit for [#5718](https://github.com/hiero-ledger/solo/issues/5718), and
-- the install-mechanism choice that feeds [#5723](https://github.com/hiero-ledger/solo/issues/5723)
+* the MSYS2 audit for [#5718](https://github.com/hiero-ledger/solo/issues/5718), and
+* the install-mechanism choice that feeds [#5723](https://github.com/hiero-ledger/solo/issues/5723)
   (NSIS installer) and the shell-call migration in
   [#5726](https://github.com/hiero-ledger/solo/issues/5726).
 
@@ -17,16 +17,16 @@ PATH block, and runs `solo cache image pull`. See
 
 ## 2. Goals
 
-- Define the minimal set of MSYS2 tools Solo needs on a Windows host, and how they are bundled.
-- Keep every installed file inside Solo's own directory. Nothing is installed globally.
+* Define the minimal set of MSYS2 tools Solo needs on a Windows host, and how they are bundled.
+* Keep every installed file inside Solo's own directory. Nothing is installed globally.
 
 ## 3. Non-Goals
 
-- Building the NSIS installer or the Authenticode signing pipeline (#5723, #5717).
-- Designing `solo upgrade` / `solo uninstall`. Neither command exists yet (§6.3).
-- Migrating existing PowerShell calls to MSYS2 (#5726).
+* Building the NSIS installer or the Authenticode signing pipeline (#5723, #5717).
+* Designing `solo upgrade` / `solo uninstall`. Neither command exists yet (§6.3).
+* Migrating existing PowerShell calls to MSYS2 (#5726).
 
----
+***
 
 ## 4. MSYS2 Audit
 
@@ -79,8 +79,8 @@ The exact dependency list must be confirmed with `pacman -Si zip unzip` and a de
 Today the only hard host-side requirement is ZipCrypto password-protected zip. Two alternatives would cover
 that alone without MSYS2:
 
-- a standalone Info-ZIP `zip.exe` / `unzip.exe` bundled directly, or
-- a Node library with ZipCrypto support, replacing the subprocess calls entirely.
+* a standalone Info-ZIP `zip.exe` / `unzip.exe` bundled directly, or
+* a Node library with ZipCrypto support, replacing the subprocess calls entirely.
 
 We still choose MSYS2, because Solo is expected to need additional external tools on Windows hosts in the
 future. A general package source with a package manager (`pacman`) avoids sourcing, pinning and bundling each tool
@@ -114,7 +114,7 @@ Layout, inside Solo's directory only:
 Solo invokes the tools by full path. It does not add `msys2\usr\bin` to the user's PATH, so it cannot shadow
 other tools. Paths passed to these tools may need conversion (`C:\...` to `/c/...`), which is a risk for #5726.
 
----
+***
 
 ## 5. Install Mechanism Options
 
@@ -148,7 +148,7 @@ cache pull post-install, registers an uninstall entry, and is signed with Authen
 | Offline / air-gapped        | Needs network unless assets are pre-staged                                                | Self-contained                                                              |
 | Time to first release       | Short                                                                                     | Long (certificate, pipeline)                                                |
 
----
+***
 
 ## 6. Decision
 
@@ -162,9 +162,9 @@ certificate from [#5717](https://github.com/hiero-ledger/solo/issues/5717), beca
 
 Add the NSIS installer in #5723 only if one of these appears:
 
-- SmartScreen or antivirus friction blocks adoption of the script.
-- Enterprise or IT-managed deployment is requested.
-- Offline installation is required.
+* SmartScreen or antivirus friction blocks adoption of the script.
+* Enterprise or IT-managed deployment is requested.
+* Offline installation is required.
 
 The script and the installer should share the same inputs: the release assets, `SHA256SUMS` and the pinned MSYS2
 file list. Choosing the script first then costs nothing later.
@@ -204,19 +204,19 @@ script must:
    must match Solo's certificate.
 
 As shipped in #5723, step 2 cannot be a hard requirement yet: the published binary carries no signature until
-#5867 provisions the certificate, so a `Valid` status is reported, a broken one (`HashMismatch`, `NotTrusted`)
+\#5867 provisions the certificate, so a `Valid` status is reported, a broken one (`HashMismatch`, `NotTrusted`)
 aborts, and `NotSigned` only warns. The warning becomes a failure, and the signer subject check is added, in the
 same change that starts signing the binary. Step 1 gates every install in the meantime, with the `SHA256SUMS`
 cosign signature verified as on Linux when cosign happens to be installed (Windows has none by default).
 
 Build constraints from the SEA binary (#5716):
 
-- The SEA payload is injected into the Node executable, so injection must happen **before** signing. Changing
+* The SEA payload is injected into the Node executable, so injection must happen **before** signing. Changing
   the file afterwards invalidates the signature.
-- Use a timestamp server so the signature stays valid after the certificate expires.
-- Sign `install.ps1` last in the release job and mark it `-text` in `.gitattributes`. Any edit after signing,
+* Use a timestamp server so the signature stays valid after the certificate expires.
+* Sign `install.ps1` last in the release job and mark it `-text` in `.gitattributes`. Any edit after signing,
   including a line-ending change, invalidates the signature. Verify it with `Get-AuthenticodeSignature` in CI.
-- EV certificates normally live on a hardware token or cloud signing service, so the CI signing step depends on
+* EV certificates normally live on a hardware token or cloud signing service, so the CI signing step depends on
   what #5717 provisions.
 
 ## 7. NSIS Installer Design (Deferred Option)
@@ -258,18 +258,18 @@ PATH entry and the install directory.
 
 ### 7.4 Runner requirements
 
-- Use a pinned Windows runner image. It is needed for `signtool` and for the install test in any case.
-- Install NSIS during the job with its version pinned. Pin GitHub Actions by commit hash, as the existing Windows
+* Use a pinned Windows runner image. It is needed for `signtool` and for the install test in any case.
+* Install NSIS during the job with its version pinned. Pin GitHub Actions by commit hash, as the existing Windows
   workflow does.
-- A Linux runner with `apt install nsis` can cross-compile, but some plugins are Windows-only and generating a
+* A Linux runner with `apt install nsis` can cross-compile, but some plugins are Windows-only and generating a
   signed uninstaller normally requires running a Windows executable during the build. Linux is therefore not used.
 
 ### 7.5 Notes
 
-- The uninstaller is a separate executable generated at build time, so it needs its own signing step.
-- NSIS owns the Add/Remove Programs entry, so `solo uninstall` and that entry must stay consistent. A machine with
+* The uninstaller is a separate executable generated at build time, so it needs its own signing step.
+* NSIS owns the Add/Remove Programs entry, so `solo uninstall` and that entry must stay consistent. A machine with
   both a script install and an NSIS install must be detected.
-- Sharing inputs with the script path (§6.2) keeps the installer a thin wrapper, not a second install process.
+* Sharing inputs with the script path (§6.2) keeps the installer a thin wrapper, not a second install process.
 
 ## 8. Risks
 

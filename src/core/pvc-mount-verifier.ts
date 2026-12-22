@@ -135,6 +135,13 @@ export class PvcMountVerifier {
     }
 
     for (const [containerName, containerMounts] of mountsByContainerName) {
+      if (!PvcMountVerifier.shouldProbeContainer(pod, containerName)) {
+        this.logger.debug(
+          `PVC mount verification skipping container ${containerName} of ${podName}: init container already completed`,
+        );
+        continue;
+      }
+
       const totalBytesByMountPath: Map<string, number> | undefined = await this.probeContainer(
         namespace,
         context,
@@ -168,6 +175,17 @@ export class PvcMountVerifier {
     }
 
     return findings;
+  }
+
+  /**
+   * Whether a container with PVC mounts should be probed. A run-once init container that already
+   * completed can never be exec'd again ("container not found"), and the exec layer retries that as
+   * a transient failure (30 attempts, ~30s), so skipping it changes no finding. Every other state
+   * (waiting, restarting, no status) is still probed, because the container may start within that
+   * retry window.
+   */
+  private static shouldProbeContainer(pod: Pod, containerName: string): boolean {
+    return !(pod.completedInitContainerNames ?? []).includes(containerName);
   }
 
   /**

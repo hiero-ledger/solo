@@ -23,9 +23,9 @@ file: `.claude/skills/solo-release-notes/release-notes.sh`.
 
 ## When to use
 
-- After the release workflow (`flow-deploy-release-artifact.yaml`) has published a release — the GitHub release
+* After the release workflow (`flow-deploy-release-artifact.yaml`) has published a release — the GitHub release
   for the tag must already exist.
-- To re-generate or refresh the summary of an existing release (the script strips the previous summary first).
+* To re-generate or refresh the summary of an existing release (the script strips the previous summary first).
 
 Do **not** use for: preparing the release PR / README table (`solo-prepare-release`), smoke-testing a release
 candidate (`solo-test-release`), or tagging/publishing (that is the workflow).
@@ -37,10 +37,10 @@ SKILL_DIR=.claude/skills/solo-release-notes
 bash "${SKILL_DIR}/release-notes.sh" gather <tag|latest> --out "<scratchpad>/release-notes-<tag>"
 ```
 
-- `<tag>` defaults to what the user named; use `latest` if they did not name one.
-- The previous tag is the nearest tag reachable from `<tag>^` (correct for both `main` and `release/N.N`
+* `<tag>` defaults to what the user named; use `latest` if they did not name one.
+* The previous tag is the nearest tag reachable from `<tag>^` (correct for both `main` and `release/N.N`
   maintenance lines). Pass `--previous <tag>` only if the user asks for a different range.
-- Output directory contents:
+* Output directory contents:
 
 | File | Content |
 |------|---------|
@@ -68,12 +68,12 @@ Assign each PR exactly one bucket. The `touchesProductCode` flag is only a hint 
 
 Rules:
 
-- **Net out reverts — against the source, not the titles.** A PR titled `Revert "<title>"` may be a partial revert
+* **Net out reverts — against the source, not the titles.** A PR titled `Revert "<title>"` may be a partial revert
   or a rework. Check what exists at `<tag>` (`git grep <flag|env var|symbol> <tag> -- src`): if nothing of the
   original survives, drop both PRs; otherwise describe only the final state and cite both PRs.
-- A `fix:` that only touches tests or CI is Internal even though semantic-release lists it under Bug Fixes.
-- A `feat:` that only affects CI (e.g. image cache export for workflows) is Internal.
-- Merge PRs that deliver one user-visible outcome into a single bullet citing all of them.
+* A `fix:` that only touches tests or CI is Internal even though semantic-release lists it under Bug Fixes.
+* A `feat:` that only affects CI (e.g. image cache export for workflows) is Internal.
+* Merge PRs that deliver one user-visible outcome into a single bullet citing all of them.
 
 ## Step 3 — Hunt for breaking changes
 
@@ -86,19 +86,19 @@ listing it.
    "not tested", "Known limitations", and "Existing deployments" sections, which often contain the real caveat
    (e.g. "the schema upgrade is one-way", "not remembered: pass it again on every upgrade").
 3. `signals.md`:
-   - **Flags:** a removed `name: '…'` line with no matching re-add = removed flag (breaking). A changed
+   * **Flags:** a removed `name: '…'` line with no matching re-add = removed flag (breaking). A changed
      `defaultValue` = behaviour change (breaking if users must pass a flag to keep the old behaviour; otherwise an
      upgrade note). A new flag is a feature if its default keeps the previous behaviour — confirm in the PR
      description or the code that consumes it — and an upgrade note if it does not.
-   - **Command definitions:** removed/renamed command, subcommand, or operation = breaking.
-   - **Schema migrations:** each new `remote-config-vN-migration.ts` / local config migration = upgrade note:
+   * **Command definitions:** removed/renamed command, subcommand, or operation = breaking.
+   * **Schema migrations:** each new `remote-config-vN-migration.ts` / local config migration = upgrade note:
      "deployments are migrated automatically on first use; Solo CLIs older than this release can no longer manage
      them".
-   - **Removed files under `src/commands`:** check what command they backed.
-   - **`env.md`:** removed variables = breaking; new variables = feature (if user-facing).
-   - **`package.json` engines** raised = breaking. Runtime dependency changes are not user-facing unless they
+   * **Removed files under `src/commands`:** check what command they backed.
+   * **`env.md`:** removed variables = breaking; new variables = feature (if user-facing).
+   * **`package.json` engines** raised = breaking. Runtime dependency changes are not user-facing unless they
      change behaviour.
-   - **`version.ts`:** a consensus node minor bump is normal; mention it under Component Versions. A
+   * **`version.ts`:** a consensus node minor bump is normal; mention it under Component Versions. A
      `KUBECTL_VERSION` bump raises the documented minimum Kubernetes version → upgrade note.
 
 If nothing qualifies, leave the Breaking Changes section out entirely — no heading and no "none" line.
@@ -142,22 +142,22 @@ section, Breaking Changes included, when it would be empty.
 
 Writing rules:
 
-- **Audience is Solo users** (developers and CI operators running networks), not Solo maintainers. Describe
+* **Audience is Solo users** (developers and CI operators running networks), not Solo maintainers. Describe
   outcomes, not class names — "remote config now records the ledger shard and realm", not "adds `LedgerSchema`".
-- **Every bullet cites at least one PR number** as `(#1234)`; GitHub links them automatically. Never describe
+* **Every bullet cites at least one PR number** as `(#1234)`; GitHub links them automatically. Never describe
   anything not grounded in a PR description or diff — if unsure what a PR does, read its diff.
-- Use exact command, flag, and env var names in backticks, verified against the source at `<tag>`
+* Use exact command, flag, and env var names in backticks, verified against the source at `<tag>`
   (`git show <tag>:src/commands/flags.ts`). Use the current command structure (e.g. `solo consensus network deploy`),
   checked against `src/commands/command-definitions/`.
-- Present tense, active voice, one sentence per bullet where possible. No marketing language, no emoji other than
+* Present tense, active voice, one sentence per bullet where possible. No marketing language, no emoji other than
   the ⚠️ heading.
-- Group What's New by component (Consensus Node, Mirror Node, Block Node, Relay, Explorer, One-Shot, Installers,
+* Group What's New by component (Consensus Node, Mirror Node, Block Node, Relay, Explorer, One-Shot, Installers,
   Configuration…) only when there are 4+ features; otherwise a flat list.
-- Notable Fixes: at most ~10 bullets; prefer fixes to deploy/upgrade failures, data loss, and platform support.
-- Component Versions: only components whose default changed in `version.ts`; use non-`EDGE` constants.
-- Compute the internal-change count, don't estimate it: `jq length prs.json` minus the number of distinct PR
+* Notable Fixes: at most ~10 bullets; prefer fixes to deploy/upgrade failures, data loss, and platform support.
+* Component Versions: only components whose default changed in `version.ts`; use non-`EDGE` constants.
+* Compute the internal-change count, don't estimate it: `jq length prs.json` minus the number of distinct PR
   numbers cited in the summary (`grep -oE '#[0-9]{4,}' summary.md | sort -u | wc -l`).
-- Do not repeat the full changelog and do not add a "Full Changelog" heading — the script adds it.
+* Do not repeat the full changelog and do not add a "Full Changelog" heading — the script adds it.
 
 ## Step 5 — Assemble
 
@@ -176,9 +176,9 @@ that it follows under `## Full Changelog`.
 
 After the notes, list separately so the user can judge the calls you made:
 
-- each breaking change / upgrade note with the evidence you used (diff path or PR quote),
-- PRs you excluded as Internal that touch product code, so they can override the call,
-- reverted PRs you netted out or merged into a final-state bullet.
+* each breaking change / upgrade note with the evidence you used (diff path or PR quote),
+* PRs you excluded as Internal that touch product code, so they can override the call,
+* reverted PRs you netted out or merged into a final-state bullet.
 
 Then ask the user whether they want any edits, and **end the turn** to wait for the answer. Edits are free-form, so
 ask in plain text rather than with a multiple-choice question.
@@ -224,16 +224,16 @@ gh release view "<tag>" --repo hiero-ledger/solo --json url,body --jq '.url, (.b
 
 ### MUST
 
-- Run `gather` against the published release; stop if `gh release view <tag>` fails (release not published yet).
-- Confirm every breaking change and upgrade note against the actual diff.
-- Cite PR numbers on every bullet; net out reverted PRs.
-- Keep the semantic-release changelog below the summary byte-for-byte (the `assemble` step guarantees this).
-- Print the full summary and ask for edits before asking to publish; loop until the user has no more edits.
-- Get a separate, explicit final confirmation (AskUserQuestion naming the tag) before `gh release edit`.
+* Run `gather` against the published release; stop if `gh release view <tag>` fails (release not published yet).
+* Confirm every breaking change and upgrade note against the actual diff.
+* Cite PR numbers on every bullet; net out reverted PRs.
+* Keep the semantic-release changelog below the summary byte-for-byte (the `assemble` step guarantees this).
+* Print the full summary and ask for edits before asking to publish; loop until the user has no more edits.
+* Get a separate, explicit final confirmation (AskUserQuestion naming the tag) before `gh release edit`.
 
 ### MUST NOT
 
-- Edit `CHANGELOG`/`README`/source files or create commits — this skill only edits the GitHub release body.
-- Invent features, flags, or migration steps not present in the diff.
-- List CI-only, test-only, or reverted changes as features or fixes.
-- Use `gh release edit --notes "<text>"` with inline text (shell quoting mangles markdown); always `--notes-file`.
+* Edit `CHANGELOG`/`README`/source files or create commits — this skill only edits the GitHub release body.
+* Invent features, flags, or migration steps not present in the diff.
+* List CI-only, test-only, or reverted changes as features or fixes.
+* Use `gh release edit --notes "<text>"` with inline text (shell quoting mangles markdown); always `--notes-file`.
