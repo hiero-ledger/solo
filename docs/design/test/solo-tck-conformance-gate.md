@@ -503,11 +503,12 @@ silently introduce a separate load-generator pod or bypass the candidate SDK. Re
 
 * Sample container memory and CPU through the run; record profile revision, actual phase times, per-container peaks
   and the captured measurements. The source workflow's exports are a starting point, not data already captured here.
-* Memory ceilings remain report-only initially. After two weeks of each lane's `main` runs, use its highest observed
-  peak plus 25%, reviewed by the component team and shipped at a new verified pin. Compare phase-aligned short-profile
-  data with the perf measurements; a single five-minute offset from the long run is not a valid reference.
-* After ceiling activation, exceeding one fails the run. CPU stays report-only. OOM/restart failures do not wait for
-  the two-week observation or for a ceiling decision.
+* Each lane's memory ceilings are its highest observed peak plus 25%, from the lane's runs before the rollout
+  (the lane development runs, a release verification dry run and the first nightly with every lane), and each lane
+  spec lists its sources. A changed ceiling ships at a new verified pin. Compare phase-aligned short-profile data with
+  the perf measurements; a single five-minute offset from the long run is not a valid reference.
+* Exceeding a ceiling fails the run. CPU stays report-only. OOM and restart failures fail the run whatever the
+  ceiling.
 
 Resource limits remain Solo's defaults; callers cannot raise them. A released component that cannot run within
 those defaults on the CI runner needs a Solo fix before the lane becomes required. Prior local arm64 MN OOMs are

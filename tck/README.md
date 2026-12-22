@@ -5,6 +5,8 @@ through Solo with Falcon and proves it is the one running and serving the networ
 candidate SDK inside Solo, deploys CN and MN, and uses the same SDK as a client. It reuses the package-identity and
 account/transaction scenarios from [SDK pilot #4537](https://github.com/hiero-ledger/hiero-sdk-js/pull/4537).
 
+To add a lane to your component's CI, start with the [user guide](GUIDE.md).
+
 | Lane | Candidate inputs | Topology | Spec |
 | --- | --- | --- | --- |
 | `js-sdk` | `candidate-packages` | CN, MN | [js-sdk](specs/js-sdk.md), [assumptions](specs/js-sdk-assumptions.md) |
@@ -169,8 +171,9 @@ See [the lane spec](specs/js-sdk.md) and [the SDK assumptions exercised](specs/j
 * P4 watches pods from deployment onward, rejects OOMs, crashes, definitive image failures, and any post-deploy
   restart/replacement or non-Ready pod. Deployment ends once Solo returns, every pod is Ready and every Deployment and
   StatefulSet rollout has finished (Solo returns before some of these), or three minutes later. Container CPU/memory
-  peaks are sampled every 15 seconds after deployment.
-  Missing metrics are reported explicitly; CPU and memory ceilings remain report-only.
+  peaks are sampled every 15 seconds after deployment. A candidate container whose memory peak exceeds its lane's
+  ceiling fails P4 as `candidate`; each lane spec lists its ceilings. CPU peaks are only reported, and missing metrics
+  are reported explicitly rather than failed.
 
 One 20-minute deadline covers the kit. Test stages stop by minute 17, reserving three minutes for diagnostics,
 cleanup and results. Inner limits are setup/install 3 minutes, deploy 8, probes 3, load 3. Commands have absolute
