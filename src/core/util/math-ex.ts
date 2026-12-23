@@ -22,8 +22,10 @@ export class MathEx {
    * @throws ArithmeticError if the result overflows a long integer
    */
   public static addExact(x: number, y: number): number {
-    const r = Math.trunc(x) + Math.trunc(y);
-    if (((x ^ r) & (y ^ r)) < 0 || !Number.isSafeInteger(r)) {
+    const tx = Math.trunc(x);
+    const ty = Math.trunc(y);
+    const r = tx + ty;
+    if (!Number.isSafeInteger(tx) || !Number.isSafeInteger(ty) || !Number.isSafeInteger(r)) {
       throw new ArithmeticError('Addition overflows a long integer');
     }
     return r;
@@ -38,8 +40,10 @@ export class MathEx {
    * @throws ArithmeticError if the result overflows a long integer
    */
   public static subtractExact(x: number, y: number): number {
-    const r = Math.trunc(x) - Math.trunc(y);
-    if (((x ^ y) & (x ^ r)) < 0 || !Number.isSafeInteger(r)) {
+    const tx = Math.trunc(x);
+    const ty = Math.trunc(y);
+    const r = tx - ty;
+    if (!Number.isSafeInteger(tx) || !Number.isSafeInteger(ty) || !Number.isSafeInteger(r)) {
       throw new ArithmeticError('Subtraction overflows a long integer');
     }
     return r;

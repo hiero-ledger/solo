@@ -11,6 +11,8 @@ describe('MathEx', (): void => {
     testLongExactTwice(1, 1);
     testLongExactTwice(1, -1);
     testLongExactTwice(1000, 2000);
+    testLongExactTwice(1_500_000_000, 1_500_000_000);
+    testLongExactTwice(1_500_000_000, -1_500_000_000);
 
     testLongExactTwice(Number.MIN_SAFE_INTEGER, Number.MIN_SAFE_INTEGER);
     testLongExactTwice(Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
