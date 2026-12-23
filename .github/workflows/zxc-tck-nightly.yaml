@@ -27,10 +27,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The lanes the pinned kit implements. Add a lane here when the pin moves to a release that has it.
+        # The lanes the pinned kit implements. Add a lane here when the pin moves to a release that has it. The solo
+        # lane runs in tck-solo-compatibility.yaml, on the PR that changes Solo.
         lane:
           - js-sdk
           - mirror-node
+          - relay
+          - block-node
+          - consensus-node
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -61,7 +65,7 @@ jobs:
 
       - name: Run the Released Kit
         # The kit builds Solo from this commit. Pinned and bumped like any caller's kit ref.
-        uses: hiero-ledger/solo/tck@dd7e2a28265952901794081f99f9092889a84ab2 # v0.101.0
+        uses: hiero-ledger/solo/tck@4d310b2740395c0bcfde8035665bbec064a512c4 # v0.102.0
         with:
           component: ${{ matrix.lane }}
           candidate-packages: ${{ steps.candidate.outputs.candidate-packages }}
@@ -69,6 +73,7 @@ jobs:
           candidate-image: ${{ steps.candidate.outputs.candidate-image }}
           candidate-archive: ${{ steps.candidate.outputs.candidate-archive }}
           candidate-chart-dir: ${{ steps.candidate.outputs.candidate-chart-dir }}
+          candidate-build-path: ${{ steps.candidate.outputs.candidate-build-path }}
           solo-version: ${{ github.sha }}
 
   kit:
