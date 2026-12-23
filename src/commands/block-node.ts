@@ -9,6 +9,7 @@ import {
   withTimeout,
 } from '../core/helpers.js';
 import * as constants from '../core/constants.js';
+import {LISTR_DEFAULT_OPTIONS} from '../core/task-list/listr-options.js';
 import {UserInput} from '../core/user-input.js';
 import {BaseCommand} from './base.js';
 import {Flags as flags} from './flags.js';
@@ -931,7 +932,7 @@ export class BlockNodeCommand extends BaseCommand {
           subTasks.push(this.updateConsensusNodesPostGenesis());
         }
 
-        return task.newListr(subTasks, constants.LISTR_DEFAULT_OPTIONS.DEFAULT);
+        return task.newListr(subTasks, LISTR_DEFAULT_OPTIONS.DEFAULT);
       },
     };
   }
@@ -970,7 +971,7 @@ export class BlockNodeCommand extends BaseCommand {
           subTasks.push(this.updateConsensusNodesPostGenesisForExternal());
         }
 
-        return task.newListr(subTasks, constants.LISTR_DEFAULT_OPTIONS.DEFAULT);
+        return task.newListr(subTasks, LISTR_DEFAULT_OPTIONS.DEFAULT);
       },
     };
   }
@@ -1175,7 +1176,7 @@ export class BlockNodeCommand extends BaseCommand {
         this.handleConsensusNodeUpdating(),
         this.emitBlockNodeDeployed(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'block node add',
     );
@@ -1280,7 +1281,7 @@ export class BlockNodeCommand extends BaseCommand {
         this.checkBlockNodePeerHostAliasesPatchForDestroy(),
         this.rebuildBlockNodesJsonForConsensusNodes(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'block node destroy',
     );
@@ -1406,7 +1407,7 @@ export class BlockNodeCommand extends BaseCommand {
         },
         this.downloadBlockNodeJavaFlightRecorderLogs(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'block node collect-jfr',
     );
@@ -1644,7 +1645,7 @@ export class BlockNodeCommand extends BaseCommand {
             this.getLivenessCheckPortNumber(config.upgradeVersion, config.componentImage, config.componentImageArchive),
         ),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'block node upgrade',
     );
@@ -1736,7 +1737,7 @@ export class BlockNodeCommand extends BaseCommand {
         this.addExternalBlockNodeComponent(),
         this.handleConsensusNodeUpdatingForExternalBlockNode(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'block node add-external',
     );
@@ -1810,7 +1811,7 @@ export class BlockNodeCommand extends BaseCommand {
         this.removeExternalBlockNodeComponent(),
         this.rebuildBlockNodesJsonForConsensusNodes(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'block node delete-external',
     );

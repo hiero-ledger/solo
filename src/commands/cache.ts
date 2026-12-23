@@ -3,6 +3,7 @@
 import {SoloErrors} from '../core/errors/solo-errors.js';
 import {SoloError} from '../core/errors/solo-error.js';
 import * as constants from '../core/constants.js';
+import {LISTR_DEFAULT_OPTIONS, LISTR_DEFAULT_RENDERER_COLLAPSABLE_OPTIONS} from '../core/task-list/listr-options.js';
 import {BaseCommand} from './base.js';
 import {Flags as flags} from './flags.js';
 import {type AnyListrContext, type ArgvStruct} from '../types/aliases.js';
@@ -225,7 +226,7 @@ export class CacheCommand extends BaseCommand {
         this.recordImageCacheWarmUp(),
         this.showUserMessages(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'cache image pull',
     );
@@ -276,7 +277,7 @@ export class CacheCommand extends BaseCommand {
         this.loadImagesIntoCluster(),
         this.showUserMessages(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'cache image load',
     );
@@ -321,7 +322,7 @@ export class CacheCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'cache image list',
     );
@@ -361,7 +362,7 @@ export class CacheCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'cache image clear',
     );
@@ -385,7 +386,7 @@ export class CacheCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'cache image prune',
     );
@@ -519,7 +520,7 @@ export class CacheCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'cache image status',
     );
@@ -555,7 +556,7 @@ export class CacheCommand extends BaseCommand {
         this.pullAndCacheHelmCharts(),
         this.showUserMessages(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'cache chart pull',
     );
@@ -590,7 +591,7 @@ export class CacheCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'cache chart list',
     );
@@ -610,7 +611,7 @@ export class CacheCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'cache chart clear',
     );
@@ -630,7 +631,7 @@ export class CacheCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'cache chart prune',
     );
@@ -687,7 +688,7 @@ export class CacheCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'cache chart status',
     );
@@ -702,10 +703,7 @@ export class CacheCommand extends BaseCommand {
     return {
       title: 'Pull and cache helm charts',
       task: async ({config: {helmChartCacheHandler}}, task): Promise<SoloListr<AnyListrContext>> => {
-        return task.newListr(
-          await helmChartCacheHandler.pull(),
-          constants.LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY_COLLAPSABLE,
-        );
+        return task.newListr(await helmChartCacheHandler.pull(), LISTR_DEFAULT_OPTIONS.WITH_CONCURRENCY_COLLAPSABLE);
       },
     };
   }
@@ -715,7 +713,7 @@ export class CacheCommand extends BaseCommand {
       title: 'Pull and cache container images',
       task: async ({config: {imageCacheHandler}}, task): Promise<SoloListr<AnyListrContext>> => {
         return task.newListr(await imageCacheHandler.pull(), {
-          ...constants.LISTR_DEFAULT_RENDERER_COLLAPSABLE_OPTIONS,
+          ...LISTR_DEFAULT_RENDERER_COLLAPSABLE_OPTIONS,
           concurrent: constants.CACHE_IMAGE_MAX_CONCURRENCY,
         });
       },
@@ -744,7 +742,7 @@ export class CacheCommand extends BaseCommand {
         // Load images concurrently, bounded to avoid saturating local disk during ctr import, and
         // keep each step visible after it completes.
         return task.newListr(subTasks, {
-          ...constants.LISTR_DEFAULT_RENDERER_COLLAPSABLE_OPTIONS,
+          ...LISTR_DEFAULT_RENDERER_COLLAPSABLE_OPTIONS,
           concurrent: constants.CACHE_IMAGE_MAX_CONCURRENCY,
         });
       },
