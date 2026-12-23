@@ -27,9 +27,9 @@ export interface ConfigSource extends ConfigAccessor {
   readonly prefix?: string;
 
   /**
-   * The backend that is used to read and write configuration data.
+   * The backend that reads or writes configuration data for storage-backed sources.
    */
-  readonly backend: StorageBackend;
+  readonly backend?: StorageBackend;
 
   /**
    * Loads the configuration data from the configuration source.

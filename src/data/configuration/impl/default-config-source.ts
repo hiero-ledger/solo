@@ -1,20 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {type ObjectMapper} from '../../mapper/api/object-mapper.js';
-import {LayeredModelConfigSource} from './layered-model-config-source.js';
-import {type SchemaDefinition} from '../../schema/migration/api/schema-definition.js';
-import {YamlFileStorageBackend} from '../../backend/impl/yaml-file-storage-backend.js';
+import {LayeredConfigSource} from './layered-config-source.js';
 import {type Refreshable} from '../spi/refreshable.js';
 
-/**
- * A {@link ConfigSource} that reads default configuration data from its YAML file backend.
- */
-export class DefaultConfigSource<T extends object> extends LayeredModelConfigSource<T> implements Refreshable {
-  private readonly data: Map<string, string>;
-
-  public constructor(fileName: string, basePath: string, schema: SchemaDefinition<T>, mapper: ObjectMapper) {
-    super(fileName, schema, new YamlFileStorageBackend(basePath), mapper);
-    this.data = new Map<string, string>();
+/** Built-in defaults contributed by a Solo module. */
+export abstract class DefaultConfigSource extends LayeredConfigSource implements Refreshable {
+  public constructor(mapper: ObjectMapper) {
+    super(undefined, mapper);
   }
 
   public get name(): string {
@@ -28,4 +21,10 @@ export class DefaultConfigSource<T extends object> extends LayeredModelConfigSou
   public async refresh(): Promise<void> {
     await this.load();
   }
+
+  public async load(): Promise<void> {
+    this.loadProperties(await this.defaults(), (): string => `Defaults from '${this.name}'`);
+  }
+
+  protected abstract defaults(): object | Promise<object>;
 }

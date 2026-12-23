@@ -15,7 +15,7 @@ import {EnvironmentAliasRegistry} from '../schema/decorators/environment-alias-r
  * otherwise read as *on*.
  *
  * <p>Applied by every {@link ConfigSource} that flattens into a {@link Forest}, so a value means the same
- * thing whether it was set in the environment, in a bundled {@code resources/config} file, or in the
+ * thing whether it was set in the environment, in bundled defaults, or in the
  * operator's own {@code ~/.solo/solo-config.yaml}.
  */
 export class DeclaredTypeCoercer {
