@@ -116,7 +116,10 @@ export class K8ClientPods extends K8ClientBase implements Pods {
   private static readonly REGISTRY_TRUST_PATTERNS: ReadonlyArray<RegExp> = [
     /certificate signed by unknown authority/i,
     /tls: failed to verify certificate/i,
-    /proxyconnect tcp/i,
+    // Only the deterministic case: a host proxy on loopback leaking into the Kind node, where nothing
+    // will ever listen. A broad /proxyconnect tcp/ would also catch recoverable proxy i/o timeouts and
+    // DNS failures and fail them on the first poll.
+    /proxyconnect tcp: dial tcp (?:127\.\d+\.\d+\.\d+|\[::1\]):\d+: connect: connection refused/i,
     /server gave HTTP response to HTTPS client/i,
   ];
 

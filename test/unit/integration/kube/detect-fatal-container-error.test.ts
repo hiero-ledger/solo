@@ -330,6 +330,8 @@ describe('detectFatalContainerError', (): void => {
       'Get "https://ghcr.io/v2/": dial tcp: lookup ghcr.io: no such host',
       'Get "https://ghcr.io/v2/": net/http: TLS handshake timeout',
       'Get "https://ghcr.io/v2/": dial tcp 140.82.121.33:443: i/o timeout',
+      'Get "https://ghcr.io/v2/": proxyconnect tcp: dial tcp 10.0.0.1:3128: i/o timeout',
+      'Get "https://ghcr.io/v2/": proxyconnect tcp: dial tcp: lookup proxy.corp: no such host',
     ]) {
       it(`leaves a transient pull failure recoverable: ${message.slice(0, 48)}…`, (): void => {
         const pod: Pod = buildPod([buildWaiting('test-container', 'ImagePullBackOff', message)]);
