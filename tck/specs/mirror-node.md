@@ -12,7 +12,9 @@ One consensus node (Solo's default, or a branch-built one from `companion-builds
 Solo's default Explorer, deployed by `solo one-shot falcon deploy`. The Relay, the block node, the mirror monitor and
 the pinger are off: the pinger goes off through the `mirrorNode` section key `--pinger: false`, because a PR chart's
 pinger image exists in no registry, and Solo turns the monitor off with it. Resource limits are Solo's defaults;
-for the JVM build that `dockerBuild` produces, those are Solo's JVM limits.
+for the JVM build that `dockerBuild` produces, those are Solo's JVM limits. Solo has applied them to a JVM build only
+since 0.101.0 (#6504); an older release gives its modules the native images' limits, and they are OOMKilled, so the
+lane requires Solo 0.101.0 or later.
 
 The lane runs in **RECORD mode**: with no block node the importer ingests the record stream files the consensus node
 uploads to Solo's MinIO bucket, so P6 can only pass if the candidate's record-stream ingestion works. BLOCK mode, in
@@ -26,7 +28,7 @@ own installation. It is pinned by the Solo version, not chosen by the caller.
 
 | Probe | Scenario and pass condition |
 | --- | --- |
-| P1 | Before any cluster exists: the lane's inputs are present and no other lane's input is set; `candidate-version` is semver; the image is a tagged prefix whose tag equals the version; the archive's `manifest.json` lists all six module images; the chart folder holds `hedera-mirror/Chart.yaml`; no `mirror-node-version` override; Solo selection and any `companion-builds` manifest are valid. Any rejection exits 2. |
+| P1 | Before any cluster exists: the lane's inputs are present and no other lane's input is set; `candidate-version` is semver; the image is a tagged prefix whose tag equals the version; the archive's `manifest.json` lists all six module images; the chart folder holds `hedera-mirror/Chart.yaml`; no `mirror-node-version` override; Solo selection and any `companion-builds` manifest are valid, and a Solo release is 0.101.0 or later. Any rejection exits 2. |
 | P2 | Falcon deploy returns zero within eight minutes. Deployment and namespace are `solo-tck`. |
 | P3 | Each module's pods are found by the `app.kubernetes.io/component` label its chart sets, so every replica is checked whatever image it runs: each application container of every replica, and every Ready container running a Mirror Node module image, runs the candidate's image with `imagePullPolicy: Never`. Each of `importer`, `grpc`, `rest`, `rest-java` and `web3` has one running, Ready application container; an init container or one that has exited does not count. The monitor is not deployed. The result records each container's image ID and that the monitor is not running. Every branch-built companion passes its own identity check. |
 | P4 | As in every lane: no OOM kill, definitive image failure or crash loop at any time; no restart, replacement or NotReady pod from the end of the deploy to the end of the run; no candidate container's memory peak above its [ceiling](#memory-ceilings). |

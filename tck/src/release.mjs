@@ -9,7 +9,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {isDeepStrictEqual, parseArgs} from 'node:util';
 import {MIRROR_NODE_MODULES} from './companions.mjs';
-import {LANES, LIMITS} from './contract.mjs';
+import {Contract, LANES, LIMITS} from './contract.mjs';
 import {Processes} from './process.mjs';
 
 const kit = fileURLToPath(new URL('..', import.meta.url));
@@ -183,6 +183,10 @@ export class Release {
     },
   ];
 
+  // The lanes a Solo release is verified in. Each installs that release, so the solo lane, whose candidate is a Solo
+  // build, would test it again: it gates Solo pull requests instead (design §13).
+  static LANES = Object.keys(LANES).filter(lane => lane !== 'solo');
+
   // What each component lane verifies a Solo release with: the component release that Solo release pins in version.ts,
   // as its project published it, so no candidate is retagged (§6.4 step 2). An image lane checks out the release tag for
   // its chart folder and saves `images` (default: `image`); `image` is the reference the lane is given.
@@ -209,11 +213,6 @@ export class Release {
   // A failed linux-x64 binary already fails the installer job; these prove the Solo release kept its own assets.
   static ASSETS = ['install.sh', 'SHA256SUMS', 'solo-linux-x64'];
 
-  static compare(left, right) {
-    const [a, b] = [left, right].map(version => version.split('-', 1)[0].split('.').map(Number));
-    return a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || Number(right.includes('-')) - Number(left.includes('-'));
-  }
-
   // Solo's support window: README "Current Releases" rows whose end of support has not passed.
   static window(readme, today) {
     const section = /^### Current Releases\n([\s\S]*?)(?=^#)/m.exec(`${readme}\n#`)?.[1] ?? '';
@@ -230,10 +229,10 @@ export class Release {
     return new Set(versions);
   }
 
-  // Which Solo releases this kit must pass with before it ships, each in every lane: the supported releases still in
-  // the window, and the release being cut, built from the verified commit. A prerelease is verified against the list
-  // but never admitted.
-  static plan(policy, {version, commit, readme, today, lanes = Object.keys(LANES)}) {
+  // Which Solo releases this kit must pass with before it ships, each in every lane it supports: the supported releases
+  // still in the window, and the release being cut, built from the verified commit. A prerelease is verified against
+  // the list but never admitted.
+  static plan(policy, {version, commit, readme, today, lanes = Release.LANES}) {
     if (!VERSION.test(version)) {
       throw new Error(`Invalid release version: ${version}`);
     }
@@ -248,9 +247,22 @@ export class Release {
       releases.push({solo: version, source: 'release'});
     }
     const entries = releases
-      .toSorted((left, right) => Release.compare(right.solo, left.solo))
-      .flatMap(release => lanes.map(lane => ({...release, lane})));
+      .toSorted((left, right) => Contract.compare(right.solo, left.solo))
+      .flatMap(release => Release.supportedLanes(release.solo, lanes).map(lane => ({...release, lane})));
     return {version, commit, entries, controls: Release.DEPLOY_CONTROLS.map(control => control.id)};
+  }
+
+  // The lanes that verify the kit with a Solo release: each of the given lanes that release supports.
+  static supportedLanes(solo, lanes = Release.LANES) {
+    return lanes.filter(lane => Contract.supports(lane, solo));
+  }
+
+  // The kit-development runs: each supported release in every lane it supports, the solo lane included, whose
+  // candidate is that release itself.
+  static development(policy) {
+    return policy.supported.flatMap(solo =>
+      Release.supportedLanes(solo, Object.keys(LANES)).map(lane => ({solo, lane})),
+    );
   }
 
   static #matches(result, entry, commit) {
@@ -487,7 +499,7 @@ export class Release {
       return ['--candidate-version', version, '--candidate-build-path', path.join(directory, 'build', 'data')];
     }
     if (!Release.COMPONENTS[lane]?.image) {
-      throw new Error(`Unknown lane ${lane}; expected ${Object.keys(LANES).join(', ')}`);
+      throw new Error(`Unknown lane ${lane}; expected ${Release.LANES.join(', ')}`);
     }
     return [
       '--candidate-version',
@@ -607,8 +619,8 @@ export class Release {
   // `arguments.json` in the same folder and, in a workflow, to the step's outputs.
   static async #candidate(values) {
     const lane = values.lane;
-    if (!Object.hasOwn(LANES, lane ?? '')) {
-      throw new Error(`Unknown lane ${lane}; expected ${Object.keys(LANES).join(', ')}`);
+    if (!Release.LANES.includes(lane)) {
+      throw new Error(`Unknown lane ${lane}; expected ${Release.LANES.join(', ')}`);
     }
     if (Boolean(values.checkout) === Boolean(values.solo)) {
       throw new Error('Give exactly one of --checkout and --solo');
@@ -784,6 +796,12 @@ export class Release {
         console.log(
           `Solo TCK release: verify ${plan.entries.map(entry => entry.solo).join(', ') || 'no Solo release'}`,
         );
+        break;
+      }
+      case 'development': {
+        const runs = Release.development(JSON.parse(readFileSync(path.join(kit, 'solo-versions.json'), 'utf8')));
+        writeFileSync(values.out, `${JSON.stringify(runs)}\n`);
+        console.log(`Solo TCK release: ${runs.map(run => `${run.lane} with Solo ${run.solo}`).join(', ') || 'no run'}`);
         break;
       }
       case 'candidate': {

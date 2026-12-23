@@ -382,8 +382,9 @@ test('a candidate container above its memory ceiling fails as the candidate; com
 });
 
 test('every lane whose candidate runs in a container has a memory ceiling for it', () => {
+  // An installed candidate (js-sdk, solo) is an npm package in the kit, so no container runs it.
   for (const [lane, definition] of Object.entries(LANES)) {
-    assert.equal(Object.keys(definition.memoryCeilings ?? {}).length > 0, lane !== 'js-sdk', lane);
+    assert.equal(Object.keys(definition.memoryCeilings ?? {}).length > 0, !definition.installed, lane);
   }
 });
 

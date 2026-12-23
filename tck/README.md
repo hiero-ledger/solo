@@ -14,9 +14,11 @@ To add a lane to your component's CI, start with the [user guide](GUIDE.md).
 | `relay` | `candidate-version`, `candidate-image`, `candidate-archive`, `candidate-chart-dir` | CN, MN, the candidate Relay with its WebSocket server | [relay](specs/relay.md), [assumptions](specs/relay-assumptions.md) |
 | `block-node` | `candidate-version`, `candidate-image` (the `-solo-dev` image), `candidate-archive`, `candidate-chart-dir` | CN, the candidate BN, MN in BLOCK mode reading only from it | [block-node](specs/block-node.md), [assumptions](specs/block-node-assumptions.md) |
 | `consensus-node` | `candidate-version`, `candidate-build-path` (the built `data` folder) | the candidate CN, MN in RECORD mode | [consensus-node](specs/consensus-node.md), [assumptions](specs/consensus-node-assumptions.md) |
+| `solo` | `candidate-solo` (an `npm pack` tarball of a Solo build) | the candidate Solo's default CN and MN | [solo](specs/solo.md), [assumptions](specs/solo-assumptions.md) |
 
 Each lane rejects another lane's candidate inputs, an override of its own component's version, and an override of a
-component it does not deploy.
+component it does not deploy. The `solo` lane runs Solo's own compatibility check (design §13): its candidate is the
+Solo under test, so it takes no `solo-version` and no component override.
 
 This is separate from the SDK conformance TCK. No qualified kit release, supported Solo release, Linux acceptance,
 or caller migration is claimed.
@@ -130,10 +132,12 @@ design §6.3 and §6.4). `src/release.mjs` holds each step:
    already in `supported` that is still in Solo's support window (README "Current Releases"). A release outside the
    window leaves the list. A release that was never supported is not added; only a release that is being cut can join.
    A prerelease is verified against the list but never joins it.
-2. Each planned release runs every implemented lane. `candidate` prepares each lane's candidate from what that Solo
-   release pins: the SDK in its `package.json`, and the consensus node, mirror node, relay and block node releases in
-   its `version.ts`, as their projects published them (the release build, images and release-tag chart folder), so no
-   candidate is retagged.
+2. Each planned release runs every implemented lane it supports but `solo`, which would test the same release again:
+   every lane already installs it. A lane can name the first Solo release it passes with (the mirror-node lane needs
+   0.101.0), and the kit rejects an older one with exit 2 `invalid`. `candidate` prepares each lane's candidate from
+   what that Solo release pins: the SDK in its `package.json`, and the consensus node, mirror node, relay and block
+   node releases in its `version.ts`, as their projects published them (the release build, images and release-tag
+   chart folder), so no candidate is retagged.
 3. `controls` runs the negative controls of the implemented lanes, each of which must fail with its expected exit code,
    reason and error. Most controls exit 2 `invalid`, so the error is what proves a control hit the rejection it names.
    Today these are an unsupported Solo version, a missing branch-companion manifest or artifact, an override of the
@@ -154,6 +158,48 @@ design §6.3 and §6.4). `src/release.mjs` holds each step:
    assets and `releases/latest`.
 
 Run the workflow by hand (`workflow_dispatch` with the version being released) to verify without releasing.
+
+## Changing Solo and the kit
+
+Two checks keep Solo and the kit honest with each other (design §13). Each changes one side and holds the other at a
+release:
+
+| Check | Workflow | Runs on | Kit | Solo |
+| --- | --- | --- | --- | --- |
+| Solo compatibility | `tck-solo-compatibility.yaml` | PRs that change `src/`, `resources/`, `version.ts`, `package.json` or `package-lock.json` | the newest verified release, pinned (until a release carries the `solo` lane, this commit's) | this PR's build, in the `solo` lane |
+| Kit development | `tck-kit-development.yaml` | PRs that change `tck/` | this PR's | each `supported` release, in every lane it supports |
+
+The nightly (`zxc-tck-nightly.yaml`) runs both directions on `main`.
+
+**A green run of the new kit with the new Solo never stands in for a red Solo compatibility run.** Callers pin a
+released kit, so that pair is what they get. What to do depends on what the change touches:
+
+1. **A Solo change that keeps every interface in [solo-assumptions.md](specs/solo-assumptions.md)** needs a green
+   Solo compatibility run. If it is red, Solo is wrong: fix the change.
+2. **A kit change** needs a green kit-development run against every supported release, in each lane it supports. If
+   a lane is red, the kit change broke a released Solo: fix the kit, or drop that release from `supported` at the next
+   release (§6.3).
+3. **A Solo change that alters an interface the released kit uses** (a CLI flag, an output field, a port, the package
+   layout) takes a backward-compatible transition, done in this order:
+   1. The Solo PR adds the new interface and keeps the old one working. The Solo compatibility run stays green.
+   2. A kit PR moves to the new interface. Its kit-development run must stay green against every supported release,
+      so the kit uses the new interface only where a release has it, or waits until every supported release does.
+   3. A Solo release ships both and passes release verification. The Solo compatibility pin moves to it.
+   4. Only then may a Solo PR remove the old interface, with a green Solo compatibility run against the new pin.
+4. **When step 3.1 is impossible**, the PR description holds a migration plan instead:
+   * which interface breaks and why it cannot be kept;
+   * the kit PR that adapts, approved before this PR merges;
+   * the release that ships both, which pins the Solo compatibility check to it.
+
+   Two Solo maintainers approve it, and an issue tracks the red Solo compatibility and nightly released-kit runs until
+   the pin moves. Until then, a red run on another PR must be checked against that issue, not waved through.
+
+Changing a lane's contract (an input, a probe, a ceiling) is a kit change: it ships at a new verified kit release,
+never by editing a released `uses:` ref (§6.2).
+
+**Upkeep.** Dependabot bumps both released-kit pins, in `tck-solo-compatibility.yaml` and in the nightly's
+`released-kit` job, like any caller's. Merge the bump after release verification has passed for that release. When a
+release adds a lane, add the lane to the nightly's `released-kit` matrix in the same bump.
 
 ## Contract and reports
 
@@ -202,8 +248,8 @@ restarts during deployment with no `CrashLoopBackOff` between them, as a livenes
 error, or staying unready for three minutes while every other container is Ready. A container runs the candidate when
 it runs a candidate image or, in the consensus-node lane, when it is the `root-container` of a network node pod, where
 Solo installs the candidate build. The same failure in any other container is `unknown`, except image errors, which
-are `environment`. The js-sdk candidate is npm packages, so no container runs it and that lane never reports
-`candidate` from pod evidence.
+are `environment`. The js-sdk and solo candidates are npm packages, so no container runs them and those lanes never
+report `candidate` from pod evidence.
 
 ## Test
 

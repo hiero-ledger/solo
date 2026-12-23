@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 name: Solo TCK kit development
 # Runs a kit change through the composite action, as callers will, before it ships (design §13, "Kit development").
-# Each Solo release in tck/solo-versions.json `supported` is installed from npm, with the released SDK that release
-# ships as the js-sdk candidate, so a red run names the kit change rather than an unreleased Solo or SDK.
+# Every lane runs against each Solo release in tck/solo-versions.json `supported` that it supports, installed from npm.
+# Each lane's candidate is the release of its component that Solo release pins, as its project published it, and the
+# solo lane's is that Solo release itself, so a red run names the kit change rather than an unreleased Solo or
+# component.
 on:
   pull_request:
     paths:
@@ -22,7 +24,7 @@ jobs:
     runs-on: hiero-solo-linux-medium
     timeout-minutes: 5
     outputs:
-      supported: ${{ steps.plan.outputs.supported }}
+      runs: ${{ steps.plan.outputs.runs }}
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -32,25 +34,30 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: List supported Solo releases
+      - name: Use Node 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Plan each supported Solo release in every lane it supports
         id: plan
         # An empty list would skip every lane and leave a green check that tested nothing.
         run: |
-          supported=$(jq -c '.supported' tck/solo-versions.json)
-          if [[ "${supported}" == '[]' ]]; then
+          node tck/src/release.mjs development --out runs.json
+          runs=$(jq -c '.' runs.json)
+          if [[ "${runs}" == '[]' ]]; then
             echo '::error::tck/solo-versions.json lists no supported Solo release to test the kit against'
             exit 1
           fi
-          echo "supported=${supported}" >> "${GITHUB_OUTPUT}"
+          echo "runs=${runs}" >> "${GITHUB_OUTPUT}"
   lane:
-    name: js-sdk lane (Solo ${{ matrix.solo }})
+    name: ${{ matrix.run.lane }} lane (Solo ${{ matrix.run.solo }})
     needs: plan
     runs-on: hiero-solo-linux-large
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        solo: ${{ fromJSON(needs.plan.outputs.supported) }}
+        run: ${{ fromJSON(needs.plan.outputs.runs) }}
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -69,14 +76,34 @@ jobs:
         with:
           version: 'v0.29.0'
           kubectl-version: 'v1.32.2'
-      - name: Pack the released SDK candidate
+      - name: Prepare the candidate this Solo release pins
+        id: candidate
+        if: ${{ matrix.run.lane != 'solo' }}
         env:
-          SOLO: ${{ matrix.solo }}
-        run: node tck/src/release.mjs candidate --lane js-sdk --solo "${SOLO}" --out "${RUNNER_TEMP}/sdk-candidate"
+          LANE: ${{ matrix.run.lane }}
+          SOLO: ${{ matrix.run.solo }}
+        run: node tck/src/release.mjs candidate --lane "${LANE}" --solo "${SOLO}" --out "${RUNNER_TEMP}/candidate"
+      - name: Pack this Solo release as the solo lane's candidate
+        id: solo
+        if: ${{ matrix.run.lane == 'solo' }}
+        env:
+          SOLO: ${{ matrix.run.solo }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/solo-candidate"
+          npm pack "@hiero-ledger/solo@${SOLO}" --pack-destination "${RUNNER_TEMP}/solo-candidate"
+          echo "candidate-solo=$(ls "${RUNNER_TEMP}"/solo-candidate/*.tgz)" >> "${GITHUB_OUTPUT}"
       - name: Run the kit
         uses: $/tck
         with:
-          component: js-sdk
-          candidate-packages: ${{ runner.temp }}/sdk-candidate
-          solo-version: ${{ matrix.solo }}
-          artifact-name: solo-tck-js-sdk-solo-${{ matrix.solo }}-${{ github.run_attempt }}
+          component: ${{ matrix.run.lane }}
+          candidate-packages: ${{ steps.candidate.outputs.candidate-packages }}
+          candidate-version: ${{ steps.candidate.outputs.candidate-version }}
+          candidate-image: ${{ steps.candidate.outputs.candidate-image }}
+          candidate-archive: ${{ steps.candidate.outputs.candidate-archive }}
+          candidate-chart-dir: ${{ steps.candidate.outputs.candidate-chart-dir }}
+          candidate-build-path: ${{ steps.candidate.outputs.candidate-build-path }}
+          candidate-solo: ${{ steps.solo.outputs.candidate-solo }}
+          # The solo lane's candidate is the Solo under test, so it takes no Solo release.
+          solo-version: ${{ matrix.run.lane != 'solo' && matrix.run.solo || '' }}
+          artifact-name: solo-tck-${{ matrix.run.lane }}-solo-${{ matrix.run.solo }}-${{ github.run_attempt }}

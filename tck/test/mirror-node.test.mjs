@@ -75,8 +75,8 @@ test('the mirror-node lane takes exactly its image, archive, chart and version i
     [{'--candidate-packages': '/sdk'}, /does not take candidate-packages/],
     [{'--mirror-node-version': 'v0.167.1'}, /would override the mirror-node candidate/],
     [
-      {'--component': 'solo'},
-      /Unsupported component solo; this kit implements js-sdk, mirror-node, relay, block-node, consensus-node/,
+      {'--component': 'explorer'},
+      /Unsupported component explorer; this kit implements js-sdk, mirror-node, relay, block-node, consensus-node, solo/,
     ],
   ]) {
     assert.throws(() => Contract.inputs(lane(overrides), policy), failure('invalid', pattern));
@@ -92,6 +92,25 @@ test('the mirror-node lane takes exactly its image, archive, chart and version i
   assert.equal(
     Contract.inputs(lane({'--consensus-node-version': 'v0.80.0'}), policy)['consensus-node-version'],
     'v0.80.0',
+  );
+});
+
+test('the mirror-node lane rejects a Solo release before 0.101.0, which OOMKills a JVM build', () => {
+  const releases = {default: '0.101.0', supported: ['0.101.0', '0.100.0']};
+  assert.throws(
+    () => Contract.inputs(lane({'--solo-version': '0.100.0'}), releases),
+    failure('invalid', /^The mirror-node lane requires Solo 0\.101\.0 or later, not 0\.100\.0\.$/),
+  );
+  assert.equal(Contract.inputs(lane({'--solo-version': '0.101.0'}), releases)['solo-version'], '0.101.0');
+  assert.equal(Contract.inputs(lane({'--solo-version': undefined}), releases)['solo-version'], '0.101.0');
+  // A Solo commit is not a release, so its caller answers for it.
+  assert.equal(Contract.inputs(lane(), policy)['solo-version'], sha);
+  // The other lanes still run with 0.100.0.
+  assert.equal(
+    Contract.inputs(['--component', 'js-sdk', '--candidate-packages', '/sdk', '--solo-version', '0.100.0'], releases)[
+      'solo-version'
+    ],
+    '0.100.0',
   );
 });
 
