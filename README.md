@@ -37,6 +37,7 @@ Odd-numbered Solo releases are supported for one month after their release date.
 
 | Solo Version | Node.js             | Consensus Node | Kubernetes | Docker Resources               | Release Date | End of Support |
 |--------------|---------------------|----------------|------------|--------------------------------|--------------|----------------|
+| 0.102.0 (LTS) | >= 22.0.0 (lts/jod) | v0.79.2        | >= v1.32.2 | Memory >= 12GB, CPU cores >= 6 | 2026-12-22   | 2027-03-22     |
 | 0.101.0      | >= 22.0.0 (lts/jod) | v0.79.2        | >= v1.32.2 | Memory >= 12GB, CPU cores >= 6 | 2026-12-15   | 2027-01-15     |
 | 0.100.0 (LTS) | >= 22.0.0 (lts/jod) | v0.79.2        | >= v1.32.2 | Memory >= 12GB, CPU cores >= 6 | 2026-12-01   | 2027-03-01     |
 | 0.99.0       | >= 22.0.0 (lts/jod) | v0.78.1        | >= v1.32.2 | Memory >= 12GB, CPU cores >= 6 | 2026-11-24   | 2026-12-24     |
