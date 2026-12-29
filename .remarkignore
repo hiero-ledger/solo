@@ -1,1 +1,3 @@
 docs/site/build/
+# Hugo shortcode: remark escapes the underscore in image_anchor, which Hugo cannot parse
+docs/site/content/en/_index.md
