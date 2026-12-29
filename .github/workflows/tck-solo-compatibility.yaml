@@ -3,9 +3,8 @@ name: Solo TCK compatibility
 # Runs this Solo change as the candidate of the kit's solo lane (design §13, "Solo compatibility"): the PR build is packed
 # as users install it, deploys Solo's default network, and must pass the js-sdk lane's Solo-side scenarios, including a
 # real transaction through consensus and the mirror node. It automates on every PR what solo-test-release does by hand.
-# The design runs the newest released kit, pinned and bumped like any caller's, so a paired kit change cannot hide a
-# Solo regression. No verified release carries the solo lane yet, so this runs the kit at this commit until one does;
-# then the step below moves to `hiero-ledger/solo/tck@<sha> # v<release>` (#6394).
+# It runs the newest released kit, pinned and bumped like any caller's, so a paired kit change cannot hide a Solo
+# regression (tck/README.md, "Changing Solo and the kit").
 on:
   pull_request:
     paths:
@@ -60,7 +59,7 @@ jobs:
           npm pack --pack-destination "${RUNNER_TEMP}/solo-candidate"
           echo "SOLO_CANDIDATE=$(ls "${RUNNER_TEMP}"/solo-candidate/*.tgz)" >> "${GITHUB_ENV}"
       - name: Run the kit
-        uses: $/tck
+        uses: hiero-ledger/solo/tck@4d310b2740395c0bcfde8035665bbec064a512c4 # v0.102.0
         with:
           component: solo
           candidate-solo: ${{ env.SOLO_CANDIDATE }}

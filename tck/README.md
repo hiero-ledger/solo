@@ -166,7 +166,7 @@ release:
 
 | Check | Workflow | Runs on | Kit | Solo |
 | --- | --- | --- | --- | --- |
-| Solo compatibility | `tck-solo-compatibility.yaml` | PRs that change `src/`, `resources/`, `version.ts`, `package.json` or `package-lock.json` | the newest verified release, pinned (until a release carries the `solo` lane, this commit's) | this PR's build, in the `solo` lane |
+| Solo compatibility | `tck-solo-compatibility.yaml` | PRs that change `src/`, `resources/`, `version.ts`, `package.json` or `package-lock.json` | the newest verified release, pinned | this PR's build, in the `solo` lane |
 | Kit development | `tck-kit-development.yaml` | PRs that change `tck/` | this PR's | each `supported` release, in every lane it supports |
 
 The nightly (`zxc-tck-nightly.yaml`) runs both directions on `main`.
