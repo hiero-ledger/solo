@@ -4,7 +4,7 @@ import {SoloErrors} from '../../../core/errors/solo-errors.js';
 import {type ConfigSource} from '../spi/config-source.js';
 import {type ObjectMapper} from '../../mapper/api/object-mapper.js';
 import {type StorageBackend} from '../../backend/api/storage-backend.js';
-import {type Forest} from '../../key/lexer/forest.js';
+import {Forest} from '../../key/lexer/forest.js';
 import {ConfigurationError} from '../api/configuration-error.js';
 import {type ClassConstructor} from '../../../business/utils/class-constructor.type.js';
 import {type LexerLeafNode} from '../../key/lexer/lexer-leaf-node.js';
@@ -27,7 +27,7 @@ export abstract class LayeredConfigSource implements ConfigSource {
   protected readonly excludedKeys: readonly string[] = [];
 
   protected constructor(
-    public readonly backend: StorageBackend,
+    public readonly backend: StorageBackend | undefined,
     protected readonly mapper: ObjectMapper,
     public readonly prefix?: string,
   ) {
@@ -169,6 +169,13 @@ export abstract class LayeredConfigSource implements ConfigSource {
 
   public propertyNames(): Set<string> {
     return new Set(this.forest.toFlatMap().keys());
+  }
+
+  protected loadProperties(data: object, originFor: (key: string) => string): void {
+    const flattened: Map<string, string> = this.mapper.toFlatKeyMap(data);
+    this.removeExcludedKeys(flattened);
+    DeclaredTypeCoercer.coerce(flattened, originFor);
+    this.forest = Forest.from(flattened);
   }
 
   protected removeExcludedKeys(data: Map<string, string>): string[] {

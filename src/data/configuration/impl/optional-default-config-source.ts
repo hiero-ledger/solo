@@ -1,42 +1,40 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import fs from 'node:fs';
-import {DefaultConfigSource} from './default-config-source.js';
-import {Forest} from '../../key/lexer/forest.js';
+import {LayeredModelConfigSource} from './layered-model-config-source.js';
+import {YamlFileStorageBackend} from '../../backend/impl/yaml-file-storage-backend.js';
+import {type Refreshable} from '../spi/refreshable.js';
 import {type SchemaDefinition} from '../../schema/migration/api/schema-definition.js';
 import {type ObjectMapper} from '../../mapper/api/object-mapper.js';
 import {PathEx} from '../../../business/utils/path-ex.js';
 
-/**
- * A {@link DefaultConfigSource} whose backing file is optional.
- *
- * {@link DefaultConfigSource} throws when its file is absent, which is correct for the bundled
- * resource files that ship with Solo. It is wrong for an operator-editable file such as
- * `~/.solo/solo-config.yaml`: not having one is the normal case, and refreshing the configuration must
- * not fail because the user never created it.
- *
- * When the file is missing the source loads as empty, contributing nothing to the layered
- * cascade, so every value falls through to the layer below exactly as if the source were absent.
- */
-export class OptionalDefaultConfigSource<T extends object> extends DefaultConfigSource<T> {
+/** Operator overrides from an optional YAML file such as `~/.solo/solo-config.yaml`. */
+export class OptionalDefaultConfigSource<T extends object> extends LayeredModelConfigSource<T> implements Refreshable {
   private readonly filePath: string;
 
   public constructor(fileName: string, basePath: string, schema: SchemaDefinition<T>, mapper: ObjectMapper) {
-    // The backing file is optional, but DefaultConfigSource's backend still validates that basePath
-    // itself is a real directory, and a machine that has never run Solo (a fresh CI runner, a new
-    // operator's first run) has no reason to have created it yet. Mirrors Container.init()'s own
-    // mkdirSync of its home directory, for the same reason.
+    // The storage backend requires the directory even on a fresh install without an operator file.
     fs.mkdirSync(basePath, {recursive: true});
-    super(fileName, basePath, schema, mapper);
+    super(fileName, schema, new YamlFileStorageBackend(basePath), mapper);
     this.filePath = PathEx.join(basePath, fileName);
+  }
+
+  public get name(): string {
+    return this.constructor.name;
+  }
+
+  public get ordinal(): number {
+    return 0;
+  }
+
+  public async refresh(): Promise<void> {
+    await this.load();
   }
 
   public override async load(): Promise<void> {
     if (!fs.existsSync(this.filePath)) {
       this.modelData = await this.schema.transform({});
-      const flattened: Map<string, string> = this.mapper.toFlatKeyMap(this.modelData);
-      this.removeExcludedKeys(flattened);
-      this.forest = Forest.from(flattened);
+      this.loadProperties(this.modelData, (): string => `Config file '${this.key}'`);
       return;
     }
     await super.load();
