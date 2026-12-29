@@ -2,7 +2,7 @@
 
 import {type ListrBaseClassOptions, type ListrRendererValue, ListrDefaultRendererLogLevels, Spinner} from 'listr2';
 import {type AnyListrContext} from '../types/aliases.js';
-import * as constants from './constants.js';
+import {LISTR_DEFAULT_OPTIONS, LISTR_DEFAULT_RENDERER_OPTION} from './task-list/listr-options.js';
 
 /**
  * Builds Listr options whose running tasks animate with a spinner.
@@ -20,9 +20,9 @@ export class SpinnerListrOptions {
   public static build(collapseTasks: boolean = false): ListrBaseClassOptions<AnyListrContext, ListrRendererValue> {
     const spinner: Spinner = new Spinner();
     return {
-      ...constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      ...LISTR_DEFAULT_OPTIONS.DEFAULT,
       rendererOptions: {
-        ...constants.LISTR_DEFAULT_RENDERER_OPTION,
+        ...LISTR_DEFAULT_RENDERER_OPTION,
         ...(collapseTasks ? {showSubtasks: false} : {}),
         spinner,
         icon: {

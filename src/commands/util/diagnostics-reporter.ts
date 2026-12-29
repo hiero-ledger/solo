@@ -12,6 +12,7 @@ import {SubprocessCommandProfile} from '../../core/subprocess-command-profile.js
 import {SoloErrors} from '../../core/errors/solo-errors.js';
 import {PathEx} from '../../business/utils/path-ex.js';
 import * as constants from '../../core/constants.js';
+import {LISTR_DEFAULT_OPTIONS} from '../../core/task-list/listr-options.js';
 import {type SoloLogger} from '../../core/logging/solo-logger.js';
 import {type SoloListr} from '../../types/index.js';
 
@@ -99,7 +100,7 @@ export class DiagnosticsReporter {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     await prepareTasks.run(context);
@@ -151,7 +152,7 @@ export class DiagnosticsReporter {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     await createTasks.run(context);

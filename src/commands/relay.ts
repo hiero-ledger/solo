@@ -4,6 +4,7 @@ import {SoloErrors} from '../core/errors/solo-errors.js';
 import {Listr} from 'listr2';
 import {parseNodeAliases, showVersionBanner, sleep} from '../core/helpers.js';
 import * as constants from '../core/constants.js';
+import {LISTR_DEFAULT_OPTIONS} from '../core/task-list/listr-options.js';
 import {PathEx} from '../business/utils/path-ex.js';
 import {UserInput} from '../core/user-input.js';
 import {type AccountManager} from '../core/account-manager.js';
@@ -836,7 +837,7 @@ export class RelayCommand extends BaseCommand {
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'relay node add',
     );
@@ -978,7 +979,7 @@ export class RelayCommand extends BaseCommand {
         this.checkLoadBalancerIsAssignedTask(),
         this.enablePortForwardingTask(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'relay node upgrade',
     );
@@ -1092,7 +1093,7 @@ export class RelayCommand extends BaseCommand {
         },
         this.disableRelayComponent(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       undefined,
       'relay node destroy',
     );

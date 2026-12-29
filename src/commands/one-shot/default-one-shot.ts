@@ -3,6 +3,7 @@
 import {Listr, ListrRendererValue} from 'listr2';
 import {SoloErrors} from '../../core/errors/solo-errors.js';
 import * as constants from '../../core/constants.js';
+import {LISTR_DEFAULT_OPTIONS} from '../../core/task-list/listr-options.js';
 import {BaseCommand} from '../base.js';
 import {Flags as flags} from '../flags.js';
 import {AnyListrContext, type ArgvStruct, type NodeAlias} from '../../types/aliases.js';
@@ -657,7 +658,7 @@ export class DefaultOneShotCommand extends BaseCommand implements OneShotCommand
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     try {
@@ -756,7 +757,7 @@ export class DefaultOneShotCommand extends BaseCommand implements OneShotCommand
           },
         },
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
     );
 
     try {

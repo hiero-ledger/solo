@@ -4,6 +4,7 @@ import {addFlagsToArgv, Helpers} from '../../core/helpers.js';
 import * as NodeFlags from './flags.js';
 import {type NodeCommandConfigs} from './configs.js';
 import * as constants from '../../core/constants.js';
+import {LISTR_DEFAULT_OPTIONS} from '../../core/task-list/listr-options.js';
 import {type LockManager} from '../../core/lock/lock-manager.js';
 import {SoloErrors} from '../../core/errors/solo-errors.js';
 import {type Lock} from '../../core/lock/lock.js';
@@ -185,7 +186,7 @@ export class NodeCommandHandlers extends CommandHandler {
         DiagnosticsCollector.collectLocalDiagnostics(this.logger, outputDirectory),
         this.tasks.analyzeCollectedDiagnostics(outputDirectory),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error collecting local diagnostics',
     );
 
@@ -550,7 +551,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.prepareUpgradeZip(),
         this.tasks.sendPrepareUpgradeTransaction(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in preparing node upgrade',
       leaseWrapper.lease,
     );
@@ -569,7 +570,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.prepareUpgradeZip(),
         this.tasks.sendFreezeUpgradeTransaction(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in executing node freeze upgrade',
     );
 
@@ -588,7 +589,7 @@ export class NodeCommandHandlers extends CommandHandler {
         ...this.updateSubmitTransactionsTasks(),
         ...this.updateExecuteTasks(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in updating consensus nodes',
       leaseWrapper.lease,
     );
@@ -607,7 +608,7 @@ export class NodeCommandHandlers extends CommandHandler {
         ...this.updatePrepareTasks(argv, leaseWrapper.lease),
         this.tasks.saveContextData(argv, NodeCommandHandlers.UPDATE_CONTEXT_FILE, NodeHelper.updateSaveContextParser),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in preparing consensus node update',
       leaseWrapper.lease,
     );
@@ -627,7 +628,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.loadContextData(argv, NodeCommandHandlers.UPDATE_CONTEXT_FILE, NodeHelper.updateLoadContextParser),
         ...this.updateSubmitTransactionsTasks(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in submitting transactions for consensus node update',
       leaseWrapper.lease,
     );
@@ -653,7 +654,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.loadContextData(argv, NodeCommandHandlers.UPDATE_CONTEXT_FILE, NodeHelper.updateLoadContextParser),
         ...this.updateExecuteTasks(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in executing network upgrade',
       leaseWrapper.lease,
     );
@@ -671,7 +672,7 @@ export class NodeCommandHandlers extends CommandHandler {
         ...this.upgradePrepareTasks(argv, leaseWrapper.lease),
         this.tasks.saveContextData(argv, NodeCommandHandlers.UPGRADE_CONTEXT_FILE, NodeHelper.upgradeSaveContextParser),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in preparing node upgrade',
       leaseWrapper.lease,
     );
@@ -690,7 +691,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.loadContextData(argv, NodeCommandHandlers.UPGRADE_CONTEXT_FILE, NodeHelper.upgradeLoadContextParser),
         ...this.upgradeSubmitTransactionsTasks(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in submitting transactions for node upgrade',
       leaseWrapper.lease,
     );
@@ -715,7 +716,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.loadContextData(argv, NodeCommandHandlers.UPGRADE_CONTEXT_FILE, NodeHelper.upgradeLoadContextParser),
         ...this.upgradeExecuteTasks(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in executing network upgrade',
       leaseWrapper.lease,
     );
@@ -734,7 +735,7 @@ export class NodeCommandHandlers extends CommandHandler {
         ...this.upgradeSubmitTransactionsTasks(),
         ...this.upgradeExecuteTasks(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in upgrade network',
       leaseWrapper.lease,
     );
@@ -753,7 +754,7 @@ export class NodeCommandHandlers extends CommandHandler {
         ...this.destroySubmitTransactionsTaskList(),
         ...this.destroyExecuteTaskList(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in destroying nodes',
       leaseWrapper.lease,
     );
@@ -772,7 +773,7 @@ export class NodeCommandHandlers extends CommandHandler {
         ...this.destroyPrepareTaskList(argv, leaseWrapper.lease),
         this.tasks.saveContextData(argv, NodeCommandHandlers.DESTROY_CONTEXT_FILE, NodeHelper.deleteSaveContextParser),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in preparing to destroy a node',
       leaseWrapper.lease,
     );
@@ -792,7 +793,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.loadContextData(argv, NodeCommandHandlers.DESTROY_CONTEXT_FILE, NodeHelper.deleteLoadContextParser),
         ...this.destroySubmitTransactionsTaskList(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in deleting a node',
       leaseWrapper.lease,
     );
@@ -812,7 +813,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.loadContextData(argv, NodeCommandHandlers.DESTROY_CONTEXT_FILE, NodeHelper.deleteLoadContextParser),
         ...this.destroyExecuteTaskList(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in deleting a node',
       leaseWrapper.lease,
     );
@@ -832,7 +833,7 @@ export class NodeCommandHandlers extends CommandHandler {
         ...this.addSubmitTransactionsTasks(),
         ...this.addExecuteTasks(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in adding consensus node',
       leaseWrapper.lease,
     );
@@ -851,7 +852,7 @@ export class NodeCommandHandlers extends CommandHandler {
         ...this.addPrepareTasks(argv, leaseWrapper.lease),
         this.tasks.saveContextData(argv, NodeCommandHandlers.ADD_CONTEXT_FILE, Helpers.addSaveContextParser),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in preparing node',
       leaseWrapper.lease,
     );
@@ -871,7 +872,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.loadContextData(argv, NodeCommandHandlers.ADD_CONTEXT_FILE, Helpers.addLoadContextParser),
         ...this.addSubmitTransactionsTasks(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       '`Error in submitting transactions to node',
       leaseWrapper.lease,
     );
@@ -898,7 +899,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.loadContextData(argv, NodeCommandHandlers.ADD_CONTEXT_FILE, Helpers.addLoadContextParser),
         ...this.addExecuteTasks(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in adding node',
       leaseWrapper.lease,
     );
@@ -930,7 +931,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.analyzeCollectedDiagnostics(outputDirectory),
         this.tasks.reportActivePortForwards(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in downloading logs from nodes',
     );
 
@@ -954,7 +955,7 @@ export class NodeCommandHandlers extends CommandHandler {
     await this.commandAction(
       argv,
       [this.tasks.analyzeCollectedDiagnostics(inputDirectory)],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error analyzing diagnostics logs',
     );
 
@@ -1054,7 +1055,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.analyzeCollectedDiagnostics(outputDirectory),
         // do not call validateConnectionsTaskList since node could be stopped or not active but logs are still needed
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in diagnosing deployment',
     );
 
@@ -1104,7 +1105,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.initialize(argv, this.configs.connectionsConfigBuilder.bind(this.configs)),
         ...this.validateConnectionsTaskList(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in testing connections to components',
     );
 
@@ -1168,7 +1169,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.initialize(argv, this.configs.statesConfigBuilder.bind(this.configs)),
         this.tasks.getNodeStateFiles(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in downloading states from nodes',
     );
 
@@ -1196,7 +1197,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.startNodes('nodeAliases'),
         this.tasks.checkNodesAndProxiesAreActive('nodeAliases'),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in refreshing nodes',
       leaseWrapper.lease,
     );
@@ -1215,7 +1216,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.generateGrpcTlsKeys(),
         this.tasks.finalize(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error generating keys',
       undefined,
       'keys consensus generate',
@@ -1240,7 +1241,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.stopNodes('nodeAliases'),
         this.changeAllNodePhases(DeploymentPhase.STOPPED),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error stopping node',
       leaseWrapper.lease,
     );
@@ -1290,7 +1291,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.skipWhenRestoringFreezeState(this.changeAllNodePhases(DeploymentPhase.STARTED, LedgerPhase.INITIALIZED)),
         this.skipWhenRestoringFreezeState(this.tasks.addNodeStakes()),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error starting node',
       leaseWrapper.lease,
       'consensus node start',
@@ -1318,7 +1319,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.setupNetworkNodeFolders(),
         this.changeAllNodePhases(DeploymentPhase.CONFIGURED),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error in setting up nodes',
       leaseWrapper.lease,
       'consensus node setup',
@@ -1353,7 +1354,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.stopNodes('existingNodeAliases'),
         this.changeAllNodePhases(DeploymentPhase.FROZEN),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error freezing node',
       leaseWrapper.lease,
     );
@@ -1383,7 +1384,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.checkNodesAndProxiesAreActive('existingNodeAliases'),
         this.changeAllNodePhases(DeploymentPhase.STARTED),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error restarting node',
       leaseWrapper.lease,
     );
@@ -1554,7 +1555,7 @@ export class NodeCommandHandlers extends CommandHandler {
         this.tasks.initialize(argv, this.configs.collectJfrConfigBuilder.bind(this.configs), leaseWrapper.lease),
         this.tasks.downloadJavaFlightRecorderLogs(),
       ],
-      constants.LISTR_DEFAULT_OPTIONS.DEFAULT,
+      LISTR_DEFAULT_OPTIONS.DEFAULT,
       'Error collecting jfr recording from node',
       leaseWrapper.lease,
     );
