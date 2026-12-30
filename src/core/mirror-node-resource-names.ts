@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import {createHash} from 'node:crypto';
 import * as constants from './constants.js';
 import {type ComponentId} from '../types/index.js';
 import {type K8} from '../integration/kube/k8.js';
 import {type NamespaceName} from '../types/namespace/namespace-name.js';
+import {type Service} from '../integration/kube/resources/service/service.js';
 
 const MIRROR_INGRESS_CLASS_NAME: string = 'mirror-ingress-class';
 const MIRROR_INGRESS_TLS_SECRET_NAME: string = 'ca-secret-mirror-node';
@@ -19,6 +21,9 @@ const MIRROR_INGRESS_TLS_SECRET_NAME: string = 'ca-secret-mirror-node';
 export class MirrorNodeResourceNames {
   /** Kubernetes limits the names of services and of most other resources to a DNS label of 63 characters. */
   private static readonly MAX_NAME_LENGTH: number = 63;
+
+  /** Length of the namespace hash that keeps shortened ingress controller names of different namespaces apart. */
+  private static readonly NAMESPACE_HASH_LENGTH: number = 8;
 
   /** The passwords secret the mirror chart renders for the primary mirror node; its name is hardcoded in the chart. */
   public static readonly CHART_PASSWORDS_SECRET_NAME: string = 'mirror-passwords';
@@ -38,8 +43,13 @@ export class MirrorNodeResourceNames {
 
   /**
    * @param id - the component id of the mirror node, or undefined for the primary mirror node that uses the legacy names
+   * @param keepsLegacyIngressControllerName - whether the ingress controller was deployed with a name shortened without
+   *   the namespace hash, and keeps it
    */
-  public constructor(private readonly id?: ComponentId) {}
+  public constructor(
+    private readonly id?: ComponentId,
+    private readonly keepsLegacyIngressControllerName: boolean = false,
+  ) {}
 
   /** Names used by the first mirror node in a namespace and by every deployment created before multi mirror node support. */
   public static primary(): MirrorNodeResourceNames {
@@ -60,9 +70,10 @@ export class MirrorNodeResourceNames {
     id: ComponentId,
   ): Promise<MirrorNodeResourceNames> {
     const suffixed: MirrorNodeResourceNames = MirrorNodeResourceNames.forId(id);
-    return (await k8.secrets().exists(namespace, suffixed.passwordsSecretName))
+    const names: MirrorNodeResourceNames = (await k8.secrets().exists(namespace, suffixed.passwordsSecretName))
       ? suffixed
       : MirrorNodeResourceNames.primary();
+    return MirrorNodeResourceNames.keepDeployedIngressControllerName(k8, namespace, names);
   }
 
   /**
@@ -81,10 +92,30 @@ export class MirrorNodeResourceNames {
     hasOtherMirrorNodes: boolean,
   ): Promise<MirrorNodeResourceNames> {
     const suffixed: MirrorNodeResourceNames = MirrorNodeResourceNames.forId(id);
-    if (await k8.secrets().exists(namespace, suffixed.passwordsSecretName)) {
-      return suffixed;
+    const ownsSuffixedNames: boolean = await k8.secrets().exists(namespace, suffixed.passwordsSecretName);
+    const names: MirrorNodeResourceNames =
+      ownsSuffixedNames || (!isChartInstalled && hasOtherMirrorNodes) ? suffixed : MirrorNodeResourceNames.primary();
+    return MirrorNodeResourceNames.keepDeployedIngressControllerName(k8, namespace, names);
+  }
+
+  /**
+   * Keeps the ingress controller name a mirror node in a long namespace was deployed with before the name got a
+   * namespace hash, so that an upgrade neither renames its service and RBAC nor strands the relay and explorer that
+   * point at the service.
+   */
+  private static async keepDeployedIngressControllerName(
+    k8: K8,
+    namespace: NamespaceName,
+    names: MirrorNodeResourceNames,
+  ): Promise<MirrorNodeResourceNames> {
+    const legacyName: string = names.legacyIngressControllerName(namespace.name);
+    if (legacyName === names.ingressControllerName(namespace.name)) {
+      return names;
     }
-    return isChartInstalled || !hasOtherMirrorNodes ? MirrorNodeResourceNames.primary() : suffixed;
+    const services: Service[] = await k8.services().list(namespace);
+    return services.some((service: Service): boolean => service.metadata.name === legacyName)
+      ? new MirrorNodeResourceNames(names.id, true)
+      : names;
   }
 
   /** True when this mirror node uses the historical names. */
@@ -125,13 +156,35 @@ export class MirrorNodeResourceNames {
 
   /**
    * Name of the ingress controller's resources (service, deployment and cluster-scoped RBAC). It embeds the namespace,
-   * so it is shortened to the 63 characters Kubernetes allows, keeping the id suffix: the chart would otherwise
-   * truncate the names of two mirror nodes in a long namespace to the same value.
+   * so a name over the 63 characters Kubernetes allows is shortened and gets a hash of the namespace before the id
+   * suffix: two mirror nodes in one long namespace, or two long namespaces sharing a prefix, would otherwise get the
+   * same name, and the cluster-scoped RBAC of one would be adopted by the other.
    */
   public ingressControllerName(namespace: string): string {
-    const suffix: string = this.isPrimary ? '' : `-${this.id}`;
-    const base: string = `${constants.MIRROR_INGRESS_CONTROLLER}-${namespace}`;
-    return `${base.slice(0, MirrorNodeResourceNames.MAX_NAME_LENGTH - suffix.length).replace(/-+$/, '')}${suffix}`;
+    const fullName: string = `${constants.MIRROR_INGRESS_CONTROLLER}-${namespace}${this.idSuffix}`;
+    if (this.keepsLegacyIngressControllerName || fullName.length <= MirrorNodeResourceNames.MAX_NAME_LENGTH) {
+      return this.legacyIngressControllerName(namespace);
+    }
+    const hash: string = createHash('sha256')
+      .update(namespace)
+      .digest('hex')
+      .slice(0, MirrorNodeResourceNames.NAMESPACE_HASH_LENGTH);
+    const maxBaseLength: number = MirrorNodeResourceNames.MAX_NAME_LENGTH - this.idSuffix.length - hash.length - 1;
+    return `${MirrorNodeResourceNames.shortenedIngressControllerBase(namespace, maxBaseLength)}-${hash}${this.idSuffix}`;
+  }
+
+  /** The ingress controller name before it got a namespace hash: long namespaces that share a prefix collide. */
+  private legacyIngressControllerName(namespace: string): string {
+    const maxBaseLength: number = MirrorNodeResourceNames.MAX_NAME_LENGTH - this.idSuffix.length;
+    return `${MirrorNodeResourceNames.shortenedIngressControllerBase(namespace, maxBaseLength)}${this.idSuffix}`;
+  }
+
+  private static shortenedIngressControllerBase(namespace: string, maxLength: number): string {
+    return `${constants.MIRROR_INGRESS_CONTROLLER}-${namespace}`.slice(0, maxLength).replace(/-+$/, '');
+  }
+
+  private get idSuffix(): string {
+    return this.isPrimary ? '' : `-${this.id}`;
   }
 
   /** Name of the ConfigMap haproxy creates for leader election of the ingress class. */
