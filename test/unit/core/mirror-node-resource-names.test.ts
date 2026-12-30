@@ -77,13 +77,33 @@ describe('MirrorNodeResourceNames', (): void => {
       expect(new Set([primary, second, third]).size).to.equal(3);
     });
 
-    it('never ends the shortened ingress controller name with a dash before the suffix', (): void => {
-      // 26 characters of prefix plus a 36 character namespace puts a dash at the cut for id 2
-      const namespace: string = `${'a'.repeat(34)}-b-c`;
-      const name: string = names.ingressControllerName(namespace);
+    it('never ends the shortened ingress controller name with a dash before the hash', (): void => {
+      // The 26 character prefix plus 28 namespace characters (primary) or 26 (id 2) fill the base before the hash
+      const cases: [MirrorNodeResourceNames, string][] = [
+        [MirrorNodeResourceNames.primary(), `${'a'.repeat(27)}-${'b'.repeat(20)}`],
+        [names, `${'a'.repeat(25)}-${'b'.repeat(20)}`],
+      ];
+      for (const [resourceNames, namespace] of cases) {
+        const name: string = resourceNames.ingressControllerName(namespace);
 
-      expect(name).to.not.include('--');
-      expect(name).to.have.length.of.at.most(63);
+        expect(name).to.not.include('--');
+        expect(name).to.have.length.below(63);
+      }
+    });
+
+    it('keeps the unshortened ingress controller name up to 63 characters and hashes it beyond', (): void => {
+      const prefix: string = 'mirror-ingress-controller-';
+      const primary: MirrorNodeResourceNames = MirrorNodeResourceNames.primary();
+
+      expect(primary.ingressControllerName('a'.repeat(37))).to.equal(`${prefix}${'a'.repeat(37)}`);
+      expect(names.ingressControllerName('a'.repeat(35))).to.equal(`${prefix}${'a'.repeat(35)}-2`);
+
+      const hashedPrimary: string = primary.ingressControllerName('a'.repeat(38));
+      const hashedSecond: string = names.ingressControllerName('a'.repeat(36));
+      expect(hashedPrimary).to.have.length(63);
+      expect(hashedPrimary).to.not.equal(`${prefix}${'a'.repeat(37)}`);
+      expect(hashedSecond).to.have.length(63);
+      expect(hashedSecond).to.not.equal(`${prefix}${'a'.repeat(35)}-2`);
     });
 
     it('keeps the ingress controller names of two long namespaces that share a prefix apart', (): void => {
@@ -138,13 +158,24 @@ describe('MirrorNodeResourceNames', (): void => {
     });
 
     it('keeps the truncated ingress controller name of a mirror node deployed before names were hashed', async (): Promise<void> => {
+      const k8: K8 = k8WithSecrets(['mirror-passwords'], [legacyPrimaryName]);
+      const names: MirrorNodeResourceNames = await MirrorNodeResourceNames.resolveExisting(k8, longNamespace, 1);
+
+      expect(names.ingressControllerName(longNamespace.name)).to.equal(legacyPrimaryName);
+      expect((k8.services().list as sinon.SinonStub).calledOnceWithExactly(longNamespace)).to.be.true;
+    });
+
+    it('matches a truncated ingress controller name whose cut fell on a dash', async (): Promise<void> => {
+      // The legacy primary name keeps 37 namespace characters, so the cut falls on the dash and drops it
+      const dashedNamespace: NamespaceName = NamespaceName.of(`${'a'.repeat(36)}-${'b'.repeat(5)}`);
+      const legacyName: string = `mirror-ingress-controller-${'a'.repeat(36)}`;
       const names: MirrorNodeResourceNames = await MirrorNodeResourceNames.resolveExisting(
-        k8WithSecrets(['mirror-passwords'], [legacyPrimaryName]),
-        longNamespace,
+        k8WithSecrets(['mirror-passwords'], [legacyName]),
+        dashedNamespace,
         1,
       );
 
-      expect(names.ingressControllerName(longNamespace.name)).to.equal(legacyPrimaryName);
+      expect(names.ingressControllerName(dashedNamespace.name)).to.equal(legacyName);
     });
 
     it('uses the hashed ingress controller name when no service has the truncated name', async (): Promise<void> => {
