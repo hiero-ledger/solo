@@ -11,11 +11,23 @@ import {type K8} from '../../../src/integration/kube/k8.js';
 describe('MirrorNodeResourceNames', (): void => {
   const namespace: NamespaceName = NamespaceName.of('solo');
 
-  function k8WithSecrets(existingSecrets: string[]): K8 {
+  // Two namespaces from https://github.com/hiero-ledger/solo/issues/6562 that the legacy names truncated to the same value
+  const longNamespace: NamespaceName = NamespaceName.of('chewie-sample-release-automation-r93901');
+  const otherLongNamespace: NamespaceName = NamespaceName.of('chewie-sample-release-automation-r93907');
+  const legacyPrimaryName: string = 'mirror-ingress-controller-chewie-sample-release-automation-r939';
+  const legacySecondName: string = 'mirror-ingress-controller-chewie-sample-release-automation-r9-2';
+
+  function k8WithSecrets(existingSecrets: string[], existingServices: string[] = []): K8 {
     const exists: sinon.SinonStub = sinon
       .stub()
       .callsFake(async (_namespace: NamespaceName, name: string): Promise<boolean> => existingSecrets.includes(name));
-    return {secrets: (): {exists: sinon.SinonStub} => ({exists})} as unknown as K8;
+    const list: sinon.SinonStub = sinon
+      .stub()
+      .resolves(existingServices.map((name: string): {metadata: {name: string}} => ({metadata: {name}})));
+    return {
+      secrets: (): {exists: sinon.SinonStub} => ({exists}),
+      services: (): {list: sinon.SinonStub} => ({list}),
+    } as unknown as K8;
   }
 
   describe('primary', (): void => {
@@ -74,6 +86,27 @@ describe('MirrorNodeResourceNames', (): void => {
       expect(name).to.have.length.of.at.most(63);
     });
 
+    it('keeps the ingress controller names of two long namespaces that share a prefix apart', (): void => {
+      for (const resourceNames of [MirrorNodeResourceNames.primary(), names]) {
+        const name: string = resourceNames.ingressControllerName(longNamespace.name);
+        const otherName: string = resourceNames.ingressControllerName(otherLongNamespace.name);
+
+        expect(name).to.not.equal(otherName);
+        expect(name).to.have.length.of.at.most(63);
+        expect(otherName).to.have.length.of.at.most(63);
+        expect(name).to.not.include('--');
+      }
+    });
+
+    it('derives the shortened ingress controller name deterministically from the namespace', (): void => {
+      expect(MirrorNodeResourceNames.primary().ingressControllerName(longNamespace.name)).to.equal(
+        'mirror-ingress-controller-chewie-sample-release-automa-bd02487e',
+      );
+      expect(names.ingressControllerName(longNamespace.name)).to.equal(
+        'mirror-ingress-controller-chewie-sample-release-auto-bd02487e-2',
+      );
+    });
+
     it('never shares a database user with the primary mirror node', (): void => {
       const primaryUsers: string[] = Object.values(MirrorNodeResourceNames.primary().databaseUsernames);
       const users: string[] = Object.values(names.databaseUsernames);
@@ -102,6 +135,36 @@ describe('MirrorNodeResourceNames', (): void => {
       );
 
       expect(names.isPrimary).to.be.true;
+    });
+
+    it('keeps the truncated ingress controller name of a mirror node deployed before names were hashed', async (): Promise<void> => {
+      const names: MirrorNodeResourceNames = await MirrorNodeResourceNames.resolveExisting(
+        k8WithSecrets(['mirror-passwords'], [legacyPrimaryName]),
+        longNamespace,
+        1,
+      );
+
+      expect(names.ingressControllerName(longNamespace.name)).to.equal(legacyPrimaryName);
+    });
+
+    it('uses the hashed ingress controller name when no service has the truncated name', async (): Promise<void> => {
+      const names: MirrorNodeResourceNames = await MirrorNodeResourceNames.resolveExisting(
+        k8WithSecrets(['mirror-passwords']),
+        longNamespace,
+        1,
+      );
+
+      expect(names.ingressControllerName(longNamespace.name)).to.equal(
+        MirrorNodeResourceNames.primary().ingressControllerName(longNamespace.name),
+      );
+    });
+
+    it('does not look up services when the ingress controller name was never shortened', async (): Promise<void> => {
+      const k8: K8 = k8WithSecrets(['mirror-passwords']);
+      const names: MirrorNodeResourceNames = await MirrorNodeResourceNames.resolveExisting(k8, namespace, 1);
+
+      expect(names.ingressControllerName(namespace.name)).to.equal('mirror-ingress-controller-solo');
+      expect((k8.services().list as sinon.SinonStub).called).to.be.false;
     });
   });
 
@@ -152,6 +215,32 @@ describe('MirrorNodeResourceNames', (): void => {
       );
 
       expect(names.passwordsSecretName).to.equal('mirror-passwords-2');
+    });
+
+    it('keeps the truncated ingress controller name when upgrading an additional mirror node', async (): Promise<void> => {
+      const names: MirrorNodeResourceNames = await MirrorNodeResourceNames.resolveForDeploy(
+        k8WithSecrets(['mirror-passwords', 'mirror-passwords-2'], [legacyPrimaryName, legacySecondName]),
+        longNamespace,
+        2,
+        true,
+        true,
+      );
+
+      expect(names.ingressControllerName(longNamespace.name)).to.equal(legacySecondName);
+    });
+
+    it('gives a new mirror node in a long namespace the hashed ingress controller name', async (): Promise<void> => {
+      const names: MirrorNodeResourceNames = await MirrorNodeResourceNames.resolveForDeploy(
+        k8WithSecrets(['mirror-passwords'], [legacyPrimaryName]),
+        longNamespace,
+        2,
+        false,
+        true,
+      );
+
+      expect(names.ingressControllerName(longNamespace.name)).to.equal(
+        'mirror-ingress-controller-chewie-sample-release-auto-bd02487e-2',
+      );
     });
   });
 });
